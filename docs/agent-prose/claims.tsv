@@ -1,15 +1,15 @@
 file	bytes	claim	class	evidence	disposition
-AGENTS.md	2984	Java, Spring Boot, MySQL 8.4, React, Vite, MCP	restate	pom.xml, web/package.json, ServerDatabaseTest	delete-after-pilot
+AGENTS.md	2984	Java, Spring Boot, MySQL 8.4, React, Vite, MCP	restate	pom.xml, web/package.json, ServerDatabaseTest	deleted-restatement
 AGENTS.md	2984	Cursor, pstack, poteto-mode	judgment	no code	keep-unmeasured
-AGENTS.md	2984	mvnw, npm test, npm run build, node --test, JDK 17, Docker MySQL	restate	.github/workflows/test.yml	delete-after-pilot
+AGENTS.md	2984	mvnw, npm test, npm run build, node --test, JDK 17, Docker MySQL	restate	.github/workflows/test.yml	shortened-to-pointer
 AGENTS.md	2984	claude plugin validate ./plugin	judgment	not in CI	keep-unmeasured
-AGENTS.md	2984	feature folders	enforce	agent-rules.test.mjs javaFeatureProblems webFeatureProblems	delete-after-pilot
-AGENTS.md	2984	RepositoryImportTest watches controller and tool imports	restate	RepositoryImportTest	delete-after-pilot
-AGENTS.md	2984	Caller and SignedIn, do not take person or project from the agent	enforce	agent-rules.test.mjs tool and SignedIn checks	delete-after-pilot
-AGENTS.md	2984	/api controllers use ApiErrors.Applies and requireSeat	enforce	agent-rules.test.mjs. code also uses seat()	delete-after-pilot
-AGENTS.md	2984	do not edit applied migrations, add the next file, Flyway refuses a changed file	enforce	applied-migrations.sha256, application.properties	delete-after-pilot
-AGENTS.md	2984	new table needs a grant in R_app_grants.sql	enforce	agent-rules.test.mjs createdTables	delete-after-pilot
-AGENTS.md	2984	non-updatable column needs Column(updatable=false)	enforce	agent-rules.test.mjs. code also uses Immutable	delete-after-pilot
+AGENTS.md	2984	feature folders	enforce	agent-rules.test.mjs javaFeatureProblems webFeatureProblems	deleted-restatement
+AGENTS.md	2984	RepositoryImportTest watches controller and tool imports	restate	RepositoryImportTest	deleted-restatement
+AGENTS.md	2984	Caller and SignedIn, do not take person or project from the agent	enforce	agent-rules.test.mjs tool and SignedIn checks	deleted-restatement
+AGENTS.md	2984	/api controllers use ApiErrors.Applies and requireSeat	enforce	agent-rules.test.mjs. code also uses seat()	deleted-restatement
+AGENTS.md	2984	do not edit applied migrations, add the next file, Flyway refuses a changed file	enforce	applied-migrations.sha256, application.properties	deleted-restatement
+AGENTS.md	2984	new table needs a grant in R_app_grants.sql	enforce	agent-rules.test.mjs createdTables	deleted-restatement
+AGENTS.md	2984	non-updatable column needs Column(updatable=false)	enforce	agent-rules.test.mjs. code also uses Immutable	deleted-restatement
 AGENTS.md	2984	merge, deploy, data delete are human-only. hook is Claude Code only	judgment	merge-guard.mjs covers Claude Code only	keep-unmeasured
 AGENTS.md	2984	run cross-review, Gemini or Codex must succeed, Claude does not count	restate	review.mjs, review.test.mjs, cross-review/SKILL.md	keep-short
 AGENTS.md	2984	branch and PR, not a direct main commit	judgment	merge-guard blocks push to main on Claude Code only	keep-unmeasured
