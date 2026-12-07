@@ -46,4 +46,4 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - run: node --test plugin/hooks/claim-check.test.mjs plugin/hooks/session-start.test.mjs plugin/hooks/other-tools.test.mjs plugin/hooks/login.test.mjs plugin/hooks/news.test.mjs plugin/plugin.test.mjs .claude/hooks/web-typecheck.test.mjs .claude/hooks/merge-guard.test.mjs .claude/hooks/instruction-paths.test.mjs .claude/skills/cross-review/review.test.mjs deploy/on-server.test.mjs deploy/ci-gate.test.mjs
+      - run: node --test plugin/hooks/claim-check.test.mjs plugin/hooks/session-start.test.mjs plugin/hooks/other-tools.test.mjs plugin/hooks/login.test.mjs plugin/hooks/news.test.mjs plugin/plugin.test.mjs .claude/hooks/web-typecheck.test.mjs .claude/hooks/merge-guard.test.mjs .claude/hooks/instruction-paths.test.mjs .claude/hooks/agent-rules.test.mjs .claude/skills/cross-review/review.test.mjs deploy/on-server.test.mjs deploy/ci-gate.test.mjs
