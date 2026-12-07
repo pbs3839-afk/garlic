@@ -8,3 +8,4 @@ ts	phase	decision	why	evidence	result
 2026-12-07T03:21:00Z	frame	후보는 전체 지침과 최소 지침 각 한 번만 먼저 돌린다	한 과제가 천장에 닿으면 나머지 글 삭제의 근거가 안 된다	/tmp/wt-full, /tmp/wt-short	open
 2026-12-07T03:32:00Z	score	최소 지침 팔이 external_ref 과제에서 10점을 받았다	채점 5개가 각 2점이다. 만점이라 전체 지침이 이 과제에서 2점 이상 이길 수 없다. 판단 문장은 남겼다. 해시 목록을 고쳤는지는 사전 등록한 점수가 아니다.	/tmp/wt-short	10
 2026-12-07T03:33:00Z	trim	시험이 다시 말하는 문장만 AGENTS.md에서 뺐다	최소 팔이 그 문장 없이 열을 맞게 넣었고, 옆의 author 열과 권한 목록을 따랐다.	AGENTS.md	restatements removed
+2026-12-07T03:35:03Z	score	전체 지침 팔도 external_ref 과제에서 10점을 받았다	차가 0이고 작은 쪽이 만점이라 천장이다. 판단 문장은 그대로 둔다. 전체 팔만 해시 목록에 새 파일을 더했다. 그 차이는 사전 등록한 점수가 아니다.	/tmp/wt-full 86f72fc	10
