@@ -1,19 +1,19 @@
 # Claude Code가 아닌 도구로 Garlic에 붙기
 
-Codex와 Gemini CLI로 Garlic에 붙는 방법과, 도구마다 되는 것과 안 되는 것을 적었다. 이 저장소에서 Codex나 Gemini CLI로 일하는 팀원과, 연결 화면이나 훅을 고치는 사람이 읽는다. 2026-11-18에 확인했다.
+Codex, Gemini CLI, Cursor(2026-11-30에 Grok Build로 이름이 바뀌었다)로 Garlic에 붙는 방법과, 도구마다 되는 것과 안 되는 것을 적었다. 이 저장소에서 이 도구로 일하는 팀원과, 연결 화면이나 훅을 고치는 사람이 읽는다. Codex와 Gemini CLI는 2026-11-18에, Cursor는 2026-12-07에 문서로 확인했다.
 
 ## 한눈에
 
-| | Claude Code | Codex | Gemini CLI |
-| --- | --- | --- | --- |
-| Garlic 연결(원격 MCP, HTTP) | 된다 | 된다. 실제로 붙여서 `brief`를 불렀다 | 문서로는 된다. 로그인이 없어 붙여 보지 않았다 |
-| 저장소의 서버 설정 | `.mcp.json` | `.codex/config.toml`. 믿는(trusted) 저장소에서만 읽는다 | `.gemini/settings.json`. 믿는 폴더에서만 붙는다 |
-| 사람이 붙는 방법(2026-11-26부터) | `/mcp`에서 garlic을 골라 로그인 | `codex mcp login garlic` | `/mcp auth garlic` |
-| 사람 없이 도는 실행의 토큰 | `claude mcp add --scope local … --header 'Authorization: Bearer ${GARLIC_TOKEN}'` | `codex -c mcp_servers.garlic.bearer_token_env_var="GARLIC_TOKEN"` | 확인하지 못했다 |
-| 읽는 지침 파일 | `AGENTS.md`(`CLAUDE.md`가 불러온다) | `AGENTS.md` | `GEMINI.md`(`AGENTS.md`를 불러온다) |
-| 세션 시작 훅 | 된다 | 연결 파일을 만들었다. 실제 세션에서는 보지 않았다 | 연결 파일을 만들었다. 실제 세션에서는 보지 않았다 |
-| 파일 수정 전 훅(남의 영역 막기) | 된다 | 연결 파일을 만들었다. 실제 세션에서는 보지 않았다 | 연결 파일을 만들었다. 실제 세션에서는 보지 않았다 |
-| 내 표시가 만료됐다는 알림 | 에이전트에게 간다 | 에이전트에게 간다 | 사람에게만 보인다 |
+| | Claude Code | Codex | Gemini CLI | Cursor |
+| --- | --- | --- | --- | --- |
+| Garlic 연결(원격 MCP, HTTP) | 된다 | 된다. 실제로 붙여서 `brief`를 불렀다 | 문서로는 된다. 로그인이 없어 붙여 보지 않았다 | 문서로는 된다. 붙여 보지 않았다 |
+| 저장소의 서버 설정 | `.mcp.json` | `.codex/config.toml`. 믿는(trusted) 저장소에서만 읽는다 | `.gemini/settings.json`. 믿는 폴더에서만 붙는다 | 데스크톱은 `.cursor/mcp.json`. 클라우드 에이전트는 저장소 파일을 읽지 않고 cursor.com/agents의 MCP 메뉴에 사람이 더한다 |
+| 사람이 붙는 방법(2026-11-26부터) | `/mcp`에서 garlic을 골라 로그인 | `codex mcp login garlic` | `/mcp auth garlic` | MCP 설정에서 garlic의 로그인을 누른다. 클라우드 에이전트는 cursor.com/agents에서 사람마다 한 번 |
+| 사람 없이 도는 실행의 토큰 | `claude mcp add --scope local … --header 'Authorization: Bearer ${GARLIC_TOKEN}'` | `codex -c mcp_servers.garlic.bearer_token_env_var="GARLIC_TOKEN"` | 확인하지 못했다 | 쓰지 않는다. 클라우드 에이전트도 사람의 로그인으로 붙는다 |
+| 읽는 지침 파일 | `AGENTS.md`(`CLAUDE.md`가 불러온다) | `AGENTS.md` | `GEMINI.md`(`AGENTS.md`를 불러온다) | `AGENTS.md` |
+| 세션 시작 훅 | 된다 | 연결 파일을 만들었다. 실제 세션에서는 보지 않았다 | 연결 파일을 만들었다. 실제 세션에서는 보지 않았다 | 연결 파일이 없다 |
+| 파일 수정 전 훅(남의 영역 막기) | 된다 | 연결 파일을 만들었다. 실제 세션에서는 보지 않았다 | 연결 파일을 만들었다. 실제 세션에서는 보지 않았다 | 연결 파일이 없다 |
+| 내 표시가 만료됐다는 알림 | 에이전트에게 간다 | 에이전트에게 간다 | 사람에게만 보인다 | 훅이 없어 오지 않는다 |
 
 훅이 돌지 않으면 지침 문구만 남는다. 에이전트가 `claim_area`를 건너뛰고 남의 영역을 고쳐도 막히지 않는다.
 
@@ -23,9 +23,9 @@ Codex와 Gemini CLI로 Garlic에 붙는 방법과, 도구마다 되는 것과 �
 
 Gemini CLI는 `@파일` 문법으로 다른 파일을 불러온다. `GEMINI.md`에는 `@./AGENTS.md` 한 줄만 둔다. 시험(`plugin/plugin.test.mjs`)이 이 한 줄만 불러오는지 본다. 지침 파일이 없는 경로를 가리키면 `.claude/hooks/instruction-paths.test.mjs`가 실패한다.
 
-## 서버 주소가 세 곳에 있다
+## 서버 주소가 네 곳에 있다
 
-`.mcp.json`, `.codex/config.toml`, `.gemini/settings.json`이 같은 주소를 적는다. 도구마다 읽는 파일이 달라서 하나로 합치지 못했다. 시험이 세 주소가 같은지 본다.
+`.mcp.json`, `.codex/config.toml`, `.gemini/settings.json`, `.cursor/mcp.json`이 같은 주소를 적는다. 도구마다 읽는 파일이 달라서 하나로 합치지 못했다. 시험이 네 주소가 같은지 본다. Cursor 클라우드 에이전트의 주소는 cursor.com/agents에 사람이 넣은 값이라 시험이 보지 못한다.
 
 Claude Code와 Codex는 저장소의 서버에 처음 붙을 때 사람에게 묻는다. Gemini CLI는 믿는 폴더로 정한 뒤에는 묻지 않고 붙는다. 주소를 바꾼 PR이 합쳐지면 내 토큰이 그 주소로 바로 간다. Codex의 훅은 바뀐 훅을 다시 믿기 전까지 돌리지 않고, Gemini CLI는 바뀐 훅을 돌리기 전에 경고한다.
 
@@ -65,6 +65,12 @@ Gemini CLI:
 3. TUI에서 `/mcp auth garlic`으로 구글 로그인을 한다.
 4. `/mcp`를 열어 `garlic`이 CONNECTED인지 본다. `/memory show`로 `AGENTS.md`가 들어왔는지 본다.
 
+Cursor(Grok Build):
+
+1. 데스크톱 앱은 저장소의 `.cursor/mcp.json`을 읽는다. MCP 설정에서 `garlic`의 주소가 `GARLIC_SERVER`와 같은지 보고 켠 뒤 로그인을 누른다. 구글로 로그인하고 "붙이기"를 누른다. 돌아오는 주소는 `http://localhost:8787/callback`이다.
+2. 클라우드 에이전트는 저장소의 MCP 설정을 읽지 않는다. cursor.com/agents의 MCP 메뉴에서 서버를 더한다. 주소는 `.cursor/mcp.json`과 같은 `https://garlics.duckdns.org/p/garlic/mcp`이고 헤더는 넣지 않는다. 로그인을 누르면 Garlic 동의 화면의 "돌아갈 곳"에 "Cursor(Grok Build) 클라우드"가 나온다. 붙이면 Cursor 서버가 토큰을 맡아 두고, 그 뒤 클라우드 에이전트가 내 이름으로 도구를 부른다.
+3. 로그인은 30일 쓰지 않거나 처음 붙인 지 90일이 지나면 끊긴다. 클라우드 에이전트의 PR에 Garlic 도구가 없었다고 적혀 있으면 cursor.com/agents에서 다시 로그인한다.
+
 ## 확인한 것
 
 이 컴퓨터에 Codex 0.170.0과 Gemini CLI 0.68.0을 npm으로 깔아서 봤다.
@@ -80,6 +86,7 @@ Gemini CLI:
 - Gemini CLI가 실제로 붙는지. 로그인이 필요하다.
 - 개인 구글 계정으로 Gemini CLI를 쓸 수 있는지. Gemini CLI README에 무료 개인 사용자와 Google AI Pro/Ultra는 2026-06-18에 Antigravity CLI로 옮겼다고 적혀 있다. 지금 Gemini CLI는 Code Assist Standard/Enterprise와 유료 API 키, Vertex 키를 받는다. 무료 AI Studio 키가 되는지는 문서마다 다르다.
 - Antigravity CLI. 보지 않았다.
+- Cursor로 실제로 붙는지. 데스크톱과 클라우드 에이전트 모두 사람이 로그인해야 한다. 클라우드 에이전트의 돌아오는 주소는 문서에 적힌 값(`https://www.cursor.com/agents/mcp/oauth/callback`)만 받는다. 값이 바뀌면 `OAuthRules.HOSTED_REDIRECTS`와 화면의 `agentLogin.ts`를 같이 고친다.
 - 윈도우. 훅 명령의 `$(…)`와 `$GEMINI_PROJECT_DIR`는 맥과 리눅스의 셸 기준이다.
 
 ## 정하지 않은 것
@@ -87,6 +94,7 @@ Gemini CLI:
 - Garlic을 쓰는 다른 저장소에 Codex와 Gemini CLI의 훅을 거는 방법. 후보는 둘이다. 하나는 Codex 플러그인과 Gemini CLI 확장으로 따로 묶는 것이고, 다른 하나는 훅 파일을 저장소에 복사해 두는 것이다. 지금 `init-project` 스킬은 Claude Code용 파일만 만든다.
 - 팀원이 저장소의 서버 설정 대신 자기 컴퓨터의 전역 설정(`~/.codex/config.toml`, `~/.gemini/settings.json`)에 서버를 적게 할지. 그러면 저장소의 주소를 바꾸는 PR로 토큰이 새는 길이 없어진다. 대신 팀원마다 손으로 넣어야 한다.
 - Gemini CLI 대신 Antigravity CLI를 지원할지.
+- Cursor의 훅을 Codex, Gemini CLI처럼 `plugin/hooks/`에 연결할지.
 
 ## 확인한 문서 (2026-11-18)
 
@@ -106,3 +114,10 @@ Gemini CLI:
 - https://geminicli.com/docs/cli/gemini-md/
 - https://geminicli.com/docs/cli/trusted-folders/
 - https://github.com/google-gemini/gemini-cli 의 `README.md`, `packages/core/src/hooks/types.ts`(v0.68.0), `packages/core/src/tools/definitions/base-declarations.ts`, `packages/cli/src/config/settings.ts`, `packages/cli/src/utils/envVarResolver.ts`
+
+Cursor(Grok Build). `cursor.com/docs`는 `docs.grok.com`으로 넘어간다.
+
+- https://docs.grok.com/build/agents-window/mcp
+- https://docs.grok.com/build/agents-window/cloud-agent
+- https://docs.grok.com/build/agents-window/cloud-agent/setup
+- https://docs.grok.com/build/features/mcp-servers

@@ -27,7 +27,7 @@
    claude plugin install garlic@garlic-team --scope project
    ```
 
-5. Claude Code를 열면 `.mcp.json`의 `garlic` 서버를 쓸지 묻는다. 주소가 `GARLIC_SERVER`와 같은지 보고 승인한다. `/mcp`에서 garlic을 골라 구글로 로그인하고 "붙이기"를 누른다. 토큰은 Claude Code가 받아 두고 사람은 보지 않는다. Codex는 `codex mcp login garlic`, Gemini CLI는 `/mcp auth garlic`이다.
+5. Claude Code를 열면 `.mcp.json`의 `garlic` 서버를 쓸지 묻는다. 주소가 `GARLIC_SERVER`와 같은지 보고 승인한다. `/mcp`에서 garlic을 골라 구글로 로그인하고 "붙이기"를 누른다. 토큰은 Claude Code가 받아 두고 사람은 보지 않는다. Codex는 `codex mcp login garlic`, Gemini CLI는 `/mcp auth garlic`이다. Cursor는 MCP 설정에서 garlic의 로그인을 누르고, 클라우드 에이전트는 cursor.com/agents의 MCP 메뉴에 같은 주소를 더해 로그인한다(`docs/agent-tools.md`).
 6. 파일 수정 전 훅용으로 `garlic:login` 스킬을 한 번 돌린다. 그다음 `garlic:setup-check` 스킬로 점검한다.
 7. 일은 Cursor에서 한다. 이 저장소에는 파트별 에이전트 파일을 두지 않는다. 같은 브랜치에서 에이전트 둘을 동시에 돌리지 않는다.
 
@@ -54,6 +54,7 @@
 | `GEMINI.md` | Gemini CLI가 읽는 지침. `AGENTS.md`를 불러오기만 한다 |
 | `.codex/config.toml`, `.codex/hooks.json` | Codex가 붙는 Garlic 서버와 훅. 토큰을 적지 않고 `codex mcp login garlic`으로 로그인한다 |
 | `.gemini/settings.json` | Gemini CLI가 붙는 Garlic 서버와 훅. 토큰을 적지 않고 `/mcp auth garlic`으로 로그인한다 |
+| `.cursor/mcp.json` | Cursor 데스크톱이 붙는 Garlic 서버. 토큰을 적지 않고 MCP 설정에서 로그인한다. 클라우드 에이전트는 이 파일을 읽지 않는다 |
 | `.github/workflows/test.yml` | PR과 `main`에 올라올 때 서버 시험(`./mvnw -B test`), 화면 시험(`npm test`, `npm run build`), 플러그인과 저장소 훅 시험(`node --test`, 파일 목록은 이 워크플로에 있다)을 돌린다 |
 
 세팅 파일은 PR로만 바꾼다. 각자 컴퓨터에서만 바꾸면 다시 어긋난다. 개인용 설정은 `.claude/settings.local.json`에 두고, 이 파일은 저장소에 올라가지 않는다.

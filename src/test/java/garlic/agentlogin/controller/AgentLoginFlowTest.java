@@ -210,6 +210,36 @@ class AgentLoginFlowTest {
 	}
 
 	@Test
+	void Cursor_클라우드_에이전트는_정해진_돌아갈_주소로_로그인한다() throws Exception {
+		String cursor = "https://www.cursor.com/agents/mcp/oauth/callback";
+		Browser boss = boss("login21");
+		AgentSteps.Agent agent = steps().register(cursor);
+
+		String started = Browser.location(boss.get(steps().authorizeUrl(agent, "login21", "mcp", cursor)));
+		String id = Browser.query(base() + started).get("request");
+		JsonNode view = boss.json(boss.get("/api/agent-login/requests/" + id));
+		assertThat(view.get("redirectHost").asString()).isEqualTo("www.cursor.com");
+		assertThat(view.get("redirectUri").asString()).isEqualTo(cursor);
+		String redirectTo = boss.json(boss.post("/api/agent-login/requests/" + id + "/approve", null))
+			.get("redirectTo")
+			.asString();
+		assertThat(redirectTo).startsWith(cursor + "?code=");
+
+		HttpResponse<String> got = token(Map.of("grant_type", "authorization_code", "code",
+				Browser.query(redirectTo).get("code"), "redirect_uri", cursor, "client_id", agent.clientId(),
+				"code_verifier", agent.verifier(), "resource", resource("login21")));
+		assertThat(got.statusCode()).as(got.body()).isEqualTo(200);
+		assertThat(mcp("login21", steps().read(got).get("access_token").asString())).isEqualTo(200);
+
+		for (String uri : List.of(cursor + "/x", cursor + "?next=x", "http://www.cursor.com/agents/mcp/oauth/callback",
+				"https://cursor.com/agents/mcp/oauth/callback", "https://www.cursor.com.evil.example/agents/mcp/oauth/callback")) {
+			assertThat(error(postJson("/oauth/register", Map.of("client_name", "x", "redirect_uris", List.of(uri))), 400))
+				.as(uri)
+				.isEqualTo("invalid_redirect_uri");
+		}
+	}
+
+	@Test
 	void 모르는_프로그램이나_등록하지_않은_돌아갈_주소로는_돌려보내지_않는다() throws Exception {
 		Browser boss = boss("login2");
 		Agent agent = register();

@@ -490,7 +490,7 @@ DuckDNS는 가동 시간을 약속하지 않고, 구글 로그인 앱을 공개�
 
 에이전트가 할 것(도메인을 산 뒤 PR 하나):
 
-3. `.mcp.json`, `.codex/config.toml`, `.gemini/settings.json`의 주소를 바꾼다. `plugin/plugin.test.mjs`가 셋이 같은지 본다. `deploy/ship.sh`는 `.mcp.json`의 이름으로 서버에 접속하므로 같이 바뀐다.
+3. `.mcp.json`, `.codex/config.toml`, `.gemini/settings.json`, `.cursor/mcp.json`의 주소를 바꾼다. `plugin/plugin.test.mjs`가 넷이 같은지 본다. Cursor 클라우드 에이전트는 cursor.com/agents에 넣은 주소를 사람이 바꾼다. `deploy/ship.sh`는 `.mcp.json`의 이름으로 서버에 접속하므로 같이 바뀐다.
 4. 옛 이름을 잠시 받는 Nginx 서버 블록을 더한다. 옛 이름은 화면 주소만 새 이름으로 308을 주고, MCP와 `/oauth`, `/claims` 주소는 토큰을 다른 이름으로 넘기지 않게 421과 한 줄 안내를 준다. 인증서는 두 이름 모두 받는다. `deploy/nginx/templates/`와 `compose.yaml`이 바뀌는 판이라 `on-server.sh`의 "설정 파일이 바뀜" 순서를 따른다.
 5. 문서의 `garlics.duckdns.org`(`docs/accounts.md`, `docs/agent-login.md`, 이 문서)를 새 이름으로 바꾸고, 바꾼 날을 적는다.
 

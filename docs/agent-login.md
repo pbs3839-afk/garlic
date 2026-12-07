@@ -13,6 +13,7 @@ Claude Code에서 `/mcp`를 열고 garlic을 고르면 브라우저가 열린다
 | Claude Code 훅. https://code.claude.com/docs/en/hooks | 훅 종류 `mcp_tool`이 있다. 훅이 설정된 MCP 서버의 도구를 직접 부르고 Claude Code의 로그인 연결을 쓴다. 도구의 글 답을 명령 훅의 출력처럼 읽는다. 넘기는 값은 `${tool_input.file_path}`처럼 훅 입력에서만 꺼낸다. 연결이 안 됐거나, 오류거나, 시간이 넘으면 막지 않고 통과한다. 세션 시작 훅에서는 돌지 않는다. 일반 명령 훅이 MCP의 OAuth 토큰을 꺼내는 방법은 문서에 없다 |
 | Codex. https://learn.chatgpt.com/docs/extend/mcp?surface=cli | `codex mcp login`. CIMD를 먼저 쓰고 안 되면 DCR. 돌아오는 주소는 `http://127.0.0.1/callback`(포트를 바꿀 수 있다) |
 | Gemini CLI. https://github.com/google-gemini/gemini-cli/blob/main/docs/tools/mcp-server.md | `/mcp auth`. DCR. 돌아오는 주소는 `http://localhost:임의 포트/oauth/callback`. 토큰은 `~/.gemini/mcp-oauth-tokens.json` 파일에 둔다 |
+| Cursor(Grok Build). https://docs.grok.com/build/agents-window/mcp (2026-12-07) | 데스크톱은 `.cursor/mcp.json`, 클라우드 에이전트는 cursor.com/agents에 사람이 더한 서버를 쓴다. 사람마다 OAuth로 로그인하고 클라우드는 Cursor 서버가 토큰을 맡는다. DCR이나 미리 받은 CLIENT_ID. 돌아오는 주소는 데스크톱 `http://localhost:8787/callback`, 웹과 클라우드 에이전트 `https://www.cursor.com/agents/mcp/oauth/callback` |
 | Spring. https://github.com/spring-ai-community/mcp-security, https://docs.spring.io/spring-authorization-server/reference/guides/how-to-dynamic-client-registration.html, https://docs.spring.io/spring-security/reference/servlet/oauth2/resource-server/protected-resource-metadata.html | Spring AI의 MCP 보안 모듈(`mcp-security`)은 커뮤니티 프로젝트이고 API가 바뀔 수 있다고 적혀 있다. Spring Security가 필요하고 JWT만 받는다. Spring Authorization Server 1.5.8의 동적 등록은 미리 받은 등록용 토큰이 있어야 해서 Claude Code처럼 아무 준비 없이 등록하는 클라이언트를 받지 못한다. RFC 8707은 문서에 없다 |
 
 문서는 하위 에이전트가 읽어 요약했다. 규격의 따옴표 문장은 원문이지만 만들 때 원문을 한 번 더 본다.
@@ -82,13 +83,13 @@ Claude Code는 `.mcp.json`에 `Authorization` 헤더가 있으면 로그인하�
 
 | 막는 것 | 어떻게 |
 | --- | --- |
-| 열린 리다이렉트 | 돌아오는 주소는 등록한 값과 정확히 같아야 한다(localhost는 포트만 달라도 받는다, RFC 8252). 클라이언트나 주소가 틀리면 돌려보내지 않고 오류 쪽을 보인다. 돌아오는 주소는 localhost만 받는다(정할 것 2) |
+| 열린 리다이렉트 | 돌아오는 주소는 등록한 값과 정확히 같아야 한다(localhost는 포트만 달라도 받는다, RFC 8252). 클라이언트나 주소가 틀리면 돌려보내지 않고 오류 쪽을 보인다. 돌아오는 주소는 localhost와 Cursor 클라우드 에이전트의 주소 `https://www.cursor.com/agents/mcp/oauth/callback` 하나만 받는다(정할 것 2, 2026-12-07에 Cursor를 더했다). Cursor 주소는 글자 하나까지 같아야 하고 포트 예외가 없다 |
 | 코드 가로채기 | PKCE S256만 받는다. 코드는 1분, 한 번만 쓰고, 두 번 오면 그 코드로 만든 연결을 끊는다. 코드는 클라이언트, 돌아오는 주소, `resource`에 묶는다 |
 | 다른 프로젝트로 넘어가기 | 토큰은 `resource`의 프로젝트 하나에 묶는다. `resource`가 없거나 이 서버의 MCP 주소가 아니면 거절한다. 요청마다 주소의 프로젝트와 토큰의 프로젝트, 그 사람의 자리를 본다 |
-| 남이 시작한 로그인을 내가 승인하게 만들기 | 동의 요청은 로그인을 시작한 브라우저의 쿠키에 묶는다. 남이 보낸 동의 링크를 열면 요청이 없다고 나온다. 그래도 돌아오는 주소가 localhost뿐이라 코드는 동의한 사람의 컴퓨터로만 간다. 돌아갈 주소에는 쿼리(?)를 받지 않고, 동의 화면에 주소 전체를 보인다 |
+| 남이 시작한 로그인을 내가 승인하게 만들기 | 동의 요청은 로그인을 시작한 브라우저의 쿠키에 묶는다. 남이 보낸 동의 링크를 열면 요청이 없다고 나온다. 그래도 코드는 동의한 사람의 컴퓨터나 Cursor 서버로만 간다. Cursor 서버로 간 코드도 로그인을 시작한 쪽의 PKCE verifier가 있어야 토큰으로 바뀐다. 돌아갈 주소에는 쿼리(?)를 받지 않고, 동의 화면에 주소 전체를 보인다 |
 | 동의 화면 속이기(클릭재킹) | 지금의 `frame-ancestors 'none'`로 다른 사이트가 틀에 넣지 못한다. 승인은 세션과 CSRF 헤더가 있는 요청으로만 한다 |
 | 토큰이 로그에 남기 | 토큰, 코드, verifier, 갱신 토큰을 로그와 오류 문장에 넣지 않는다. 토큰 주소의 답은 `Cache-Control: no-store`. 토큰은 주소(쿼리)로 받지 않는다 |
-| 등록 남용 | 동적 등록은 한 곳(IPv6는 /64)에서 한 시간에 10번, 최근 30일에 쓴 등록 1만 개까지. 이름은 100자이고 보이지 않는 글자를 지운다. 돌아오는 주소는 5개까지, localhost만. 30일 쓰지 않은 등록은 받지 않는다 |
+| 등록 남용 | 동적 등록은 한 곳(IPv6는 /64)에서 한 시간에 10번, 최근 30일에 쓴 등록 1만 개까지. 이름은 100자이고 보이지 않는 글자를 지운다. 돌아오는 주소는 5개까지, localhost와 Cursor 클라우드 주소만. 30일 쓰지 않은 등록은 받지 않는다 |
 | 맞혀 보기, 모두의 로그인 막기 | 틀린 접근 토큰, 갱신 토큰, 코드는 지금의 `TokenAttempts`로 같이 센다. 기한만 지난 진짜 접근 토큰은 세지 않는다. 동의 전 요청은 한 곳(IPv6는 /64)에 20개, 한 프로그램에 20개까지 |
 | 자리를 잃은 사람의 토큰 | 자리를 빼는 코드는 `SeatRepository.leave`를 거치고, 그것이 같은 묶음 안에서 그 사람의 연결을 모두 끊는다(2026-11-24 전에는 DB 트리거 `project_people_after_update`). 다시 들어와도 옛 토큰은 살아나지 않는다. 화면에 자리 빼기 기능은 아직 없다 |
 | 바깥 주소 부르기(SSRF) | 동적 등록만 쓰면 서버가 바깥 주소를 부를 일이 없다. CIMD를 넣으면 HTTPS, 공인 주소만, 넘겨주기 따르지 않기, 5KB, 3초로 막는다(정할 것 1) |
@@ -107,7 +108,7 @@ Claude Code는 `.mcp.json`에 `Authorization` 헤더가 있으면 로그인하�
 | --- | --- |
 | `migrations/0019_agent_clients.sql` | 등록한 프로그램. 돌아갈 주소는 이 컴퓨터의 http 주소만, 5개까지(CHECK). 등록 뒤 이름과 주소를 바꾸지 못하고 지우지 못한다 |
 | `migrations/0020_agent_logins.sql` | 로그인으로 붙은 연결. 자리 없는 사람의 연결, 90일 넘는 연결, 사람·프로젝트·프로그램·범위·끝나는 때 바꾸기, 바로 전 값을 남기지 않는 갱신, 끊은 연결 되살리기, 지우기를 DB가 막는다 |
-| `garlic/agentlogin/service/OAuthRules` | 받는 곳에서 프로젝트 읽기, 돌아갈 주소 확인(RFC 8252의 포트 예외), 범위, PKCE S256. DB 없이 돈다 |
+| `garlic/agentlogin/service/OAuthRules` | 받는 곳에서 프로젝트 읽기, 돌아갈 주소 확인(RFC 8252의 포트 예외, Cursor 클라우드 주소), 범위, PKCE S256. DB 없이 돈다 |
 | `controller/OAuthMetadataController` | `/.well-known/oauth-protected-resource/p/{키}/mcp`, `/.well-known/oauth-authorization-server` |
 | `controller/ClientRegistrationController`, `service/AgentClientService` | `POST /oauth/register`. 한 곳에서 한 시간에 10번(`garlic.agent-login.register-per-hour`), 전체 1만 개 |
 | `controller/AuthorizeController` | `GET /oauth/authorize`. 프로그램과 돌아갈 주소가 틀리면 돌려보내지 않고 이 서버의 쪽에 이유를 보인다. 맞으면 `/connect-agent?request=값`으로 보낸다 |

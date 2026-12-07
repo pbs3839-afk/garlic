@@ -72,8 +72,12 @@ final class AgentSteps {
 	}
 
 	Agent register() throws Exception {
+		return register(REDIRECT);
+	}
+
+	Agent register(String redirect) throws Exception {
 		HttpResponse<String> made = postJson("/oauth/register",
-				Map.of("client_name", "Claude Code (garlic)", "redirect_uris", List.of(REDIRECT), "grant_types",
+				Map.of("client_name", "Claude Code (garlic)", "redirect_uris", List.of(redirect), "grant_types",
 						List.of("authorization_code", "refresh_token"), "token_endpoint_auth_method", "none"));
 		assertThat(made.statusCode()).as(made.body()).isEqualTo(201);
 		String verifier = Tokens.random() + Tokens.random();
@@ -82,10 +86,14 @@ final class AgentSteps {
 	}
 
 	String authorizeUrl(Agent agent, String project, String scope) {
+		return authorizeUrl(agent, project, scope, REDIRECT);
+	}
+
+	String authorizeUrl(Agent agent, String project, String scope, String redirect) {
 		Map<String, String> params = new LinkedHashMap<>();
 		params.put("response_type", "code");
 		params.put("client_id", agent.clientId());
-		params.put("redirect_uri", REDIRECT);
+		params.put("redirect_uri", redirect);
 		params.put("code_challenge", agent.challenge());
 		params.put("code_challenge_method", "S256");
 		params.put("state", "test-state-1");

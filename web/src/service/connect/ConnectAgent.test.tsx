@@ -79,7 +79,26 @@ describe('동의 화면(가짜 구현)', () => {
     expect(to.searchParams.get('state')).toBe('mock-state-2');
   });
 
-  test('답의 redirectTo가 이 컴퓨터의 프로그램이 아니면 옮겨 가지 않고 이유를 보인다', async () => {
+  test('Cursor 클라우드 에이전트면 그렇다고 보이고, 붙이면 Cursor로 옮겨 간다', async () => {
+    const cursor = 'https://www.cursor.com/agents/mcp/oauth/callback';
+    const assign = stubAssign();
+    const api = createServiceMock({ scenario: 'owner', delayMs: 0 });
+    const asked = await api.agentLoginRequest('mock-request');
+    api.agentLoginRequest = async () => ({ ...asked, clientName: 'Cursor', redirectHost: 'www.cursor.com', redirectUri: cursor });
+    api.approveAgentLogin = async () => ({ redirectTo: `${cursor}?code=test-code&state=test-state` });
+    const user = openWith('/connect-agent?request=mock-request', api);
+
+    const facts = await screen.findByLabelText('붙일 에이전트');
+    expect(within(facts).getByText('Cursor(Grok Build) 클라우드')).toBeInTheDocument();
+    expect(within(facts).getByText(cursor)).toBeInTheDocument();
+    expect(screen.getByText('이 에이전트는 Cursor 서버에서 돌아요. cursor.com/agents에서 직접 Garlic을 연결했을 때만 붙여 주세요.')).toBeInTheDocument();
+    await user.click(await armedApprove());
+
+    expect(await screen.findByRole('status')).toHaveTextContent('붙였어요. 에이전트로 돌아가요. 이 창은 닫아도 돼요.');
+    expect(assign).toHaveBeenCalledWith(`${cursor}?code=test-code&state=test-state`);
+  });
+
+  test('답의 redirectTo가 이 컴퓨터의 프로그램이나 Cursor 클라우드가 아니면 옮겨 가지 않고 이유를 보인다', async () => {
     const assign = stubAssign();
     const api = createServiceMock({ scenario: 'owner', delayMs: 0 });
     api.approveAgentLogin = async () => ({ redirectTo: 'https://evil.example/callback?code=test-code' });
@@ -87,7 +106,7 @@ describe('동의 화면(가짜 구현)', () => {
 
     await user.click(await armedApprove());
 
-    expect(await screen.findByText('돌아갈 주소가 이 컴퓨터의 프로그램이 아니라서 옮겨 가지 않았어요. 에이전트에서 다시 로그인해 주세요.')).toHaveAttribute(
+    expect(await screen.findByText('돌아갈 주소가 이 컴퓨터의 프로그램이나 Cursor 클라우드가 아니라서 옮겨 가지 않았어요. 에이전트에서 다시 로그인해 주세요.')).toHaveAttribute(
       'role',
       'alert',
     );
