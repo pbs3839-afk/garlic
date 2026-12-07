@@ -1,0 +1,8 @@
+ts	phase	decision	why	evidence	result
+2026-12-07T03:07:00Z	start	이 런이 결정 기록을 만들었다	리뷰어가 나중에 지운 글과 남긴 글의 근거를 따라가게	docs/agent-prose/decisions.tsv	open
+2026-12-07T03:10:00Z	frame	끝은 규칙이 시험으로 잠기고, 시험이 못 보는 문장만 루트 지침에 남고, hooks server web 이 통과하고, PR은 한국어이며 머지하지 않는 것이다	사람이 맡긴 일의 확인 조건이다	AGENTS.md, .github/workflows/test.yml	open
+2026-12-07T03:16:00Z	encode	기능 폴더, 적용된 마이그레이션 해시, 테이블 권한, Hibernate가 고치지 못하는 열, /api의 SignedIn과 자리, 도구의 Caller를 훅 시험으로 넣었다	그 문장은 저장소가 이미 지키는 모양이라 글로 다시 적을 이유가 없다	commit b04ef072421ca5b3a07784636a1f1d74d7a0b689	tests green
+2026-12-07T03:17:00Z	encode	배포 스크립트 시험이 rsync 없음으로 실패해서 rsync를 설치하고 다시 돌렸다	실패는 이 변경 전이었고 시험이 rsync를 부른다	deploy/on-server.test.mjs	17 pass
+2026-12-07T03:20:00Z	frame	파일 비교의 규칙과 채점기를 후보가 보기 전에 밖에 적었다	큰 글을 점수 없이 지우지 않으려고	/tmp/agent-prose-prereg.txt, /tmp/score-source-key.mjs	open
+2026-12-07T03:21:00Z	frame	Opus가 거절되어 후보 둘을 Grok으로 돌리기로 했다	같은 계열을 다시 부르지 말고, 오류가 Grok을 가리켰다	Task 오류 문장	open
+2026-12-07T03:21:00Z	frame	후보는 전체 지침과 최소 지침 각 한 번만 먼저 돌린다	한 과제가 천장에 닿으면 나머지 글 삭제의 근거가 안 된다	/tmp/wt-full, /tmp/wt-short	open
