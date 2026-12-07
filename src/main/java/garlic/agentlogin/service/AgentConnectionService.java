@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.util.List;
 
 import garlic.agentlogin.dto.AgentConnectionResponse;
+import garlic.agentlogin.dto.CursorStartResponse;
 import garlic.agentlogin.repository.AgentLoginRepository;
 import garlic.common.ApiError;
 import garlic.login.dto.SignedIn;
@@ -23,11 +24,15 @@ public class AgentConnectionService {
 
 	private final SeatRepository people;
 
+	private final CursorStarts cursorStarts;
+
 	private final Clock clock;
 
-	public AgentConnectionService(AgentLoginRepository logins, SeatRepository people, Clock clock) {
+	public AgentConnectionService(AgentLoginRepository logins, SeatRepository people, CursorStarts cursorStarts,
+			Clock clock) {
 		this.logins = logins;
 		this.people = people;
+		this.cursorStarts = cursorStarts;
 		this.clock = clock;
 	}
 
@@ -38,6 +43,13 @@ public class AgentConnectionService {
 			.map(row -> new AgentConnectionResponse(row.id(), row.person(), row.userId() == me.userId(), row.clientName(),
 					row.scope(), row.createdAt(), row.lastUsedAt(), row.endsAt()))
 			.toList();
+	}
+
+	public CursorStartResponse startCursor(SignedIn me, String key) {
+		seat(key, me);
+		long endsAt = this.cursorStarts.start(me.userId(), key);
+		log.info("Cursor 클라우드 연결 시작: 프로젝트={} 사람={}", key, me.userId());
+		return new CursorStartResponse(endsAt);
 	}
 
 	public void revoke(SignedIn me, String key, long id) {

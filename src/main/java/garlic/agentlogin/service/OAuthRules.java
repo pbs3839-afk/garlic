@@ -71,7 +71,11 @@ public final class OAuthRules {
 	}
 
 	public static boolean allowedRedirect(String uri) {
-		return uri != null && (HOSTED_REDIRECTS.contains(uri) || loopbackRedirect(uri));
+		return hostedRedirect(uri) || loopbackRedirect(uri);
+	}
+
+	public static boolean hostedRedirect(String uri) {
+		return uri != null && HOSTED_REDIRECTS.contains(uri);
 	}
 
 	public static boolean loopbackRedirect(String uri) {
