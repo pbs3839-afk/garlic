@@ -132,6 +132,24 @@ describe('동의 화면(가짜 구현)', () => {
     expect(screen.getByRole('button', { name: '거절' })).toBeEnabled();
   });
 
+  test('붙이는 사이에 Cursor 시작이 끝났는데 다시 불러오기도 실패하면 붙이기를 숨기고 시작 안내를 보인다', async () => {
+    const api = createServiceMock({ scenario: 'owner', delayMs: 0 });
+    const ask = api.agentLoginRequest;
+    api.agentLoginRequest = async (id) => ({ ...(await ask(id)), needsCursorStart: false });
+    api.approveAgentLogin = async () => {
+      api.agentLoginRequest = async () => {
+        throw new ApiError(0, 'network', '연결이 끊겼어요.');
+      };
+      throw new ApiError(403, 'cursor_not_started', '시작 표시가 끝났어요.');
+    };
+    const user = openWith('/connect-agent?request=mock-cursor', api);
+
+    await user.click(await armedApprove());
+
+    expect(await screen.findByRole('link', { name: '에이전트 연결 화면' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '붙이기' })).not.toBeInTheDocument();
+  });
+
   test('답의 redirectTo가 이 컴퓨터의 프로그램이나 Cursor 클라우드가 아니면 옮겨 가지 않고 이유를 보인다', async () => {
     const assign = stubAssign();
     const api = createServiceMock({ scenario: 'owner', delayMs: 0 });

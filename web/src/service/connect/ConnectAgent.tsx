@@ -83,8 +83,9 @@ function Offer({ id, request, reload }: { id: string; request: AgentLoginRequest
   const [busy, setBusy] = useState<'approve' | 'deny' | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [outcome, setOutcome] = useState<Outcome>(null);
+  const [startEnded, setStartEnded] = useState(false);
   const full = request.logins >= request.loginLimit;
-  const notStarted = request.needsCursorStart;
+  const notStarted = request.needsCursorStart || startEnded;
   const local = isLoopback(request.redirectUri);
   const cursorCloud = isCursorCloud(request.redirectUri);
   // 붙이기는 창에 포커스가 있고 화면이 보인 뒤 0.7초가 지나야 켠다(더블클릭재킹). 거절은 바로 눌러도 된다.
@@ -108,6 +109,7 @@ function Offer({ id, request, reload }: { id: string; request: AgentLoginRequest
     } catch (problem) {
       const failed = problem instanceof ApiError ? problem : new ApiError(0, 'unknown', messageOf(problem));
       if (failed.code === 'cursor_not_started') {
+        setStartEnded(true);
         reload();
         return;
       }
