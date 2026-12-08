@@ -212,6 +212,7 @@ class TaskControllerTest {
 			.isEqualTo("not_yours");
 		assertThat(error(team.kim().post(path("tasks8", id, "dates"), dates(task, "2026-12-13", "2026-12-12")), 400))
 			.isEqualTo("invalid");
+		assertThat(error(team.kim().post(path("tasks8", id, "dates"), Map.of("dueOn", "2026-12-12")), 400)).isEqualTo("invalid");
 		JsonNode moved = ok(team.kim().post(path("tasks8", id, "dates"), dates(task, "2026-12-08", "2026-12-12")));
 		assertThat(moved.get("startOn").asString()).isEqualTo("2026-12-08");
 		assertThat(moved.get("dueOn").asString()).isEqualTo("2026-12-12");

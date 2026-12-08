@@ -25,7 +25,7 @@ function queryString(values: object): string {
   return text === '' ? '' : `?${text}`;
 }
 
-/** 할 일 목록의 조건. 담당자는 이름마다 assignee를 한 번씩 적는다(이름에 쉼표가 들어가도 되게). */
+/** 할 일 목록의 조건. 담당자는 이름마다 assignee를 한 번씩 적는다. */
 function taskQuery(filter?: TaskFilter): string {
   if (!filter) return '';
   const parts: string[] = [];

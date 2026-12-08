@@ -166,10 +166,7 @@ public class TaskService {
 	}
 
 	public TaskResponse dates(SignedIn me, String key, long id, TaskDatesRequest request) {
-		if (request.updatedAt() == null) {
-			throw ApiError.invalid("updatedAt이 없어요. 목록을 다시 불러온 뒤에 해 주세요.");
-		}
-		long readAt = request.updatedAt();
+		long readAt = readAt(request.updatedAt());
 		TaskDates dates = dates(request.startOn(), request.dueOn());
 		this.transaction.executeWithoutResult(tx -> {
 			SeatDto seat = seat(key, me);
@@ -246,10 +243,14 @@ public class TaskService {
 	}
 
 	private static long readAt(TaskChangeRequest request) {
-		if (request.updatedAt() == null) {
+		return readAt(request.updatedAt());
+	}
+
+	private static long readAt(Long updatedAt) {
+		if (updatedAt == null) {
 			throw ApiError.invalid("updatedAt이 없어요. 목록을 다시 불러온 뒤에 해 주세요.");
 		}
-		return request.updatedAt();
+		return updatedAt;
 	}
 
 	private static void requireOpen(TaskDto task) {

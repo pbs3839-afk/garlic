@@ -229,12 +229,15 @@ describe('만들기', () => {
 
     await user.type(within(dialog).getByLabelText('제목(한 줄)'), '결제 화면 시험 쓰기');
     await user.selectOptions(within(dialog).getByLabelText('파트'), 'qa');
+    fireEvent.change(within(dialog).getByLabelText('시작일'), { target: { value: '2026-12-09' } });
+    fireEvent.change(within(dialog).getByLabelText('마감'), { target: { value: '2026-12-11' } });
     await user.click(within(dialog).getByRole('button', { name: '만들기' }));
 
     expect(await screen.findByText('할 일(#5)을 만들었어요. 할 사람이 가져가기를 누르면 담당이 돼요.')).toBeInTheDocument();
     const made = row('결제 화면 시험 쓰기');
     expect(within(made).getByText('QA')).toBeInTheDocument();
     expect(within(made).getByText('담당 없음')).toBeInTheDocument();
+    expect(within(made).getByText('2026-12-09 ~ 마감 2026-12-11')).toBeInTheDocument();
   });
 });
 

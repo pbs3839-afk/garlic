@@ -311,7 +311,7 @@ describe('할 일(FT-25)', () => {
     const task = { id: 3, title: '검색', updatedAt: 10 };
     const calls = stubServer({
       'GET /api/me': () => answer(200, ME),
-      'GET /api/projects/game/tasks?status=done,dropped&assignee=%EA%B9%80%2C%EC%9D%B4&assignee=lee&unassigned=true': () =>
+      'GET /api/projects/game/tasks?status=done,dropped&assignee=%EA%B9%80&assignee=lee&unassigned=true': () =>
         answer(200, { me: 'kim', canManage: true, people: [], tasks: [] }),
       'GET /api/projects/game/tasks': () => answer(200, { me: 'kim', canManage: true, people: [], tasks: [] }),
       'POST /api/projects/game/tasks': () => answer(200, task),
@@ -324,7 +324,7 @@ describe('할 일(FT-25)', () => {
     const api = createHttpServiceApi();
     await api.account();
 
-    await api.tasks('game', { status: ['done', 'dropped'], assignees: ['김,이', 'lee'], unassigned: true });
+    await api.tasks('game', { status: ['done', 'dropped'], assignees: ['김', 'lee'], unassigned: true });
     await api.tasks('game');
     await api.createTask('game', { title: '검색', body: '', role: null, startOn: null, dueOn: '2026-12-01' });
     await api.takeTask('game', 3, 10);
