@@ -27,7 +27,7 @@ export function ConnectCursor({ projectKey }: { projectKey: string }) {
       <h3>Cursor 클라우드 에이전트</h3>
       <p>
         cursor.com/agents에서 Garlic을 연결하기 전에 아래 단추를 먼저 눌러 주세요. 누른 뒤 10분 안에 Cursor에서 시작한 로그인만 붙일 수
-        있어요. 남이 보낸 로그인 링크로 내 이름이 남의 Cursor에 붙는 것을 막아요.
+        있어요. 누르기 전에 받은 로그인 링크는 붙지 않아요. 누른 뒤에도 남이 보낸 링크는 열지 말고 cursor.com/agents에서 직접 연결해 주세요.
       </p>
       <button type="button" className={endsAt ? '' : 'primary'} disabled={busy} onClick={() => void start()}>
         {busy ? '시작하는 중이에요' : endsAt ? '다시 시작' : 'Cursor 연결 시작'}
