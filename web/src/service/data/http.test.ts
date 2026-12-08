@@ -346,8 +346,8 @@ describe('할 일(FT-25)', () => {
 });
 
 describe('에이전트 로그인', () => {
-  test('동의 요청, 붙이기, 거절, 연결 목록, 끊기를 서버의 주소로 보내고 바꾸는 요청에만 CSRF를 넣는다', async () => {
-    const view = { clientName: 'Claude Code', redirectHost: 'localhost', redirectUri: 'http://localhost:1/callback', project: 'game', projectLabel: '게임', scope: 'mcp', name: 'kim', role: 'owner', logins: 0, loginLimit: 10, expiresAt: 1 };
+  test('동의 요청, 붙이기, 거절, 연결 목록, 끊기, Cursor 연결 시작을 서버의 주소로 보내고 바꾸는 요청에만 CSRF를 넣는다', async () => {
+    const view = { clientName: 'Claude Code', redirectHost: 'localhost', redirectUri: 'http://localhost:1/callback', project: 'game', projectLabel: '게임', scope: 'mcp', name: 'kim', role: 'owner', logins: 0, loginLimit: 10, expiresAt: 1, needsCursorStart: false };
     const calls = stubServer({
       'GET /api/me': () => answer(200, ME),
       'GET /api/agent-login/requests/test%2Frequest': () => answer(200, view),
@@ -355,6 +355,7 @@ describe('에이전트 로그인', () => {
       'POST /api/agent-login/requests/test-request/deny': () => answer(200, { redirectTo: 'http://localhost:1/callback?error=access_denied' }),
       'GET /api/projects/game/agent-logins': () => answer(200, []),
       'POST /api/projects/game/agent-logins/7/revoke': () => answer(204),
+      'POST /api/projects/game/agent-logins/cursor-start': () => answer(200, { expiresAt: 5 }),
     });
     const api = createHttpServiceApi();
     await api.account();
@@ -364,6 +365,7 @@ describe('에이전트 로그인', () => {
     expect(await api.denyAgentLogin('test-request')).toEqual({ redirectTo: 'http://localhost:1/callback?error=access_denied' });
     expect(await api.agentLogins('game')).toEqual([]);
     await api.revokeAgentLogin('game', 7);
+    expect(await api.startCursorLogin('game')).toEqual({ expiresAt: 5 });
 
     for (const call of calls.slice(1)) {
       expect(call.init.credentials).toBe('same-origin');

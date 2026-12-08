@@ -115,7 +115,7 @@ public class AuthorizeController {
 		String browser = SessionService.cookie(request, BROWSER_COOKIE).filter(v -> v.length() == 43).orElseGet(Tokens::random);
 		PendingRequestDto pendingRequest = new PendingRequestDto(source, Tokens.hash(browser), clientId,
 				client.get().name(),
-				redirectUri, state, challenge, project.get(), scope.get(), now + PendingRequests.life());
+				redirectUri, state, challenge, project.get(), scope.get(), now, now + PendingRequests.life());
 		if (!this.pending.put(id, pendingRequest)) {
 			log.warn("동의를 기다리는 요청이 너무 많아 받지 않음: 보낸 곳={}", source);
 			return page(HttpStatus.SERVICE_UNAVAILABLE, "잠시 뒤에 다시 해 주세요", "지금 로그인이 몰려 있어요. 몇 분 뒤에 에이전트에서 다시 로그인해 주세요.");

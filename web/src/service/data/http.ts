@@ -240,5 +240,6 @@ export function createHttpServiceApi(): ServiceApi {
     revokeAgentLogin: async (key, id) => {
       await send('POST', `${project(key)}/agent-logins/${id}/revoke`);
     },
+    startCursorLogin: (key) => send('POST', `${project(key)}/agent-logins/cursor-start`),
   };
 }

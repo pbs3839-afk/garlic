@@ -311,6 +311,11 @@ export interface AgentLoginRequest {
   logins: number;
   loginLimit: number;
   expiresAt: number;
+  needsCursorStart: boolean;
+}
+
+export interface CursorStart {
+  expiresAt: number;
 }
 
 export interface AgentLoginRedirect {
@@ -529,6 +534,7 @@ export interface ServiceApi {
   denyAgentLogin(id: string): Promise<AgentLoginRedirect>;
   agentLogins(key: string): Promise<AgentLogin[]>;
   revokeAgentLogin(key: string, id: number): Promise<void>;
+  startCursorLogin(key: string): Promise<CursorStart>;
 }
 
 export const PROJECT_KEY = /^[a-z0-9][a-z0-9_-]{0,39}$/;

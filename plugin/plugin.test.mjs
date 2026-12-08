@@ -119,15 +119,17 @@ test('플러그인 파일에 토큰처럼 보이는 값이 없다', () => {
   }
 });
 
-test('Claude Code, Codex, Gemini CLI의 설정은 같은 서버를 쓰고 토큰 없이 로그인으로 붙는다', () => {
+test('Claude Code, Codex, Gemini CLI, Cursor의 설정은 같은 서버를 쓰고 토큰 없이 로그인으로 붙는다', () => {
   const claude = json(REPO, '.mcp.json').mcpServers.garlic;
   const url = claude.url;
   const toml = read(REPO, '.codex', 'config.toml');
   const section = /^\[mcp_servers\.garlic\]\n([\s\S]*?)(?=\n\[|(?![\s\S]))/m.exec(toml)?.[1] ?? '';
   const value = (key) => new RegExp(`^${key} = "([^"]*)"$`, 'm').exec(section)?.[1];
   const gemini = json(REPO, '.gemini', 'settings.json').mcpServers.garlic;
+  const cursor = json(REPO, '.cursor', 'mcp.json').mcpServers.garlic;
 
   assert.equal(claude.headers, undefined);
+  assert.deepEqual(cursor, { url });
   assert.equal(value('url'), url);
   assert.doesNotMatch(toml, /bearer_token|http_headers|env_http_headers|Authorization/);
   assert.equal(gemini.httpUrl, url);
