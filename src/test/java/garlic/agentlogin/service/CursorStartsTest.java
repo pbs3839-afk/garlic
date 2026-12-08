@@ -42,15 +42,27 @@ class CursorStartsTest {
 		CursorStarts starts = new CursorStarts(clock);
 
 		assertThat(starts.start(1, "game")).isEqualTo(clock.now + CursorStarts.LIFE);
-		assertThat(starts.ready(1, "game")).isTrue();
-		assertThat(starts.ready(2, "game")).isFalse();
-		assertThat(starts.ready(1, "shop")).isFalse();
-		assertThat(starts.take(2, "game")).isFalse();
-		assertThat(starts.ready(1, "game")).isTrue();
+		assertThat(starts.ready(1, "game", clock.now)).isTrue();
+		assertThat(starts.ready(2, "game", clock.now)).isFalse();
+		assertThat(starts.ready(1, "shop", clock.now)).isFalse();
+		assertThat(starts.take(2, "game", clock.now)).isFalse();
+		assertThat(starts.ready(1, "game", clock.now)).isTrue();
 
-		assertThat(starts.take(1, "game")).isTrue();
-		assertThat(starts.take(1, "game")).isFalse();
-		assertThat(starts.ready(1, "game")).isFalse();
+		assertThat(starts.take(1, "game", clock.now)).isTrue();
+		assertThat(starts.take(1, "game", clock.now)).isFalse();
+		assertThat(starts.ready(1, "game", clock.now)).isFalse();
+	}
+
+	@Test
+	void 누르기_전에_만든_요청에는_쓸_수_없다() {
+		Hand clock = new Hand();
+		CursorStarts starts = new CursorStarts(clock);
+		long before = clock.now - 1;
+		starts.start(1, "game");
+
+		assertThat(starts.ready(1, "game", before)).isFalse();
+		assertThat(starts.take(1, "game", before)).isFalse();
+		assertThat(starts.take(1, "game", clock.now)).isTrue();
 	}
 
 	@Test
@@ -60,10 +72,10 @@ class CursorStartsTest {
 		starts.start(1, "game");
 
 		clock.now += CursorStarts.LIFE - 1;
-		assertThat(starts.ready(1, "game")).isTrue();
+		assertThat(starts.ready(1, "game", clock.now)).isTrue();
 		clock.now += 1;
-		assertThat(starts.ready(1, "game")).isFalse();
-		assertThat(starts.take(1, "game")).isFalse();
+		assertThat(starts.ready(1, "game", clock.now)).isFalse();
+		assertThat(starts.take(1, "game", clock.now)).isFalse();
 	}
 
 	@Test
@@ -75,7 +87,7 @@ class CursorStartsTest {
 		starts.start(1, "game");
 		clock.now += 2000;
 
-		assertThat(starts.take(1, "game")).isTrue();
+		assertThat(starts.take(1, "game", clock.now)).isTrue();
 	}
 
 }

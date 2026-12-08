@@ -99,57 +99,37 @@ describe('동의 화면(가짜 구현)', () => {
     expect(assign).toHaveBeenCalledWith(`${cursor}?code=test-code&state=test-state`);
   });
 
-  test('Cursor 연결 시작을 누르지 않았으면 붙이기 대신 연결 화면으로 안내하고, 누른 뒤 다시 확인하면 붙일 수 있다', async () => {
-    const cursor = 'https://www.cursor.com/agents/mcp/oauth/callback';
-    const assign = stubAssign();
+  test('Cursor 연결 시작을 누르지 않았으면 붙이기 대신 연결 화면에서 시작한 뒤 Cursor에서 다시 연결하라고 안내한다', async () => {
     const api = createServiceMock({ scenario: 'owner', delayMs: 0 });
-    const user = openWith('/connect-agent?request=mock-cursor', api);
+    openWith('/connect-agent?request=mock-cursor', api);
 
     const facts = await screen.findByLabelText('붙일 에이전트');
     expect(within(facts).getByText('Cursor(Grok Build) 클라우드')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '붙이기' })).not.toBeInTheDocument();
     const notStarted = screen.getByRole('link', { name: '에이전트 연결 화면' }).closest('.callout');
-    expect(notStarted).toHaveTextContent(/^Cursor 클라우드 연결은 에이전트 연결 화면에서 'Cursor 연결 시작'을 누른 뒤 10분 안에만 붙일 수 있어요\./);
+    expect(notStarted).toHaveTextContent(
+      "Cursor 클라우드 연결은 에이전트 연결 화면에서 'Cursor 연결 시작'을 누른 뒤 10분 안에 Cursor에서 시작한 로그인만 붙일 수 있어요. 직접 시작했다면 이 화면은 거절하고, 'Cursor 연결 시작'을 누른 다음 Cursor에서 다시 연결해 주세요.",
+    );
     expect(screen.getByRole('link', { name: '에이전트 연결 화면' })).toHaveAttribute('href', '/p/game/connect');
     expect(screen.getByRole('button', { name: '거절' })).toBeEnabled();
     await expect(api.approveAgentLogin('mock-cursor')).rejects.toMatchObject({ status: 403, code: 'cursor_not_started' });
-
-    await api.startCursorLogin('game');
-    await user.click(screen.getByRole('button', { name: '다시 확인' }));
-    expect(await screen.findByRole('button', { name: '붙이기' })).toBeDisabled();
-    await user.click(await armedApprove());
-
-    expect(await screen.findByRole('status')).toHaveTextContent('붙였어요. 에이전트로 돌아가요. 이 창은 닫아도 돼요.');
-    expect(new URL(assign.mock.calls[0][0]).origin + new URL(assign.mock.calls[0][0]).pathname).toBe(cursor);
-    expect((await api.agentLogins('game')).filter((l) => l.clientName === 'Cursor')).toHaveLength(1);
   });
 
-  test('붙이는 사이에 Cursor 시작이 끝났으면 화면을 닫지 않고 다시 연결 화면으로 안내한다', async () => {
+  test('붙이는 사이에 Cursor 시작이 끝났으면 화면을 닫지 않고 시작 안내로 바꾼다', async () => {
     const api = createServiceMock({ scenario: 'owner', delayMs: 0 });
-    await api.startCursorLogin('game');
     const ask = api.agentLoginRequest;
+    api.agentLoginRequest = async (id) => ({ ...(await ask(id)), needsCursorStart: false });
     api.approveAgentLogin = async () => {
-      api.agentLoginRequest = async (id) => ({ ...(await ask(id)), needsCursorStart: true });
+      api.agentLoginRequest = ask;
       throw new ApiError(403, 'cursor_not_started', '시작 표시가 끝났어요.');
     };
     const user = openWith('/connect-agent?request=mock-cursor', api);
 
     await user.click(await armedApprove());
 
-    expect(await screen.findByRole('button', { name: '다시 확인' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: '에이전트 연결 화면' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '붙이기' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '거절' })).toBeEnabled();
-  });
-
-  test('다시 확인했을 때 요청이 없어졌으면(404) 찾지 못했다고 보인다', async () => {
-    const api = createServiceMock({ scenario: 'owner', delayMs: 0 });
-    const user = openWith('/connect-agent?request=mock-cursor', api);
-    await screen.findByRole('button', { name: '다시 확인' });
-    await api.denyAgentLogin('mock-cursor');
-
-    await user.click(screen.getByRole('button', { name: '다시 확인' }));
-
-    expect(await screen.findByRole('heading', { level: 1, name: '로그인 요청을 찾지 못했어요' })).toBeInTheDocument();
   });
 
   test('답의 redirectTo가 이 컴퓨터의 프로그램이나 Cursor 클라우드가 아니면 옮겨 가지 않고 이유를 보인다', async () => {

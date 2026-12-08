@@ -46,7 +46,7 @@ public class AgentConnectionService {
 	}
 
 	public CursorStartResponse startCursor(SignedIn me, String key) {
-		seat(key, me);
+		this.people.requireSeat(key, me);
 		long endsAt = this.cursorStarts.start(me.userId(), key);
 		log.info("Cursor 클라우드 연결 시작: 프로젝트={} 사람={}", key, me.userId());
 		return new CursorStartResponse(endsAt);

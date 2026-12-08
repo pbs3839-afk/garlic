@@ -68,11 +68,14 @@ public class ConsentService {
 			throw ApiError.conflict("too_many_logins", "이 프로젝트에 붙인 에이전트가 " + OAuthRules.MAX_LOGINS
 					+ "개라서 더 붙일 수 없어요. 에이전트 연결 화면에서 안 쓰는 연결을 끊고 다시 해 주세요.");
 		}
-		if (OAuthRules.hostedRedirect(request.redirectUri()) && !this.cursorStarts.take(me.userId(), request.project())) {
-			throw ApiError.forbidden("cursor_not_started", "Cursor 클라우드 연결은 에이전트 연결 화면에서 'Cursor 연결 시작'을 누르고 10분 안에만 붙일 수 있어요. "
-					+ "누르지 않았는데 이 화면이 열렸다면 남이 보낸 링크일 수 있어요.");
+		if (needsCursorStart(request, me)) {
+			throw cursorNotStarted();
 		}
 		request = this.pending.take(id).orElseThrow(ConsentService::gone);
+		if (OAuthRules.hostedRedirect(request.redirectUri())
+				&& !this.cursorStarts.take(me.userId(), request.project(), request.createdAt())) {
+			throw cursorNotStarted();
+		}
 		String code = Tokens.random();
 		IssuedCodeDto bound = new IssuedCodeDto(request.clientId(), request.redirectUri(), request.codeChallenge(),
 				request.project(), me.userId(), request.scope(), now + IssuedCodes.LIFE);
@@ -99,7 +102,13 @@ public class ConsentService {
 	}
 
 	private boolean needsCursorStart(PendingRequestDto request, SignedIn me) {
-		return OAuthRules.hostedRedirect(request.redirectUri()) && !this.cursorStarts.ready(me.userId(), request.project());
+		return OAuthRules.hostedRedirect(request.redirectUri())
+				&& !this.cursorStarts.ready(me.userId(), request.project(), request.createdAt());
+	}
+
+	private static ApiError cursorNotStarted() {
+		return ApiError.forbidden("cursor_not_started", "Cursor 클라우드 연결은 에이전트 연결 화면에서 'Cursor 연결 시작'을 누른 뒤 10분 안에 Cursor에서 시작한 로그인만 "
+				+ "붙일 수 있어요. 직접 시작했다면 이 화면은 거절하고, 'Cursor 연결 시작'을 누른 다음 Cursor에서 다시 연결해 주세요.");
 	}
 
 	private PendingRequestDto find(String id, String browser, String remoteAddr) {

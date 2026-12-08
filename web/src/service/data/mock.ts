@@ -652,7 +652,8 @@ export function createServiceMock(options: {
 
   function needsCursorStart(request: StoredLoginRequest): boolean {
     if (request.redirectUri !== CURSOR_CLOUD) return false;
-    return (cursorStarts.get(`${me().email}/${request.project}`) ?? 0) <= Date.now();
+    const startedAt = cursorStarts.get(`${me().email}/${request.project}`);
+    return startedAt === undefined || startedAt > request.expiresAt - 10 * MIN || startedAt + 10 * MIN <= Date.now();
   }
 
   function liveLogins(key: string, now = Date.now()): StoredLogin[] {
@@ -1064,7 +1065,7 @@ export function createServiceMock(options: {
         throw new ApiError(
           403,
           'cursor_not_started',
-          "Cursor 클라우드 연결은 에이전트 연결 화면에서 'Cursor 연결 시작'을 누르고 10분 안에만 붙일 수 있어요. 누르지 않았는데 이 화면이 열렸다면 남이 보낸 링크일 수 있어요.",
+          "Cursor 클라우드 연결은 에이전트 연결 화면에서 'Cursor 연결 시작'을 누른 뒤 10분 안에 Cursor에서 시작한 로그인만 붙일 수 있어요. 직접 시작했다면 이 화면은 거절하고, 'Cursor 연결 시작'을 누른 다음 Cursor에서 다시 연결해 주세요.",
         );
       }
       if (liveLogins(project.key).filter((l) => l.personId === seat.id).length >= LOGIN_LIMIT) {
@@ -1133,9 +1134,9 @@ export function createServiceMock(options: {
     async startCursorLogin(key: string) {
       await wait();
       find(key);
-      const expiresAt = Date.now() + 10 * MIN;
-      cursorStarts.set(`${me().email}/${key}`, expiresAt);
-      return { expiresAt };
+      const now = Date.now();
+      cursorStarts.set(`${me().email}/${key}`, now);
+      return { expiresAt: now + 10 * MIN };
     },
 
     async tasks(key: string, status?: TaskStatus[]) {

@@ -228,14 +228,19 @@ class AgentLoginFlowTest {
 		HttpResponse<String> start = boss.post("/api/projects/login21/agent-logins/cursor-start", null);
 		assertThat(start.statusCode()).as(start.body()).isEqualTo(200);
 		assertThat(boss.json(start).get("expiresAt").asLong()).isGreaterThan(System.currentTimeMillis());
-		assertThat(boss.json(boss.get("/api/agent-login/requests/" + id)).get("needsCursorStart").asBoolean()).isFalse();
+		assertThat(boss.json(boss.get("/api/agent-login/requests/" + id)).get("needsCursorStart").asBoolean()).isTrue();
+		assertThat(error(boss.post("/api/agent-login/requests/" + id + "/approve", null), 403))
+			.isEqualTo("cursor_not_started");
 
 		AgentSteps.Agent local = steps().register();
 		String localId = Browser.query(base() + Browser.location(boss.get(steps().authorizeUrl(local, "login21", "mcp"))))
 			.get("request");
 		assertThat(boss.post("/api/agent-login/requests/" + localId + "/approve", null).statusCode()).isEqualTo(200);
-		assertThat(boss.json(boss.get("/api/agent-login/requests/" + id)).get("needsCursorStart").asBoolean()).isFalse();
-		String redirectTo = boss.json(boss.post("/api/agent-login/requests/" + id + "/approve", null))
+
+		String fresh = Browser.query(base() + Browser.location(boss.get(steps().authorizeUrl(agent, "login21", "mcp", cursor))))
+			.get("request");
+		assertThat(boss.json(boss.get("/api/agent-login/requests/" + fresh)).get("needsCursorStart").asBoolean()).isFalse();
+		String redirectTo = boss.json(boss.post("/api/agent-login/requests/" + fresh + "/approve", null))
 			.get("redirectTo")
 			.asString();
 		assertThat(redirectTo).startsWith(cursor + "?code=");

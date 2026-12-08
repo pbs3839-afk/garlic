@@ -23,25 +23,26 @@ public class CursorStarts {
 
 	public synchronized long start(long userId, String project) {
 		long now = this.clock.millis();
-		this.starts.values().removeIf(endsAt -> endsAt <= now);
+		this.starts.values().removeIf(startedAt -> startedAt + LIFE <= now);
 		String key = key(userId, project);
 		this.starts.remove(key);
 		if (this.starts.size() >= MAX) {
 			this.starts.remove(this.starts.keySet().iterator().next());
 		}
-		long endsAt = now + LIFE;
-		this.starts.put(key, endsAt);
-		return endsAt;
+		this.starts.put(key, now);
+		return now + LIFE;
 	}
 
-	public synchronized boolean ready(long userId, String project) {
-		Long endsAt = this.starts.get(key(userId, project));
-		return endsAt != null && endsAt > this.clock.millis();
+	public synchronized boolean ready(long userId, String project, long requestedAt) {
+		Long startedAt = this.starts.get(key(userId, project));
+		return startedAt != null && startedAt <= requestedAt && startedAt + LIFE > this.clock.millis();
 	}
 
-	public synchronized boolean take(long userId, String project) {
-		boolean ready = ready(userId, project);
-		this.starts.remove(key(userId, project));
+	public synchronized boolean take(long userId, String project, long requestedAt) {
+		boolean ready = ready(userId, project, requestedAt);
+		if (ready) {
+			this.starts.remove(key(userId, project));
+		}
 		return ready;
 	}
 
