@@ -40,6 +40,10 @@ test('마켓의 플러그인 이름과 플러그인 매니페스트의 이름이
   assert.match(manifest.name, /^[a-z][a-z0-9-]*$/);
 });
 
+test('플러그인 폴더의 LICENSE는 저장소의 LICENSE와 같다', () => {
+  assert.equal(read(PLUGIN, 'LICENSE'), read(REPO, 'LICENSE'));
+});
+
 test('버전을 적지 않아 커밋이 바뀔 때마다 팀원이 새 내용을 받는다', () => {
   const market = json(REPO, '.claude-plugin', 'marketplace.json');
   const manifest = json(PLUGIN, '.claude-plugin', 'plugin.json');

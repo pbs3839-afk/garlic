@@ -531,4 +531,7 @@ web/                          사람용 화면(React). 서비스 화면은 web/s
 
 MIT다(`LICENSE`). 누구나 쓰고 고치고 다시 퍼뜨릴 수 있고, 가져갈 때 저작권 표시와 라이선스 문장을 같이 남긴다. 플러그인(`plugin/`)도 같고, 설치되는 플러그인 폴더에도 같은 `plugin/LICENSE`를 둔다.
 
-예외: `web/src/service/parts/brand/google-g.svg`는 구글의 "G" 로고라 MIT에 들지 않는다. 구글 로그인 단추에만 쓰고 구글의 브랜드 지침을 따른다.
+예외는 MIT에 들지 않고 원래 조건을 따른다.
+
+- 메이븐 래퍼(`mvnw`, `mvnw.cmd`): 파일 머리말대로 Apache License 2.0이다.
+- 구글 로그인 단추: "G" 로고(`web/src/service/parts/brand/google-g.svg`)와 구글 단추 생성기에서 옮긴 단추 모양(`web/src/service/login/auth.css`의 해당 부분)은 구글의 것이다. 구글 로그인 단추에만 쓰고 구글의 브랜드 지침을 따른다.
