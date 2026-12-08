@@ -76,11 +76,18 @@ export interface Template {
   kinds: KindDef[];
 }
 
+export interface PartPath {
+  path: string;
+  role: string;
+}
+
 export interface ProjectDetail extends ProjectSummary {
   roles: RoleDef[];
   kinds: KindDef[];
   createdAt: number;
   updatedAt: number;
+  repos: string[];
+  partPaths: PartPath[];
 }
 
 export interface WaitingItem {
@@ -283,6 +290,8 @@ export interface ProjectEdit {
   roles: RoleDef[];
   kinds: KindDef[];
   updatedAt: number;
+  repos?: string[];
+  partPaths?: PartPath[];
 }
 
 export type KeyCheck = { ok: true } | { ok: false; message: string };

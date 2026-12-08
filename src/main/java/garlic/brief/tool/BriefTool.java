@@ -20,6 +20,7 @@ import garlic.common.Replies;
 import garlic.common.Times;
 import garlic.item.dto.ItemLineDto;
 import garlic.item.entity.ItemStatus;
+import garlic.project.dto.ProjectPathsDto;
 import garlic.project.repository.ProjectRepository;
 import garlic.settingwatch.service.SettingWatch;
 import garlic.task.dto.TaskDto;
@@ -77,7 +78,7 @@ public class BriefTool {
 	}
 
 	@McpTool(name = "brief",
-			description = "작업을 시작하기 전에 부른다. 내 주인이 맡은 할 일, 내 파트의 열린 할 일, 내 역할이 넘겨받은 작업, 지금 작업 중인 영역, 지켜야 할 것, 참고, 최근 바뀐 것, 확정 전 항목을 이 순서로 돌려준다. "
+			description = "작업을 시작하기 전에 부른다. 내 역할을 모르면 role 없이 불러 이 프로젝트의 저장소와 파트 경로를 받고, 고치는 경로에 맞는 파트로 다시 부른다. 내 주인이 맡은 할 일, 내 파트의 열린 할 일, 내 역할이 넘겨받은 작업, 지금 작업 중인 영역, 지켜야 할 것, 참고, 최근 바뀐 것, 확정 전 항목을 이 순서로 돌려준다. "
 						+ "항목은 내 역할에 연결된 것과 모두에게 보이는 역할에 연결된 것을 준다. "
 					+ "지켜야 할 것은 따르고, 참고는 정보로만 쓴다. 확정 전 항목은 아직 따르지 않는다. "
 					+ "지금 작업 중인 영역은 다른 에이전트가 고치고 있는 곳이다. 내 브랜치의 표시가 아니면 그 영역을 고치지 않는다. "
@@ -89,7 +90,7 @@ public class BriefTool {
 			annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false,
 					idempotentHint = true, openWorldHint = false))
 	public CallToolResult brief(McpSyncRequestContext context,
-			@McpToolParam(description = "내 역할의 영어 키. 예: backend, frontend, qa") String role,
+			@McpToolParam(description = "내 역할의 영어 키. 예: backend, frontend, qa. 모르면 비운다.", required = false) String role,
 			@McpToolParam(description = "넘겨받은 작업과 최근 바뀐 것을 며칠 전 것까지 볼지. 1~30. 비우면 7일.", required = false) Integer days) {
 		Caller caller = Caller.from(context.transportContext());
 		return Replies.run(() -> brief(caller, Inputs.text(role), days));
@@ -97,6 +98,11 @@ public class BriefTool {
 
 	private String brief(Caller caller, String role, Integer days) {
 		String project = caller.project();
+		ProjectPathsDto paths = this.settings.paths(project);
+		List<String> active = this.settings.roleKeys(project);
+		if (role.isEmpty()) {
+			return choose(caller, paths, active);
+		}
 		Inputs.requireRole(role, this.settings.roleKeys(project), "role");
 		int period = (days == null) ? DEFAULT_DAYS : days;
 		if (period < 1 || period > MAX_DAYS) {
@@ -109,7 +115,7 @@ public class BriefTool {
 		int newerSettings = this.watches.notices(project, role).size();
 		String header = "Garlic brief\n- 호출한 사람: " + caller.member() + "\n- 프로젝트: " + project + "\n- 역할: " + role
 				+ (forAll.isEmpty() ? "" : "\n- 모두에게 보이는 역할: " + String.join(", ", forAll) + " (이 역할의 항목도 같이 준다)")
-				+ "\n- 기간: " + period + "일"
+				+ "\n- 기간: " + period + "일" + paths(paths, active, HEADER_PATHS)
 				+ (newerSettings == 0 ? "" : "\n- 세팅 새 버전 " + newerSettings + "건. list_settings로 본다.");
 
 		List<BriefHandoffDto> handoffs = this.briefs.handoffs(project, role, since, HANDOFFS);
@@ -153,6 +159,52 @@ public class BriefTool {
 				waiting.count(), "search_items에 status를 " + ItemStatus.REVIEW + "로 적어 찾는다."));
 		return BriefText.render(header, sections);
 	}
+
+	private String choose(Caller caller, ProjectPathsDto paths, List<String> active) {
+		String parts = this.settings.roleLabels(caller.project())
+			.stream()
+			.map(role -> role.key() + "(" + role.label() + ")")
+			.collect(Collectors.joining(", "));
+		String how = paths.partPaths().stream().noneMatch(p -> active.contains(p.role()))
+				? "이 프로젝트는 파트 경로를 정하지 않았다. 지침 파일이 역할을 정했으면 그것을 쓰고, 없으면 사람에게 묻는다."
+				: "지침 파일이 역할을 정했으면 그것을 쓴다. 없으면 지금 고치는 저장소나 폴더와 가장 길게 겹치는 파트 경로의 파트를 고른다. 맞는 경로가 없으면 사람에게 묻는다.";
+		return "Garlic brief (역할 고르기)\n- 호출한 사람: " + caller.member() + "\n- 프로젝트: " + caller.project() + "\n- 파트: " + parts
+				+ paths(paths, active, CHOOSE_PATHS) + "\n\n" + how + " 고른 파트의 키를 role에 적어 brief를 다시 부른다.";
+	}
+
+	static String paths(ProjectPathsDto paths, List<String> active, int budget) {
+		StringBuilder text = new StringBuilder();
+		if (!paths.repos().isEmpty()) {
+			text.append("\n- 이 프로젝트의 저장소: ").append(within(paths.repos(), budget / 3));
+		}
+		List<String> parts = paths.partPaths()
+			.stream()
+			.filter(p -> active.contains(p.role()))
+			.map(p -> p.path() + " → " + p.role())
+			.toList();
+		if (!parts.isEmpty()) {
+			text.append("\n- 파트 경로: ").append(within(parts, budget - budget / 3));
+		}
+		return text.toString();
+	}
+
+	private static String within(List<String> items, int budget) {
+		StringBuilder text = new StringBuilder();
+		int shown = 0;
+		for (String item : items) {
+			if (shown > 0 && text.length() + 2 + item.length() > budget) {
+				break;
+			}
+			text.append(shown == 0 ? "" : ", ").append(item);
+			shown++;
+		}
+		return shown == items.size() ? text.toString()
+				: text + " 외 " + (items.size() - shown) + "개(role 없이 brief를 부르거나 화면의 설정 → 저장소에서 본다)";
+	}
+
+	static final int HEADER_PATHS = 600;
+
+	static final int CHOOSE_PATHS = 4_000;
 
 	private static String task(TaskDto task, long now) {
 		StringBuilder text = new StringBuilder("할 일(#" + task.id() + ") | " + task.title());

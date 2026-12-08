@@ -40,6 +40,12 @@ interface ProjectJpaRepository extends JpaRepository<ProjectEntity, String> {
 	@Query("update ProjectEntity p set p.closedAt = null, p.closedBy = null where p.code = :project and p.closedAt = :closedAt")
 	int reopen(@Param("project") String project, @Param("closedAt") long closedAt);
 
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("update ProjectEntity p set p.repos = :repos, p.partPaths = :partPaths, p.updatedBy = :by, "
+			+ "p.updatedAt = greatest(:now, p.updatedAt + 1) where p.code = :project")
+	int setPaths(@Param("project") String project, @Param("repos") String repos, @Param("partPaths") String partPaths,
+			@Param("by") String by, @Param("now") long now);
+
 	@Query("select coalesce(max(h.changedAt), 0) from ProjectHistoryEntity h where h.project = :project")
 	long lastHistoryAt(@Param("project") String project);
 
