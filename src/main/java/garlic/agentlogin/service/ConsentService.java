@@ -63,17 +63,16 @@ public class ConsentService {
 	public ConsentRedirectResponse approve(SignedIn me, String id, String browser, String remoteAddr, String issuer) {
 		PendingRequestDto request = find(id, browser, remoteAddr);
 		seat(request, me);
-		if (needsCursorStart(request, me)) {
-			throw ApiError.forbidden("cursor_not_started", "Cursor 클라우드 연결은 에이전트 연결 화면에서 'Cursor 연결 시작'을 누르고 10분 안에만 붙일 수 있어요. "
-					+ "누르지 않았는데 이 화면이 열렸다면 남이 보낸 링크일 수 있어요.");
-		}
 		long now = this.clock.millis();
 		if (this.logins.liveCount(request.project(), me.userId(), now) >= OAuthRules.MAX_LOGINS) {
 			throw ApiError.conflict("too_many_logins", "이 프로젝트에 붙인 에이전트가 " + OAuthRules.MAX_LOGINS
 					+ "개라서 더 붙일 수 없어요. 에이전트 연결 화면에서 안 쓰는 연결을 끊고 다시 해 주세요.");
 		}
+		if (OAuthRules.hostedRedirect(request.redirectUri()) && !this.cursorStarts.take(me.userId(), request.project())) {
+			throw ApiError.forbidden("cursor_not_started", "Cursor 클라우드 연결은 에이전트 연결 화면에서 'Cursor 연결 시작'을 누르고 10분 안에만 붙일 수 있어요. "
+					+ "누르지 않았는데 이 화면이 열렸다면 남이 보낸 링크일 수 있어요.");
+		}
 		request = this.pending.take(id).orElseThrow(ConsentService::gone);
-		this.cursorStarts.use(me.userId(), request.project());
 		String code = Tokens.random();
 		IssuedCodeDto bound = new IssuedCodeDto(request.clientId(), request.redirectUri(), request.codeChallenge(),
 				request.project(), me.userId(), request.scope(), now + IssuedCodes.LIFE);

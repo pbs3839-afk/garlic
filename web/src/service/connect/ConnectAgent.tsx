@@ -39,14 +39,14 @@ export function ConnectAgent({ request }: { request: string | null }) {
   useDocumentTitle('에이전트 붙이기');
 
   let body;
-  if (loaded.data && request !== null) {
-    body = <Offer id={request} request={loaded.data} onRecheck={loaded.reload} />;
-  } else if (loaded.data === null) {
-    body = <Closed title="로그인 요청이 없어요" message="주소에 로그인 요청 값이 없어요. 에이전트에서 다시 로그인해 주세요." />;
-  } else if (loaded.status === 404) {
+  if (loaded.status === 404) {
     body = <Closed title="로그인 요청을 찾지 못했어요" message={loaded.error} />;
   } else if (loaded.status === 403) {
     body = <Closed title="에이전트를 붙일 수 없어요" message={loaded.error} home />;
+  } else if (loaded.data && request !== null) {
+    body = <Offer key={String(loaded.data.needsCursorStart)} id={request} request={loaded.data} onRecheck={loaded.reload} />;
+  } else if (loaded.data === null) {
+    body = <Closed title="로그인 요청이 없어요" message="주소에 로그인 요청 값이 없어요. 에이전트에서 다시 로그인해 주세요." />;
   } else if (loaded.error) {
     body = (
       <>
@@ -107,6 +107,10 @@ function Offer({ id, request, onRecheck }: { id: string; request: AgentLoginRequ
       browser.assign(redirectTo);
     } catch (problem) {
       const failed = problem instanceof ApiError ? problem : new ApiError(0, 'unknown', messageOf(problem));
+      if (failed.code === 'cursor_not_started') {
+        onRecheck();
+        return;
+      }
       setError(failed);
       // 요청이 없어졌거나(404) 자리가 없으면(403) 다시 눌러도 같다. 409(연결이 너무 많음)는 끊고 다시 누를 수 있다.
       if (failed.status === 404 || failed.status === 403) setOutcome({ kind: 'closed' });

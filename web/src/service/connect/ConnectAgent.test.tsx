@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { browser } from './agentLogin';
+import { ApiError } from '../data/api';
 import { createHttpServiceApi } from '../data/http';
 import { createServiceMock } from '../data/mock';
 import { openAt, openWith } from '../app/testing';
@@ -115,11 +116,40 @@ describe('동의 화면(가짜 구현)', () => {
 
     await api.startCursorLogin('game');
     await user.click(screen.getByRole('button', { name: '다시 확인' }));
+    expect(await screen.findByRole('button', { name: '붙이기' })).toBeDisabled();
     await user.click(await armedApprove());
 
     expect(await screen.findByRole('status')).toHaveTextContent('붙였어요. 에이전트로 돌아가요. 이 창은 닫아도 돼요.');
     expect(new URL(assign.mock.calls[0][0]).origin + new URL(assign.mock.calls[0][0]).pathname).toBe(cursor);
     expect((await api.agentLogins('game')).filter((l) => l.clientName === 'Cursor')).toHaveLength(1);
+  });
+
+  test('붙이는 사이에 Cursor 시작이 끝났으면 화면을 닫지 않고 다시 연결 화면으로 안내한다', async () => {
+    const api = createServiceMock({ scenario: 'owner', delayMs: 0 });
+    await api.startCursorLogin('game');
+    const ask = api.agentLoginRequest;
+    api.approveAgentLogin = async () => {
+      api.agentLoginRequest = async (id) => ({ ...(await ask(id)), needsCursorStart: true });
+      throw new ApiError(403, 'cursor_not_started', '시작 표시가 끝났어요.');
+    };
+    const user = openWith('/connect-agent?request=mock-cursor', api);
+
+    await user.click(await armedApprove());
+
+    expect(await screen.findByRole('button', { name: '다시 확인' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '붙이기' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '거절' })).toBeEnabled();
+  });
+
+  test('다시 확인했을 때 요청이 없어졌으면(404) 찾지 못했다고 보인다', async () => {
+    const api = createServiceMock({ scenario: 'owner', delayMs: 0 });
+    const user = openWith('/connect-agent?request=mock-cursor', api);
+    await screen.findByRole('button', { name: '다시 확인' });
+    await api.denyAgentLogin('mock-cursor');
+
+    await user.click(screen.getByRole('button', { name: '다시 확인' }));
+
+    expect(await screen.findByRole('heading', { level: 1, name: '로그인 요청을 찾지 못했어요' })).toBeInTheDocument();
   });
 
   test('답의 redirectTo가 이 컴퓨터의 프로그램이나 Cursor 클라우드가 아니면 옮겨 가지 않고 이유를 보인다', async () => {

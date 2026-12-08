@@ -1075,7 +1075,7 @@ export function createServiceMock(options: {
         );
       }
       loginRequests.splice(loginRequests.indexOf(request), 1);
-      cursorStarts.delete(`${me().email}/${project.key}`);
+      if (request.redirectUri === CURSOR_CLOUD) cursorStarts.delete(`${me().email}/${project.key}`);
       const now = Date.now();
       logins.push({
         id: nextId++,

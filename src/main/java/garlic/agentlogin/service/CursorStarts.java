@@ -39,8 +39,10 @@ public class CursorStarts {
 		return endsAt != null && endsAt > this.clock.millis();
 	}
 
-	public synchronized void use(long userId, String project) {
+	public synchronized boolean take(long userId, String project) {
+		boolean ready = ready(userId, project);
 		this.starts.remove(key(userId, project));
+		return ready;
 	}
 
 	private static String key(long userId, String project) {

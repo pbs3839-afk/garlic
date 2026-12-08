@@ -229,6 +229,12 @@ class AgentLoginFlowTest {
 		assertThat(start.statusCode()).as(start.body()).isEqualTo(200);
 		assertThat(boss.json(start).get("expiresAt").asLong()).isGreaterThan(System.currentTimeMillis());
 		assertThat(boss.json(boss.get("/api/agent-login/requests/" + id)).get("needsCursorStart").asBoolean()).isFalse();
+
+		AgentSteps.Agent local = steps().register();
+		String localId = Browser.query(base() + Browser.location(boss.get(steps().authorizeUrl(local, "login21", "mcp"))))
+			.get("request");
+		assertThat(boss.post("/api/agent-login/requests/" + localId + "/approve", null).statusCode()).isEqualTo(200);
+		assertThat(boss.json(boss.get("/api/agent-login/requests/" + id)).get("needsCursorStart").asBoolean()).isFalse();
 		String redirectTo = boss.json(boss.post("/api/agent-login/requests/" + id + "/approve", null))
 			.get("redirectTo")
 			.asString();
