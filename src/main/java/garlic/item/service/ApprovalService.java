@@ -78,6 +78,7 @@ public class ApprovalService {
 		Long retired;
 		try {
 			retired = this.transaction.execute(tx -> {
+				this.people.lockProject(project);
 				ItemDto item = reviewItem(project, id, readAt);
 				boolean setting = this.choices.isSetting(project, id);
 				long now = this.clock.millis();

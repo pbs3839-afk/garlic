@@ -34,6 +34,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 /**
  * 승인된 세팅을 필수와 선택으로 나누고, 팀원(토큰 주인)마다 고른 선택 세팅을 둔다.
  * 택1 묶음에서 다른 것을 고르면 같은 트랜잭션 안에서 앞의 것을 푼다.
+ * 쓰임, 묶음, 고르기를 바꾸는 트랜잭션은 무엇을 읽기 전에 프로젝트 줄을 잠근다. 그래서 한 프로젝트의 바꾸기는 차례로
+ * 돌고, 각 트랜잭션은 앞선 바꾸기가 커밋된 뒤의 값을 읽는다.
  */
 @Service
 public class SettingChoiceService {
@@ -127,6 +129,7 @@ public class SettingChoiceService {
 	 */
 	public PickResult pick(String project, String person, long itemId, boolean picked, String via) {
 		return this.transaction.execute(tx -> {
+			this.people.lockProject(project);
 			SettingItem item = this.choices.settingItem(project, itemId)
 				.orElseThrow(() -> new PickRefused(PickProblem.NOT_FOUND, null));
 			if (!item.usable()) {
@@ -135,7 +138,7 @@ public class SettingChoiceService {
 			SettingOptionDto option = this.choices.option(project, itemId).filter(SettingOptionDto::optional)
 				.orElseThrow(() -> new PickRefused(PickProblem.REQUIRED, item));
 			SettingGroupDto group = option.groupId() == null ? null
-					: this.choices.lockGroup(project, option.groupId()).orElse(null);
+					: this.choices.group(project, option.groupId()).orElse(null);
 			long now = this.clock.millis();
 			List<Long> released = new ArrayList<>();
 			if (picked && group != null && group.one()) {
@@ -151,22 +154,31 @@ public class SettingChoiceService {
 		});
 	}
 
-	/** 승인자가 승인된 세팅이나 검토 중인 세팅의 쓰임을 바꾼다. */
+	/** 승인자가 승인된 세팅의 쓰임을 바꾼다. */
 	public SettingChoicesResponse setUse(SignedIn me, String project, long itemId, SettingUseRequest use) {
 		SeatDto seat = this.people.requireSeat(project, me).requireApprover();
+		setUse(project, itemId, use, seat.name());
+		return response(project, seat);
+	}
+
+	/** 승인된 세팅의 쓰임을 바꾼다. 누가 바꾸는지(by)는 부르는 쪽이 확인한다. */
+	public void setUse(String project, long itemId, SettingUseRequest use, String by) {
+		if (use == null) {
+			throw ApiError.invalid("mode를 적어 주세요. required(필수)나 optional(선택) 가운데 하나예요.");
+		}
 		this.transaction.executeWithoutResult(tx -> {
+			this.people.lockProject(project);
 			SettingItem item = this.choices.settingItem(project, itemId)
 				.orElseThrow(() -> ApiError.notFound("이 프로젝트에 없는 세팅이에요(#" + itemId + ")."));
 			if (!item.usable()) {
 				throw ApiError.conflict("not_usable", "승인된 세팅만 필수와 선택을 바꿀 수 있어요. 검토 중인 세팅은 승인할 때 정해 주세요.");
 			}
-			applyUse(project, itemId, use, seat.name(), this.clock.millis());
+			applyUse(project, itemId, use, by, this.clock.millis());
 		});
-		return response(project, seat);
 	}
 
 	/**
-	 * 승인할 때 정한 쓰임을 적는다. 승인 트랜잭션 안에서 부른다. use가 없으면 바꾸려던 세팅의 쓰임을 이어받는다.
+	 * 승인할 때 정한 쓰임을 적는다. 프로젝트 줄을 먼저 잠근 승인 트랜잭션 안에서 부른다. use가 없으면 바꾸려던 세팅의 쓰임을 이어받는다.
 	 * 바꾸려던 세팅이 선택이었고 새 세팅도 선택이면, 그 세팅을 고른 사람은 새 세팅도 고른 것으로 옮긴다.
 	 */
 	public void onApprove(String project, long itemId, Long replaces, SettingUseRequest use, String by, long now) {
@@ -211,6 +223,7 @@ public class SettingChoiceService {
 		String pick = pickRule(request == null ? null : request.pick());
 		try {
 			this.transaction.executeWithoutResult(tx -> {
+				this.people.lockProject(project);
 				if (this.choices.labelTaken(project, label, null)) {
 					throw labelTaken();
 				}
@@ -229,7 +242,8 @@ public class SettingChoiceService {
 		String pick = pickRule(request == null ? null : request.pick());
 		try {
 			this.transaction.executeWithoutResult(tx -> {
-				this.choices.lockGroup(project, id)
+				this.people.lockProject(project);
+				this.choices.group(project, id)
 					.orElseThrow(() -> ApiError.notFound("이 프로젝트에 없는 묶음이에요(#" + id + ")."));
 				if (this.choices.labelTaken(project, label, id)) {
 					throw labelTaken();
@@ -257,7 +271,7 @@ public class SettingChoiceService {
 
 	/** 택1 묶음에서 한 사람이 둘 이상 골랐으면 가장 최근에 고른 것만 남긴다. 묶음을 택1로 바꾸거나 세팅을 옮겼을 때 부른다. */
 	private void keepOne(String project, long groupId, long now) {
-		SettingGroupDto group = this.choices.lockGroup(project, groupId).orElse(null);
+		SettingGroupDto group = this.choices.group(project, groupId).orElse(null);
 		if (group == null || !group.one()) {
 			return;
 		}

@@ -17,7 +17,10 @@ import garlic.settingchoice.dto.SettingRules;
 
 import org.springframework.stereotype.Repository;
 
-/** 세팅의 쓰임(필수, 선택), 선택 세팅 묶음, 고른 기록. 줄은 지우지 않는다(0032). 트랜잭션은 서비스가 연다. */
+/**
+ * 세팅의 쓰임(필수, 선택), 선택 세팅 묶음, 고른 기록. 줄은 지우지 않는다(0032).
+ * 트랜잭션은 서비스가 열고, 바꾸는 트랜잭션은 맨 앞에서 프로젝트 줄을 잠근다(SeatRepository.lockProject).
+ */
 @Repository
 public class SettingChoiceRepository {
 
@@ -69,10 +72,9 @@ public class SettingChoiceRepository {
 		return found;
 	}
 
-	/** 묶음 하나를 읽고 그 줄을 잠근다. 같은 묶음의 고르기가 동시에 들어와도 차례로 처리한다. */
-	public Optional<SettingGroupDto> lockGroup(String project, long id) {
+	public Optional<SettingGroupDto> group(String project, long id) {
 		List<?> rows = this.entities
-			.createNativeQuery("SELECT id, label, pick FROM setting_groups WHERE project = :project AND id = :id FOR UPDATE")
+			.createNativeQuery("SELECT id, label, pick FROM setting_groups WHERE project = :project AND id = :id")
 			.setParameter("project", project)
 			.setParameter("id", id)
 			.getResultList();
@@ -184,10 +186,7 @@ public class SettingChoiceRepository {
 		return found;
 	}
 
-	/**
-	 * 한 묶음에서 지금 고른 기록. 최근에 고른 것부터. 폐기된 세팅은 뺀다.
-	 * 잠그는 읽기라서 트랜잭션이 앞서 읽은 시점과 상관없이 커밋된 최신 줄을 본다. 묶음 잠금(lockGroup) 뒤에 부른다.
-	 */
+	/** 한 묶음에서 지금 고른 기록. 최근에 고른 것부터. 폐기된 세팅은 뺀다. */
 	public List<SettingPickDto> picksInGroup(String project, long groupId) {
 		List<?> rows = this.entities
 			.createNativeQuery("SELECT p.item_id, p.person FROM setting_picks p "
@@ -195,7 +194,7 @@ public class SettingChoiceRepository {
 					+ "JOIN items i ON i.id = o.item_id AND i.project = o.project "
 					+ "WHERE p.project = :project AND o.group_id = :group AND o.mode = '" + SettingRules.OPTIONAL
 					+ "' AND i.status = '" + ItemStatus.VALID + "' AND i.approved_by IS NOT NULL AND p.picked = 1 "
-					+ "ORDER BY p.updated_at DESC, p.item_id DESC FOR UPDATE OF p")
+					+ "ORDER BY p.updated_at DESC, p.item_id DESC")
 			.setParameter("project", project)
 			.setParameter("group", groupId)
 			.getResultList();

@@ -175,13 +175,71 @@ class SettingChoiceTest {
 		}
 	}
 
-	private void pickTogether(CyclicBarrier start, long item) {
+	@Test
+	void 묶음으로_옮기기와_고르기가_동시에_와도_하나만_고르는_묶음에는_하나만_남는다() throws Exception {
+		String session = project("c6");
+		long one = group("c6", "옮길 묶음", "one");
+		for (int round = 0; round < 10; round++) {
+			long moving = approved("c6", session, "옮기는 스킬 " + round, "출처: 1", "backend");
+			long staying = approved("c6", session, "남는 스킬 " + round, "출처: 2", "backend");
+			optional("c6", moving, null);
+			optional("c6", staying, one);
+			this.jdbc.update("UPDATE setting_picks SET picked = 0 WHERE project = 'c6'");
+			this.choices.pick("c6", "kim", moving, true, SettingChoiceService.VIA_AGENT);
+			CyclicBarrier start = new CyclicBarrier(2);
+			CompletableFuture<?> move = CompletableFuture.runAsync(() -> {
+				await(start);
+				this.choices.setUse("c6", moving, new SettingUseRequest("optional", one), "lead");
+			});
+			CompletableFuture<?> pick = CompletableFuture.runAsync(() -> {
+				await(start);
+				this.choices.pick("c6", "kim", staying, true, SettingChoiceService.VIA_AGENT);
+			});
+			CompletableFuture.allOf(move, pick).join();
+			assertThat(this.jdbc.queryForObject("SELECT count(*) FROM setting_picks p JOIN setting_options o "
+					+ "ON o.item_id = p.item_id WHERE p.project = 'c6' AND p.person = 'kim' AND p.picked = 1 AND o.group_id = ?",
+					Long.class, one)).as("round " + round).isEqualTo(1);
+		}
+	}
+
+	@Test
+	void 화면의_잘못된_쓰임과_묶음은_거절한다() throws Exception {
+		TestTeam team = TestTeam.make(this.port, "cbad");
+		TestTeam other = TestTeam.make(this.port, "cother");
+		String base = "/api/projects/cbad/setting-choices";
+		long otherGroup = ok(other.han().post("/api/projects/cother/setting-choices/groups",
+				Map.of("label", "남의 묶음", "pick", "one"))).get("groups").get(0).get("id").asLong();
+		ok(team.han().post(base + "/groups", Map.of("label", "우리 묶음", "pick", "many")));
+		long approvedOne = proposed(team, "cbad", "승인된 스킬");
+		approveOnScreen(team, "cbad", approvedOne, Map.of("mode", "required"));
+		long waiting = proposed(team, "cbad", "검토 중 스킬");
+
+		assertThat(status(team.han().post(base + "/items/" + approvedOne + "/use",
+				Map.of("mode", "optional", "groupId", otherGroup)))).isEqualTo(404);
+		assertThat(status(team.han().post(base + "/items/" + approvedOne + "/use",
+				Map.of("mode", "required", "groupId", otherGroup)))).isEqualTo(400);
+		assertThat(status(team.han().post(base + "/items/" + approvedOne + "/use", Map.of("mode", "sometimes"))))
+			.isEqualTo(400);
+		assertThat(status(team.han().post(base + "/items/" + waiting + "/use", Map.of("mode", "optional"))))
+			.isEqualTo(409);
+		assertThat(status(team.han().post(base + "/groups", Map.of("label", "우리 묶음", "pick", "one")))).isEqualTo(409);
+		assertThat(status(team.han().post(base + "/groups", Map.of("label", "규칙 없는 묶음", "pick", "all"))))
+			.isEqualTo(400);
+		assertThat(status(team.han().post(base + "/items/" + approvedOne + "/pick", Map.of("picked", true))))
+			.isEqualTo(409);
+	}
+
+	private static void await(CyclicBarrier start) {
 		try {
 			start.await();
 		}
 		catch (Exception e) {
 			throw new IllegalStateException(e);
 		}
+	}
+
+	private void pickTogether(CyclicBarrier start, long item) {
+		await(start);
 		this.choices.pick("c5", "kim", item, true, SettingChoiceService.VIA_AGENT);
 	}
 
@@ -244,10 +302,10 @@ class SettingChoiceTest {
 		String base = "/api/projects/chttp/setting-choices";
 		JsonNode groups = ok(team.han().post(base + "/groups", Map.of("label", "화면 다듬기", "pick", "many")));
 		long group = groups.get("groups").get(0).get("id").asLong();
-		long first = proposed(team, "첫 화면 스킬");
-		long second = proposed(team, "둘째 화면 스킬");
-		approveOnScreen(team, first, Map.of("mode", "optional", "groupId", group));
-		approveOnScreen(team, second, Map.of("mode", "optional", "groupId", group));
+		long first = proposed(team, "chttp", "첫 화면 스킬");
+		long second = proposed(team, "chttp", "둘째 화면 스킬");
+		approveOnScreen(team, "chttp", first, Map.of("mode", "optional", "groupId", group));
+		approveOnScreen(team, "chttp", second, Map.of("mode", "optional", "groupId", group));
 
 		JsonNode kimView = ok(team.kim().get(base));
 		assertThat(kimView.get("canManage").asBoolean()).isFalse();
@@ -277,19 +335,19 @@ class SettingChoiceTest {
 		assertThat(status(outsider.get(base))).isEqualTo(404);
 	}
 
-	private long proposed(TestTeam team, String title) throws Exception {
+	private long proposed(TestTeam team, String project, String title) throws Exception {
 		Map<String, Object> body = new HashMap<>();
 		body.put("kind", "setting");
 		body.put("title", title);
 		body.put("summary", "화면에서 고르는 세팅.");
 		body.put("body", "출처: 화면");
 		body.put("roles", List.of("common"));
-		return ok(team.kim().post("/api/projects/chttp/items", body)).get("id").asLong();
+		return ok(team.kim().post("/api/projects/" + project + "/items", body)).get("id").asLong();
 	}
 
-	private void approveOnScreen(TestTeam team, long id, Map<String, Object> setting) throws Exception {
-		JsonNode detail = ok(team.han().get("/api/projects/chttp/items/" + id));
-		ok(team.han().post("/api/projects/chttp/items/" + id + "/approve",
+	private void approveOnScreen(TestTeam team, String project, long id, Map<String, Object> setting) throws Exception {
+		JsonNode detail = ok(team.han().get("/api/projects/" + project + "/items/" + id));
+		ok(team.han().post("/api/projects/" + project + "/items/" + id + "/approve",
 				Map.of("updatedAt", detail.get("updatedAt").asLong(), "setting", setting)));
 	}
 
