@@ -211,6 +211,9 @@ public class BriefTool {
 		if (task.role() != null) {
 			text.append(" | 파트: ").append(task.role());
 		}
+		if (task.startOn() != null) {
+			text.append(" | 시작: ").append(task.startOn());
+		}
 		if (task.dueOn() != null) {
 			text.append(" | 마감: ").append(task.dueOn());
 		}
@@ -220,6 +223,9 @@ public class BriefTool {
 
 	private static String openTask(TaskDto task) {
 		StringBuilder text = new StringBuilder("할 일(#" + task.id() + ") | " + task.title());
+		if (task.startOn() != null) {
+			text.append(" | 시작: ").append(task.startOn());
+		}
 		if (task.dueOn() != null) {
 			text.append(" | 마감: ").append(task.dueOn());
 		}
