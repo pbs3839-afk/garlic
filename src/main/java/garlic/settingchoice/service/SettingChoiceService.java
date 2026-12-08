@@ -27,6 +27,7 @@ import garlic.settingchoice.dto.SettingUseRequest;
 import garlic.settingchoice.repository.SettingChoiceRepository;
 import garlic.settingchoice.repository.SettingChoiceRepository.SettingItem;
 
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -208,12 +209,17 @@ public class SettingChoiceService {
 		SeatDto seat = this.people.requireSeat(project, me).requireApprover();
 		String label = label(request == null ? null : request.label());
 		String pick = pickRule(request == null ? null : request.pick());
-		this.transaction.executeWithoutResult(tx -> {
-			if (this.choices.labelTaken(project, label, null)) {
-				throw ApiError.conflict("label_taken", "이름이 같은 묶음이 이미 있어요. 다른 이름을 적어 주세요.");
-			}
-			this.choices.insertGroup(project, label, pick, seat.name(), this.clock.millis());
-		});
+		try {
+			this.transaction.executeWithoutResult(tx -> {
+				if (this.choices.labelTaken(project, label, null)) {
+					throw labelTaken();
+				}
+				this.choices.insertGroup(project, label, pick, seat.name(), this.clock.millis());
+			});
+		}
+		catch (DuplicateKeyException e) {
+			throw labelTaken();
+		}
 		return response(project, seat);
 	}
 
@@ -221,16 +227,21 @@ public class SettingChoiceService {
 		SeatDto seat = this.people.requireSeat(project, me).requireApprover();
 		String label = label(request == null ? null : request.label());
 		String pick = pickRule(request == null ? null : request.pick());
-		this.transaction.executeWithoutResult(tx -> {
-			this.choices.lockGroup(project, id)
-				.orElseThrow(() -> ApiError.notFound("이 프로젝트에 없는 묶음이에요(#" + id + ")."));
-			if (this.choices.labelTaken(project, label, id)) {
-				throw ApiError.conflict("label_taken", "이름이 같은 묶음이 이미 있어요. 다른 이름을 적어 주세요.");
-			}
-			long now = this.clock.millis();
-			this.choices.updateGroup(project, id, label, pick, seat.name(), now);
-			keepOne(project, id, now);
-		});
+		try {
+			this.transaction.executeWithoutResult(tx -> {
+				this.choices.lockGroup(project, id)
+					.orElseThrow(() -> ApiError.notFound("이 프로젝트에 없는 묶음이에요(#" + id + ")."));
+				if (this.choices.labelTaken(project, label, id)) {
+					throw labelTaken();
+				}
+				long now = this.clock.millis();
+				this.choices.updateGroup(project, id, label, pick, seat.name(), now);
+				keepOne(project, id, now);
+			});
+		}
+		catch (DuplicateKeyException e) {
+			throw labelTaken();
+		}
 		return response(project, seat);
 	}
 
@@ -266,6 +277,10 @@ public class SettingChoiceService {
 			return new SettingChoicesResponse(this.choices.groups(project), options,
 					live.stream().sorted().toList(), picks, seat.approves());
 		});
+	}
+
+	private static ApiError labelTaken() {
+		return ApiError.conflict("label_taken", "이름이 같은 묶음이 이미 있어요. 다른 이름을 적어 주세요.");
 	}
 
 	private static String mode(String value) {

@@ -346,6 +346,8 @@ export interface ReviewItem {
   createdAt: number;
   updatedAt: number;
   replaces: Replaces | null;
+  /** AI 세팅 종류의 항목인지. 서버가 kinds.is_setting으로 정해요. */
+  setting: boolean;
 }
 
 export interface Reviews {

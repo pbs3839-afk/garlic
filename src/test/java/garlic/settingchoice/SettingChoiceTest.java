@@ -7,6 +7,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CyclicBarrier;
 
 import javax.sql.DataSource;
 
@@ -19,6 +21,7 @@ import garlic.item.dto.ReviewApproveRequest;
 import garlic.item.service.ApprovalService;
 import garlic.login.controller.Browser;
 import garlic.settingchoice.dto.SettingUseRequest;
+import garlic.settingchoice.service.SettingChoiceService;
 import garlic.settingwatch.service.RemoteRelease;
 import garlic.settingwatch.service.SettingWatch;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,7 +37,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = { "garlic.login.fake=true",
-		"garlic.auth.limit.max-failures=0", "garlic.tokens=kim:test-token-kim:c1|c2|c3|c4|c5" })
+		"garlic.auth.limit.max-failures=0", "garlic.tokens=kim:test-token-kim:c1|c2|c3|c4|c5|c6" })
 class SettingChoiceTest {
 
 	private static final String KIM = "test-token-kim";
@@ -60,6 +63,9 @@ class SettingChoiceTest {
 
 	@Autowired
 	private ApprovalService approvals;
+
+	@Autowired
+	private SettingChoiceService choices;
 
 	private McpTestClient mcp;
 
@@ -149,6 +155,34 @@ class SettingChoiceTest {
 		assertThat(pick("c2", session, required, true).text()).startsWith("거절: 필수 세팅이다(#" + required + ").");
 		assertThat(pick("c2", session, waiting, true).text()).startsWith("거절: 승인되지 않았거나 폐기된 세팅이다");
 		assertThat(pick("c2", session, 999_999, true).text()).startsWith("거절: 이 프로젝트에 없는 세팅 번호다");
+	}
+
+	@Test
+	void 하나만_고르는_묶음에서_같은_사람이_동시에_둘을_골라도_하나만_남는다() throws Exception {
+		String session = project("c5");
+		long first = approved("c5", session, "동시 첫째 스킬", "출처: 1", "backend");
+		long second = approved("c5", session, "동시 둘째 스킬", "출처: 2", "backend");
+		long one = group("c5", "동시 묶음", "one");
+		optional("c5", first, one);
+		optional("c5", second, one);
+
+		for (int round = 0; round < 10; round++) {
+			CyclicBarrier start = new CyclicBarrier(2);
+			CompletableFuture<?> a = CompletableFuture.runAsync(() -> pickTogether(start, first));
+			CompletableFuture<?> b = CompletableFuture.runAsync(() -> pickTogether(start, second));
+			CompletableFuture.allOf(a, b).join();
+			assertThat(picked("c5", "kim")).as("round " + round).hasSize(1);
+		}
+	}
+
+	private void pickTogether(CyclicBarrier start, long item) {
+		try {
+			start.await();
+		}
+		catch (Exception e) {
+			throw new IllegalStateException(e);
+		}
+		this.choices.pick("c5", "kim", item, true, SettingChoiceService.VIA_AGENT);
 	}
 
 	@Test

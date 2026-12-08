@@ -238,6 +238,8 @@ function SettingList({ project }: { project: ProjectDetail }) {
           title="이 파트의 세팅이 없어요"
           text="이 파트의 에이전트는 공통 세팅만 받아요. 세팅이 필요하면 에이전트가 제안하고 승인해요."
         />
+      ) : !choices ? (
+        <ul className="setting-grid">{shown.map((x) => card(x, null))}</ul>
       ) : (
         <>
           <section className="setting-section" aria-labelledby="required-title">

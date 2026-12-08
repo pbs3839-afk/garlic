@@ -23,7 +23,6 @@ import { replacedAlready, ReviewDetail, type Mode } from './ReviewDetail';
 
 type Filter = 'all' | 'conflict';
 
-const SETTING_KIND = 'setting';
 const REQUIRED: SettingUse = { mode: 'required', groupId: null };
 
 /** 바꾸려던 세팅의 쓰임을 이어받아요. 없으면 필수예요. */
@@ -91,7 +90,7 @@ export function Review({ project }: { project: ProjectDetail }) {
   const index = list.findIndex((x) => x.id === selected);
   const item = index >= 0 ? list[index] : null;
 
-  const hasSetting = (data?.items ?? []).some((x) => x.kind === SETTING_KIND);
+  const hasSetting = (data?.items ?? []).some((x) => x.setting);
   useEffect(() => {
     if (!hasSetting || !canDecide) return;
     let live = true;
@@ -149,7 +148,9 @@ export function Review({ project }: { project: ProjectDetail }) {
     setNotice('');
     const at = index;
     try {
-      if (kind === 'approve') await api.approveItem(project.key, item.id, item.updatedAt, item.kind === SETTING_KIND ? use : undefined);
+      // 사람이 쓰임을 고르지 않았으면 비워 보낸다. 서버가 바꾸려던 세팅의 쓰임을 이어받고, 없으면 필수로 둔다.
+      const chosen = item.setting && chosenUse?.id === item.id ? chosenUse.use : undefined;
+      if (kind === 'approve') await api.approveItem(project.key, item.id, item.updatedAt, chosen);
       else await api.rejectItem(project.key, item.id, item.updatedAt);
       setDone((d) => ({ approved: d.approved + (kind === 'approve' ? 1 : 0), rejected: d.rejected + (kind === 'reject' ? 1 : 0) }));
       setNotice(`${kind === 'approve' ? '승인했어요' : '반려했어요'}: ${item.title}. 다음 제안을 열어요.`);
@@ -307,7 +308,7 @@ export function Review({ project }: { project: ProjectDetail }) {
               error={error}
               canDecide={canDecide}
               settingUse={
-                item.kind === SETTING_KIND && canDecide && choices
+                item.setting && canDecide && choices
                   ? { groups: choices.groups, value: use, onChange: (next) => setChosenUse({ id: item.id, use: next }), onCreateGroup: createGroup }
                   : null
               }

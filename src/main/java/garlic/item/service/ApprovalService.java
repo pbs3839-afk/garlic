@@ -80,9 +80,6 @@ public class ApprovalService {
 			retired = this.transaction.execute(tx -> {
 				ItemDto item = reviewItem(project, id, readAt);
 				boolean setting = this.choices.isSetting(project, id);
-				if (use != null && !setting) {
-					throw ApiError.invalid("AI 세팅이 아닌 항목은 필수와 선택을 정하지 않아요. setting을 비워 주세요.");
-				}
 				long now = this.clock.millis();
 				if (item.replaces() != null
 						&& this.items.retireForReplacement(project, item.replaces(), id, by, now) == 0) {
@@ -168,7 +165,8 @@ public class ApprovalService {
 				.orElse(null);
 		}
 		return new ReviewItemResponse(item.id(), item.kind(), item.title(), item.summary(), item.body(), item.reason(),
-				item.roles(), item.author(), item.via(), item.createdAt(), item.updatedAt(), replaces);
+				item.roles(), item.author(), item.via(), item.createdAt(), item.updatedAt(), replaces,
+				this.choices.isSetting(project, item.id()));
 	}
 
 	private static long readAt(Long updatedAt) {
