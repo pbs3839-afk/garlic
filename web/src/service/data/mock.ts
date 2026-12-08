@@ -38,6 +38,11 @@ import {
   type TaskFilter,
   type TaskLog,
   type Template,
+  type GroupPick,
+  type SettingChoices,
+  type SettingGroup,
+  type SettingOption,
+  type SettingUse,
   type SettingVersion,
   type Weekly,
 } from './api';
@@ -46,6 +51,13 @@ import { notifyLoginRequired } from './changes';
 import { createAgentWork, type AgentWork } from './mockAgentWork';
 
 export type Scenario = 'new' | 'owner' | 'member' | 'invited' | 'stranger';
+
+interface ChoiceStore {
+  groups: SettingGroup[];
+  options: Map<number, SettingOption>;
+  picks: { itemId: number; person: string; picked: boolean; at: number }[];
+  nextGroup: number;
+}
 
 export interface MockControls {
   failNext: boolean;
@@ -271,6 +283,7 @@ export function createServiceMock(options: {
   const controls: MockControls = { failNext: false, slow: false };
   const start = Date.now();
   const work = new Map<string, AgentWork>();
+  const choiceStore = new Map<string, ChoiceStore>();
 
   const lee: Me = { name: 'lee', email: 'lee@example.com' };
   const kim: Me = { name: 'kim', email: 'kim@example.com' };
@@ -513,6 +526,80 @@ export function createServiceMock(options: {
 
   function nameIn(project: StoredProject): string {
     return seatOf(project)?.name ?? me().name;
+  }
+
+  function choicesOf(project: StoredProject): ChoiceStore {
+    let found = choiceStore.get(project.key);
+    if (!found) {
+      found = { groups: [], options: new Map(), picks: [], nextGroup: 1 };
+      choiceStore.set(project.key, found);
+    }
+    return found;
+  }
+
+  function liveOptional(project: StoredProject, store: ChoiceStore, itemId: number) {
+    const option = store.options.get(itemId);
+    if (!option || option.mode !== 'optional') return false;
+    return workOf(project)
+      .items({ kind: 'setting', status: 'valid', limit: 1000 })
+      .items.some((x) => x.id === itemId && x.approvedBy);
+  }
+
+  function setPick(store: ChoiceStore, itemId: number, person: string, picked: boolean) {
+    const at = Date.now() + store.picks.length;
+    const found = store.picks.find((x) => x.itemId === itemId && x.person === person);
+    if (found) Object.assign(found, { picked, at });
+    else store.picks.push({ itemId, person, picked, at });
+  }
+
+  /** 택1 묶음에서 한 사람이 둘 이상 골랐으면 가장 최근 것만 남긴다. 서버의 keepOne과 같다. */
+  function keepOne(store: ChoiceStore, groupId: number) {
+    const group = store.groups.find((g) => g.id === groupId);
+    if (!group || group.pick !== 'one') return;
+    const kept = new Set<string>();
+    const inGroup = store.picks
+      .filter((x) => x.picked && store.options.get(x.itemId)?.groupId === groupId)
+      .sort((a, b) => b.at - a.at);
+    for (const pick of inGroup) {
+      if (kept.has(pick.person)) pick.picked = false;
+      else kept.add(pick.person);
+    }
+  }
+
+  function applyUse(store: ChoiceStore, itemId: number, use: SettingUse) {
+    if (use.mode === 'required' && use.groupId !== null) {
+      throw new ApiError(400, 'invalid', '필수 세팅은 묶음에 넣지 않아요. 묶음을 비우거나 선택 세팅으로 바꿔 주세요.');
+    }
+    if (use.groupId !== null && !store.groups.some((g) => g.id === use.groupId)) {
+      throw new ApiError(404, 'not_found', `이 프로젝트에 없는 묶음이에요(#${use.groupId}).`);
+    }
+    store.options.set(itemId, { itemId, mode: use.mode, groupId: use.mode === 'optional' ? use.groupId : null });
+    if (use.groupId !== null) keepOne(store, use.groupId);
+  }
+
+  function choicesView(project: StoredProject): SettingChoices {
+    const store = choicesOf(project);
+    const name = nameIn(project);
+    const manage = myRole(project) !== 'member';
+    const live = store.picks.filter((x) => x.picked && liveOptional(project, store, x.itemId));
+    return clone({
+      groups: [...store.groups].sort((a, b) => a.label.localeCompare(b.label)),
+      options: [...store.options.values()].sort((a, b) => a.itemId - b.itemId),
+      mine: live.filter((x) => x.person === name).map((x) => x.itemId).sort((a, b) => a - b),
+      picks: manage
+        ? live.map((x) => ({ itemId: x.itemId, person: x.person })).sort((a, b) => a.itemId - b.itemId || a.person.localeCompare(b.person))
+        : [],
+      canManage: manage,
+    });
+  }
+
+  function groupLabel(store: ChoiceStore, label: string, except?: number) {
+    const trimmed = label.trim();
+    if (!trimmed) throw new ApiError(400, 'invalid', '묶음 이름을 적어 주세요.');
+    if (store.groups.some((g) => g.label === trimmed && g.id !== except)) {
+      throw new ApiError(409, 'label_taken', '이름이 같은 묶음이 이미 있어요. 다른 이름을 적어 주세요.');
+    }
+    return trimmed;
   }
 
   function taskView(task: StoredTask): Task {
@@ -1069,11 +1156,76 @@ export function createServiceMock(options: {
       return workOf(find(key)).item(id);
     },
 
-    async approveItem(key: string, id: number, updatedAt: number) {
+    async approveItem(key: string, id: number, updatedAt: number, setting?: SettingUse) {
       await wait();
       const project = find(key);
       approverOnly(project);
+      const store = choicesOf(project);
+      const replaces = workOf(project).item(id).replaces?.id ?? null;
       workOf(project).approve(nameIn(project), id, updatedAt);
+      if (workOf(project).item(id).kind !== 'setting') return;
+      const old = replaces === null ? undefined : store.options.get(replaces);
+      if (setting) applyUse(store, id, setting);
+      else if (old) store.options.set(id, { ...old, itemId: id });
+      if (store.options.get(id)?.mode === 'optional' && old?.mode === 'optional') {
+        for (const pick of store.picks.filter((x) => x.itemId === replaces && x.picked)) setPick(store, id, pick.person, true);
+      }
+      const group = store.options.get(id)?.groupId;
+      if (group) keepOne(store, group);
+    },
+
+    async settingChoices(key: string) {
+      await wait();
+      return choicesView(find(key));
+    },
+
+    async pickSetting(key: string, itemId: number, picked: boolean) {
+      await wait();
+      const project = find(key);
+      const store = choicesOf(project);
+      if (!liveOptional(project, store, itemId)) {
+        throw new ApiError(409, 'required', '필수 세팅이라 모두가 써요. 고르거나 풀 수 없어요.');
+      }
+      const person = nameIn(project);
+      const group = store.groups.find((g) => g.id === store.options.get(itemId)?.groupId);
+      if (picked && group?.pick === 'one') {
+        for (const other of store.picks) {
+          if (other.person === person && other.itemId !== itemId && store.options.get(other.itemId)?.groupId === group.id) {
+            other.picked = false;
+          }
+        }
+      }
+      setPick(store, itemId, person, picked);
+      return choicesView(project);
+    },
+
+    async setSettingUse(key: string, itemId: number, use: SettingUse) {
+      await wait();
+      const project = find(key);
+      approverOnly(project);
+      applyUse(choicesOf(project), itemId, use);
+      return choicesView(project);
+    },
+
+    async createSettingGroup(key: string, label: string, pick: GroupPick) {
+      await wait();
+      const project = find(key);
+      approverOnly(project);
+      const store = choicesOf(project);
+      store.groups.push({ id: store.nextGroup++, label: groupLabel(store, label), pick });
+      return choicesView(project);
+    },
+
+    async updateSettingGroup(key: string, groupId: number, label: string, pick: GroupPick) {
+      await wait();
+      const project = find(key);
+      approverOnly(project);
+      const store = choicesOf(project);
+      const group = store.groups.find((g) => g.id === groupId);
+      if (!group) throw new ApiError(404, 'not_found', `이 프로젝트에 없는 묶음이에요(#${groupId}).`);
+      Object.assign(group, { label: groupLabel(store, label, groupId), pick });
+      keepOne(store, groupId);
+      return choicesView(project);
     },
 
     async rejectItem(key: string, id: number, updatedAt: number) {

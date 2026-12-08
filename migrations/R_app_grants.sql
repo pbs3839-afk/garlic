@@ -56,6 +56,16 @@ GRANT SELECT, INSERT, UPDATE (label, space_id, updated_by, updated_at, closed_by
 REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON roles FROM 'garlic_app_role';
 GRANT SELECT, INSERT, UPDATE (label, active, for_all, updated_by, updated_at) ON roles TO 'garlic_app_role';
 
+REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON setting_groups FROM 'garlic_app_role';
+GRANT SELECT, INSERT, UPDATE (label, pick, updated_by, updated_at) ON setting_groups TO 'garlic_app_role';
+
+REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON setting_options FROM 'garlic_app_role';
+GRANT SELECT, INSERT, UPDATE (mode, group_id, updated_by, updated_at) ON setting_options TO 'garlic_app_role';
+
+-- 고른 세팅은 풀어도 줄을 지우지 않고 picked만 바꾼다.
+REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON setting_picks FROM 'garlic_app_role';
+GRANT SELECT, INSERT, UPDATE (picked, updated_via, updated_at) ON setting_picks TO 'garlic_app_role';
+
 REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON setting_watches FROM 'garlic_app_role';
 GRANT SELECT, INSERT, UPDATE (owner, repo, pinned, latest, notes_url, outcome, checked_at, detail)
   ON setting_watches TO 'garlic_app_role';

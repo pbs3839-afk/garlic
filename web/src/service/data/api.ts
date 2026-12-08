@@ -393,6 +393,8 @@ export interface ReviewItem {
   createdAt: number;
   updatedAt: number;
   replaces: Replaces | null;
+  /** AI 세팅 종류의 항목인지. 서버가 kinds.is_setting으로 정해요. */
+  setting: boolean;
 }
 
 export interface Reviews {
@@ -428,6 +430,38 @@ export interface SettingVersion {
   pinned: string;
   latest: string;
   notesUrl: string | null;
+}
+
+export type SettingMode = 'required' | 'optional';
+export type GroupPick = 'one' | 'many';
+
+/** 선택 세팅 묶음. one이면 하나만, many면 여러 개를 골라요. */
+export interface SettingGroup {
+  id: number;
+  label: string;
+  pick: GroupPick;
+}
+
+/** 승인된 세팅의 쓰임. options에 없는 세팅은 필수예요. */
+export interface SettingOption {
+  itemId: number;
+  mode: SettingMode;
+  groupId: number | null;
+}
+
+export interface SettingUse {
+  mode: SettingMode;
+  groupId: number | null;
+}
+
+export interface SettingChoices {
+  groups: SettingGroup[];
+  options: SettingOption[];
+  /** 내가 고른 선택 세팅의 번호. */
+  mine: number[];
+  /** 누가 무엇을 골랐는지. 승인자와 주인에게만 채워요. */
+  picks: { itemId: number; person: string }[];
+  canManage: boolean;
 }
 
 export interface ItemQuery {
@@ -537,7 +571,12 @@ export interface ServiceApi {
   items(key: string, query: ItemQuery): Promise<Page<ItemRow>>;
   settingVersions(key: string): Promise<{ items: SettingVersion[] }>;
   item(key: string, id: number): Promise<ItemDetail>;
-  approveItem(key: string, id: number, updatedAt: number): Promise<void>;
+  approveItem(key: string, id: number, updatedAt: number, setting?: SettingUse): Promise<void>;
+  settingChoices(key: string): Promise<SettingChoices>;
+  pickSetting(key: string, itemId: number, picked: boolean): Promise<SettingChoices>;
+  setSettingUse(key: string, itemId: number, use: SettingUse): Promise<SettingChoices>;
+  createSettingGroup(key: string, label: string, pick: GroupPick): Promise<SettingChoices>;
+  updateSettingGroup(key: string, groupId: number, label: string, pick: GroupPick): Promise<SettingChoices>;
   rejectItem(key: string, id: number, updatedAt: number): Promise<void>;
   editItem(key: string, id: number, edit: ItemEdit): Promise<void>;
   claims(key: string): Promise<Claims>;
