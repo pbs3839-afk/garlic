@@ -104,7 +104,7 @@ License: MIT (see `LICENSE`, with the listed exceptions).
 
 | 파일 | 내용 |
 | --- | --- |
-| `AGENTS.md` | 이 저장소에서 일하는 에이전트의 규칙. 시험, 코드 위치, DB 함정, 사람만 하는 일 |
+| `AGENTS.md` | 이 저장소에서 일하는 에이전트의 규칙. 시험 돌리는 법, 사람만 하는 일, 역할. 코드 위치와 DB 권한은 `.claude/hooks/agent-rules.test.mjs`가 본다 |
 | `CLAUDE.md` | `AGENTS.md`를 불러오기만 한다 |
 | `.claude/hooks/merge-guard.mjs` | 에이전트의 `gh pr merge`를 막는다. CI나 교차 리뷰가 없어도, 통과해도 막는다 |
 | `docs/prompts/agent.md` | Garlic을 쓰는 프로젝트의 에이전트 지침에 붙여 넣는 문구 |

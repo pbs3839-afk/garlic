@@ -1,0 +1,46 @@
+file	bytes	claim	class	evidence	disposition
+AGENTS.md	2984	Java, Spring Boot, MySQL 8.4, React, Vite, MCP	restate	pom.xml, web/package.json, ServerDatabaseTest	deleted-restatement
+AGENTS.md	2984	Cursor, pstack, poteto-mode	judgment	no code	keep-unmeasured
+AGENTS.md	2984	mvnw, npm test, npm run build, node --test, JDK 17, Docker MySQL	restate	.github/workflows/test.yml	shortened-to-pointer
+AGENTS.md	2984	claude plugin validate ./plugin	judgment	not in CI	keep-unmeasured
+AGENTS.md	2984	feature folders	enforce	agent-rules.test.mjs javaFeatureProblems webFeatureProblems	deleted-restatement
+AGENTS.md	2984	RepositoryImportTest watches controller and tool imports	restate	RepositoryImportTest	deleted-restatement
+AGENTS.md	2984	Caller and SignedIn, do not take person or project from the agent	enforce	agent-rules.test.mjs tool and SignedIn checks	deleted-restatement
+AGENTS.md	2984	/api controllers use ApiErrors.Applies and requireSeat	enforce	agent-rules.test.mjs. code also uses seat()	deleted-restatement
+AGENTS.md	2984	do not edit applied migrations, add the next file, Flyway refuses a changed file	enforce	applied-migrations.sha256, application.properties	deleted-restatement
+AGENTS.md	2984	new table needs a grant in R_app_grants.sql	enforce	agent-rules.test.mjs createdTables	deleted-restatement
+AGENTS.md	2984	non-updatable column needs Column(updatable=false)	enforce	agent-rules.test.mjs. code also uses Immutable	deleted-restatement
+AGENTS.md	2984	merge, deploy, data delete are human-only. hook is Claude Code only	judgment	merge-guard.mjs covers Claude Code only	keep-unmeasured
+AGENTS.md	2984	run cross-review, Gemini or Codex must succeed, Claude does not count	restate	review.mjs, review.test.mjs, cross-review/SKILL.md	keep-short
+AGENTS.md	2984	branch and PR, not a direct main commit	judgment	merge-guard blocks push to main on Claude Code only	keep-unmeasured
+AGENTS.md	2984	brief role by folder	judgment	README.md repeats it. no code reads the map	keep-unmeasured
+AGENTS.md	2984	no tokens or passwords in files	enforce	plugin.test.mjs scans plugin files only	keep-unmeasured
+AGENTS.md	2984	report commands and say what was not verified	judgment	no machine sees the reply	keep-unmeasured
+AGENTS.md	2984	verify-garlic is not in the tree, PR 103	judgment	gh pr view 103 state OPEN	keep-unmeasured
+AGENTS.md	2984	human text in Korean	judgment	no lint	keep-unmeasured
+CLAUDE.md	128	loads only AGENTS.md	enforce	agent-rules.test.mjs	keep-pointer
+GEMINI.md	119	loads only AGENTS.md	enforce	plugin.test.mjs	keep-pointer
+.claude/skills/cross-review/SKILL.md	2102	procedure and merge policy	judgment	review.mjs runs the models	keep-unmeasured
+.claude/skills/cross-review/SKILL.md	2102	model names and tool list	restate	review.test.mjs	keep-until-pilot
+plugin/skills/brief/SKILL.md	6300	how to call brief and treat sections	judgment	shipped plugin behavior	keep-product
+plugin/skills/init-project/SKILL.md	4474	ask for key, server, roles, do not invent tokens	judgment	templates and plugin.test.mjs	keep-product
+plugin/skills/init-project/templates/agent.md	2662	same text as docs/prompts/agent.md	enforce	plugin.test.mjs	keep-product
+plugin/skills/init-project/templates/rules.md	1619	starter rules for other repos	judgment	product template	keep-product
+plugin/skills/login/SKILL.md	5141	browser login, do not write the token	judgment	login.mjs	keep-product
+plugin/skills/setup-check/SKILL.md	6661	checklist, do not edit settings unasked	judgment	product skill	keep-product
+plugin/skills/team-writing/SKILL.md	3241	how humans should write	judgment	style, not a lint	keep-product
+docs/prompts/agent.md	2938	paste text for other repos	enforce	plugin.test.mjs equality	keep-product
+docs/accounts.md	44739	account spec	judgment	unread end to end. human spec	keep-unread
+docs/agent-login.md	39622	agent login spec	judgment	unread end to end	keep-unread
+docs/agent-tools.md	10260	which tool loads which file	judgment	opened in part. points at tests	keep-unread
+docs/archive/GARLIC_CONTEXT.md	33442	2026-11-17 handover, not current rules	restate	file says it is not current	keep-archive
+docs/deploy.md	53301	deploy spec	judgment	unread end to end	keep-unread
+docs/design/approval/README.md	8145	approval screen spec	judgment	unread end to end	keep-unread
+docs/design/look/README.md	55058	visual spec	judgment	unread end to end	keep-unread
+docs/design/service-flow/README.md	16768	service flow	judgment	opened the archive conflict note only	keep-unread
+docs/leaving.md	6508	leave flow	judgment	grep only	keep-unread
+docs/tasks.md	16344	task spec	judgment	unread end to end	keep-unread
+README.md	61986	human setup	judgment	opened the agent-rule section only	keep-unread
+web/README.md	9270	web setup	judgment	unread	keep-unread
+.github/pull_request_template.md	353	PR headings	restate	worker template, human facing	keep-unread
+.cursor/rules	0	none	restate	directory absent	none

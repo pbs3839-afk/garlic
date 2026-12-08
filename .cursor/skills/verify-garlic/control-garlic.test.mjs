@@ -43,7 +43,6 @@ test('로그인 mock 문서는 코드의 경로와 같다', () => {
 test('AGENTS.md는 이 스킬 경로를 가리킨다', () => {
   const agents = readFileSync(join(repo, 'AGENTS.md'), 'utf8');
   assert.match(agents, /`\.cursor\/skills\/verify-garlic`/);
-  assert.match(agents, /RepositoryImportTest/);
   assert.doesNotMatch(agents, /아직 이 트리에 없다/);
 });
 
