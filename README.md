@@ -19,7 +19,7 @@ When a team runs more than one coding agent on the same repository, each agent s
 | `create_task`, `take_task` | Create and pick up tasks |
 | `list_settings` | Fetch the AI settings (skills, plugins, MCP servers) the team has approved for a role |
 
-**Approval flow.** Items that change how the team works are stored as proposals. An approver or the project owner accepts or rejects them on the web review screen, and only approved items reach other agents through `brief`.
+**Approval flow.** Items that change how the team works are stored as proposals. An approver or the project owner accepts or rejects them on the web review screen. Until then `brief` lists them in a separate "pending" section that agents are told not to follow yet.
 
 **Hooks.** The Claude Code plugin in `plugin/` adds three hooks: a session-start briefing, a per-message notice when approvals or tasks change, and a pre-edit check that blocks editing an area another agent has claimed.
 
@@ -38,7 +38,7 @@ When a team runs more than one coding agent on the same repository, each agent s
 | Claude Code | Supported. MCP over HTTP with browser sign-in, plus the plugin hooks |
 | Codex | MCP supported. Connected to the deployed server and called `brief` (2026-11-18). Repository hooks are wired but not yet verified in a live session |
 | Gemini CLI | Configuration provided (`.gemini/settings.json`). Not yet verified against the server |
-| Grok Build | **Planned.** Desktop and cloud agents both support remote MCP servers with OAuth. Cloud-agent sign-in needs a server change that is in progress |
+| Grok Build | Not tried yet. Its desktop and cloud agents support remote MCP servers with OAuth |
 
 ## How it is built
 
@@ -57,7 +57,7 @@ License: MIT (see `LICENSE`, with the listed exceptions).
 
 ## 한국어 문서
 
-아래는 팀이 쓰는 한국어 문서다. 위의 영어 요약과 같은 내용을 더 자세히 적었다.
+아래는 팀이 쓰는 한국어 문서다. 위의 영어 소개보다 자세하다.
 
 한 프로젝트에서 일하는 AI 에이전트들이 같은 팀 정보를 읽고 쓰게 하는 원격 MCP 서버다. 2026-11-17에 AWS 서버 한 대에 올렸고, 2026-11-18부터 사람은 구글 계정으로 들어온다. 이 저장소의 개발도 Garlic(프로젝트 키 `garlic`)으로 한다. 토큰으로 접속해 항목을 넣고(`add_item`), 찾고(`search_items`), 열고(`get_item`), 폐기하고(`retire_item`), 작업 기록을 남길 수 있다(`log_work`). 작업을 시작할 때는 `brief`로 넘겨받은 작업과 지켜야 할 것을 받는다. 파일을 고치기 전에는 고칠 영역을 등록해서(`claim_area`) 두 에이전트가 같은 곳을 동시에 고치지 않게 한다. 팀이 쓰기로 한 스킬 같은 AI 세팅은 `list_settings`로 받는다. 토큰은 프로젝트 주인이 발급하고 서버는 해시만 DB에 둔다. DB는 MySQL 8.4다. 서버 한 대에 Docker Compose로 서버, MySQL, Nginx를 띄운다. 순서와 해 보지 않은 것은 `docs/deploy.md`에, 올릴 파일은 `deploy/`에 있다.
 
