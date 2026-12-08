@@ -14,7 +14,7 @@ interface TaskAddProps {
 export function TaskAdd({ project, onClose, onAdded }: TaskAddProps) {
   const { api } = useService();
   const first = useRef<HTMLInputElement>(null);
-  const [form, setForm] = useState({ title: '', body: '', role: '', dueOn: '' });
+  const [form, setForm] = useState({ title: '', body: '', role: '', startOn: '', dueOn: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const roles = project.roles.filter((r) => r.active);
@@ -28,6 +28,7 @@ export function TaskAdd({ project, onClose, onAdded }: TaskAddProps) {
         title: form.title,
         body: form.body,
         role: form.role || null,
+        startOn: form.startOn || null,
         dueOn: form.dueOn || null,
       });
       onAdded(task);
@@ -41,7 +42,7 @@ export function TaskAdd({ project, onClose, onAdded }: TaskAddProps) {
     <Modal open onClose={onClose} labelledBy="add-task-title" initialFocus={first} className="add-item">
       <form onSubmit={submit} noValidate>
         <h2 id="add-task-title">할 일 만들기</h2>
-        <p className="muted small">만들면 열린 일이 돼요. 할 사람이 가져가기를 누르면 그 사람이 담당이 돼요.</p>
+        <p className="muted small">만들면 열린 일이 돼요. 할 사람이 가져가기를 누르면 그 사람이 담당이 돼요. 날짜는 비워 두고 나중에 고쳐도 돼요.</p>
         <div className="add-grid">
           <label>
             제목(한 줄)
@@ -69,8 +70,12 @@ export function TaskAdd({ project, onClose, onAdded }: TaskAddProps) {
             </select>
           </label>
           <label>
+            시작일
+            <input type="date" value={form.startOn} max={form.dueOn || undefined} onChange={(e) => setForm({ ...form, startOn: e.target.value })} />
+          </label>
+          <label>
             마감
-            <input type="date" value={form.dueOn} onChange={(e) => setForm({ ...form, dueOn: e.target.value })} />
+            <input type="date" value={form.dueOn} min={form.startOn || undefined} onChange={(e) => setForm({ ...form, dueOn: e.target.value })} />
           </label>
         </div>
         <ErrorText message={error} />
