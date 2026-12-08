@@ -1,8 +1,6 @@
 package garlic.task.tool;
 
 import java.time.Clock;
-import java.time.LocalDate;
-import java.time.format.DateTimeParseException;
 import java.util.List;
 
 import garlic.auth.Caller;
@@ -17,6 +15,7 @@ import garlic.member.dto.SeatDto;
 import garlic.member.repository.SeatRepository;
 import garlic.project.repository.ProjectRepository;
 import garlic.task.repository.TaskRepository;
+import garlic.task.service.TaskDates;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 
 import org.springframework.ai.mcp.annotation.McpTool;
@@ -50,7 +49,8 @@ public class CreateTaskTool {
 	@McpTool(name = "create_task",
 			description = "할 일을 만들어 파트에 맡긴다. 주인이나 승인자의 토큰으로 붙은 에이전트만 부른다. 팀원의 에이전트는 거절된다. "
 					+ "role에 맡길 파트를 꼭 적는다. 그 파트의 에이전트가 brief의 \"내 파트의 열린 일\"에서 보고 take_task로 가져간다. "
-					+ "특정 사람에게 바로 맡기지 않는다. 한 할 일에는 한 가지 일만 적는다. 토큰이나 비밀번호는 넣지 않는다.",
+					+ "특정 사람에게 바로 맡기지 않는다. 한 할 일에는 한 가지 일만 적는다. 사람이 정한 시작일이나 마감이 있으면 적고, "
+					+ "정하지 않았으면 짐작해서 적지 말고 비운다. 토큰이나 비밀번호는 넣지 않는다.",
 			annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false,
 					idempotentHint = false, openWorldHint = false))
 	public CallToolResult createTask(McpSyncRequestContext context,
@@ -58,14 +58,16 @@ public class CreateTaskTool {
 			@McpToolParam(description = "무엇을 할지 한 줄로. 120자까지") String title,
 			@McpToolParam(description = "맡길 파트의 영어 키. 예: backend") String role,
 			@McpToolParam(description = "설명. 4000자까지. 비워도 된다", required = false) String body,
-			@McpToolParam(description = "마감 날짜. 2026-12-01 모양. 비워도 된다", required = false) String due_on) {
+			@McpToolParam(description = "시작 날짜. 2026-12-01 모양. 비워도 된다", required = false) String start_on,
+			@McpToolParam(description = "마감 날짜. 2026-12-01 모양. 비워도 된다. 시작일보다 앞이면 거절된다", required = false) String due_on) {
 		Caller caller = Caller.from(context.transportContext());
 		String tool = ToolNames.of(context.clientInfo());
 		return Replies.run(() -> create(caller, tool, Inputs.text(agent_role), Inputs.text(title), Inputs.text(role),
-				Inputs.text(body), Inputs.optional(due_on)));
+				Inputs.text(body), Inputs.optional(start_on), Inputs.optional(due_on)));
 	}
 
-	private String create(Caller caller, String tool, String agentRole, String title, String role, String body, String dueText) {
+	private String create(Caller caller, String tool, String agentRole, String title, String role, String body, String startText,
+			String dueText) {
 		String project = caller.project();
 		List<String> roles = this.settings.roleKeys(project);
 		Inputs.requireRole(agentRole, roles, "agent_role");
@@ -85,22 +87,29 @@ public class CreateTaskTool {
 		if (Inputs.length(body) > BODY_MAX) {
 			throw new Rejection("설명은 " + BODY_MAX + "자까지다.", "body를 줄이거나 긴 내용은 문서에 적고 위치만 남긴다.");
 		}
-		LocalDate dueOn = null;
-		if (dueText != null) {
-			try {
-				dueOn = LocalDate.parse(dueText);
-			}
-			catch (DateTimeParseException e) {
-				throw new Rejection("마감 날짜를 읽지 못했다(" + dueText + ").", "due_on을 2026-12-01 모양으로 적거나 비운다.");
-			}
-		}
+		TaskDates dates = dates(startText, dueText);
 		Secrets.checkNoSecrets(title, body);
 		this.limits.forAgent(DailyLimits.Kind.TASKS, since -> this.tasks.countCreatedSince(project, since));
-		long id = this.tasks.insert(project, title, body, role, dueOn, caller.member(), "agent", tool,
+		long id = this.tasks.insert(project, title, body, role, dates.startOn(), dates.dueOn(), caller.member(), "agent", tool,
 				this.clock.millis());
 		return "만든 할 일: #" + id + ". 파트 " + role + "에 맡겼다.\n- 제목: " + title
-				+ (dueOn == null ? "" : "\n- 마감: " + dueOn)
+				+ (dates.startOn() == null ? "" : "\n- 시작: " + dates.startOn())
+				+ (dates.dueOn() == null ? "" : "\n- 마감: " + dates.dueOn())
 				+ "\n그 파트의 에이전트가 brief에서 보고 take_task로 가져간다. 화면에는 \"에이전트가 만듦\"으로 보인다.";
+	}
+
+	private static TaskDates dates(String startText, String dueText) {
+		try {
+			return TaskDates.parse(startText, dueText);
+		}
+		catch (TaskDates.Invalid e) {
+			throw switch (e.problem()) {
+				case START_FORMAT -> new Rejection("시작 날짜를 읽지 못했다(" + startText + ").", "start_on을 2026-12-01 모양으로 적거나 비운다.");
+				case DUE_FORMAT -> new Rejection("마감 날짜를 읽지 못했다(" + dueText + ").", "due_on을 2026-12-01 모양으로 적거나 비운다.");
+				case ORDER -> new Rejection("시작일(" + startText + ")이 마감(" + dueText + ")보다 늦다.",
+						"사람에게 날짜를 확인하고 start_on이 due_on보다 늦지 않게 다시 부른다.");
+			};
+		}
 	}
 
 }

@@ -67,7 +67,7 @@ REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON task_history FROM 'garlic_app
 GRANT SELECT, INSERT ON task_history TO 'garlic_app_role';
 
 REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON tasks FROM 'garlic_app_role';
-GRANT SELECT, INSERT, UPDATE (title, body, role, due_on, status, assignee, taken_at, taken_tool,
+GRANT SELECT, INSERT, UPDATE (title, body, role, start_on, due_on, status, assignee, taken_at, taken_tool,
   updated_by, updated_at, closed_by, closed_at) ON tasks TO 'garlic_app_role';
 
 REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON user_google_accounts FROM 'garlic_app_role';

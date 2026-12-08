@@ -30,6 +30,9 @@ public class TaskEntity {
 
 	private String role;
 
+	@Column(name = "start_on")
+	private LocalDate startOn;
+
 	@Column(name = "due_on")
 	private LocalDate dueOn;
 
@@ -71,12 +74,13 @@ public class TaskEntity {
 	protected TaskEntity() {
 	}
 
-	public TaskEntity(String project, String title, String body, String role, LocalDate dueOn, String by, String via, String tool,
+	public TaskEntity(String project, String title, String body, String role, LocalDate startOn, LocalDate dueOn, String by, String via, String tool,
 			long now) {
 		this.project = project;
 		this.title = title;
 		this.body = (body != null) ? body : "";
 		this.role = role;
+		this.startOn = startOn;
 		this.dueOn = dueOn;
 		this.status = TaskStatus.OPEN;
 		this.createdBy = by;
@@ -92,7 +96,7 @@ public class TaskEntity {
 	}
 
 	public TaskDto toTask() {
-		return new TaskDto(this.id, this.title, this.body, this.role, this.dueOn, this.status, this.assignee,
+		return new TaskDto(this.id, this.title, this.body, this.role, this.startOn, this.dueOn, this.status, this.assignee,
 				this.takenAt, this.takenTool, this.createdBy, this.createdVia, this.createdTool, this.createdAt,
 				this.updatedBy, this.updatedAt, this.closedBy, this.closedAt);
 	}
