@@ -169,3 +169,14 @@ describe('가짜 화면 도구', () => {
     await expect(api.project('game')).resolves.toMatchObject({ key: 'game' });
   });
 });
+
+describe('할 일 날짜', () => {
+  test('없는 날짜와 마감보다 늦은 시작일은 서버처럼 거절한다', async () => {
+    const api = createServiceMock({ scenario: 'owner', delayMs: 0 });
+    const base = { title: '날짜', body: '', role: null };
+    await expect(api.createTask('game', { ...base, startOn: null, dueOn: '2026-02-30' })).rejects.toMatchObject({ status: 400 });
+    await expect(api.createTask('game', { ...base, startOn: '2026-12-10', dueOn: '2026-12-09' })).rejects.toMatchObject({ status: 400 });
+    const made = await api.createTask('game', { ...base, startOn: '2026-12-08', dueOn: '2026-12-08' });
+    expect(made).toMatchObject({ startOn: '2026-12-08', dueOn: '2026-12-08' });
+  });
+});

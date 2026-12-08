@@ -309,7 +309,7 @@ class DoneOnDeployTest {
 
 	private long task(String project, String assignee) {
 		long now = System.currentTimeMillis();
-		long id = this.tasks.insert(project, "배포 시험", "", "backend", null, "kim", "human", null, now);
+		long id = this.tasks.insert(project, "배포 시험", "", "backend", null, null, "kim", "human", null, now);
 		if (assignee != null) {
 			assertThat(this.tasks.take(project, id, assignee, null, now, now + 1)).isEqualTo(1);
 		}
