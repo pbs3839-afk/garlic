@@ -7,9 +7,13 @@
 .connect-section > p { margin: 0 0 var(--space-6); color: var(--ink-2); overflow-wrap: anywhere; }
 .connect-section + .connect-section { border-top: 1px solid var(--line); margin-top: var(--space-10); padding-top: var(--space-10); }
 .login-how { margin-bottom: var(--space-6); }
-.cursor-start { margin-top: var(--space-8); }
-.cursor-start > h3 { margin: 0 0 var(--space-3); font-size: var(--text-lg); }
-.cursor-start > p { margin: 0 0 var(--space-5); color: var(--ink-2); }
+.hosted-start { margin-top: var(--space-8); }
+.hosted-start > h3 { margin: 0 0 var(--space-3); font-size: var(--text-lg); }
+.hosted-start > p { margin: 0 0 var(--space-5); color: var(--ink-2); }
+.hosted-list { list-style: none; margin: 0; padding: 0; }
+.hosted-list > li { padding: var(--space-4) 0; }
+.hosted-list > li + li { border-top: 1px solid var(--line); }
+.hosted-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); }
 
 /* 로그인으로 붙은 연결 */
 .login-list { list-style: none; margin: 0 0 var(--space-5); padding: 0; }

@@ -66,7 +66,7 @@ public class AgentClientService {
 		for (Object item : list) {
 			if (!(item instanceof String uri) || !OAuthRules.allowedRedirect(uri)) {
 				throw OAuthError.invalidRedirectUri(
-						"돌아갈 주소는 이 컴퓨터의 http 주소나 Cursor 클라우드의 주소만 받아요. 예: http://localhost:53682/callback");
+						"돌아갈 주소는 이 컴퓨터의 http 주소나 Claude, Cursor 클라우드의 정해진 주소만 받아요. 예: http://localhost:53682/callback");
 			}
 			if (!out.contains(uri)) {
 				out.add(uri);

@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { clock } from '../../common/format';
 import { Skeleton } from '../../common/labels';
-import { browser, canLeaveTo, isCursorCloud, isLoopback } from './agentLogin';
-import { AGENT_SCOPE_ABOUT, ApiError, messageOf, type AgentLoginRequest } from '../data/api';
+import { browser, canLeaveTo, isLoopback } from './agentLogin';
+import { AGENT_SCOPE_ABOUT, ApiError, HOSTED_LABEL, HOSTED_PLACE, HOSTED_RETURN, messageOf, type AgentLoginRequest } from '../data/api';
 import { useService } from '../data/context';
 import { useLoad } from '../data/useLoad';
 import { AuthLayout } from '../app/layout/AuthLayout';
@@ -85,9 +85,9 @@ function Offer({ id, request, reload }: { id: string; request: AgentLoginRequest
   const [outcome, setOutcome] = useState<Outcome>(null);
   const [startEnded, setStartEnded] = useState(false);
   const full = request.logins >= request.loginLimit;
-  const notStarted = request.needsCursorStart || startEnded;
+  const notStarted = request.needsStart || startEnded;
   const local = isLoopback(request.redirectUri);
-  const cursorCloud = isCursorCloud(request.redirectUri);
+  const hosted = request.hostedService;
   // 붙이기는 창에 포커스가 있고 화면이 보인 뒤 0.7초가 지나야 켠다(더블클릭재킹). 거절은 바로 눌러도 된다.
   const armed = useArmed();
 
@@ -99,7 +99,7 @@ function Offer({ id, request, reload }: { id: string; request: AgentLoginRequest
       // 서버가 확인한 주소지만 옮겨 가도 되는 곳이 아니면 옮겨 가지 않는다. 화면이 주소를 만들지 않는다.
       if (!canLeaveTo(redirectTo)) {
         setError(
-          new ApiError(0, 'not_allowed_redirect', '돌아갈 주소가 이 컴퓨터의 프로그램이나 Cursor 클라우드가 아니라서 옮겨 가지 않았어요. 에이전트에서 다시 로그인해 주세요.'),
+          new ApiError(0, 'not_allowed_redirect', '돌아갈 주소가 이 컴퓨터의 프로그램이나 Claude, Cursor 클라우드가 아니라서 옮겨 가지 않았어요. 에이전트에서 다시 로그인해 주세요.'),
         );
         setOutcome({ kind: 'closed' });
         return;
@@ -108,7 +108,7 @@ function Offer({ id, request, reload }: { id: string; request: AgentLoginRequest
       browser.assign(redirectTo);
     } catch (problem) {
       const failed = problem instanceof ApiError ? problem : new ApiError(0, 'unknown', messageOf(problem));
-      if (failed.code === 'cursor_not_started') {
+      if (failed.code === 'hosted_not_started') {
         setStartEnded(true);
         reload();
         return;
@@ -136,7 +136,7 @@ function Offer({ id, request, reload }: { id: string; request: AgentLoginRequest
         </dd>
         <dt>돌아갈 곳</dt>
         <dd>
-          {local ? '이 컴퓨터의 프로그램' : cursorCloud ? 'Cursor(Grok Build) 클라우드' : `이 컴퓨터 밖(${request.redirectHost})`}
+          {local ? '이 컴퓨터의 프로그램' : hosted ? HOSTED_RETURN[hosted] : `이 컴퓨터 밖(${request.redirectHost})`}
           <code className="fact-code">{request.redirectUri}</code>
         </dd>
         <dt>프로젝트</dt>
@@ -161,14 +161,17 @@ function Offer({ id, request, reload }: { id: string; request: AgentLoginRequest
       <Callout tone="danger" role="note">
         직접 시작한 로그인이 아니면 거절해 주세요. 남이 보낸 링크로 이 화면에 왔다면 붙이지 마세요.
       </Callout>
-      {cursorCloud && !notStarted && (
-        <Callout tone="warn">이 에이전트는 Cursor 서버에서 돌아요. cursor.com/agents에서 직접 Garlic을 연결했을 때만 붙여 주세요.</Callout>
-      )}
-      {notStarted && outcome === null && (
+      {hosted && !notStarted && (
         <Callout tone="warn">
-          Cursor 클라우드 연결은 <Link to={connectPage}>에이전트 연결 화면</Link>에서 'Cursor 연결 시작'을 누른 뒤 10분 안에 Cursor에서 시작한
-          로그인만 붙일 수 있어요. 직접 시작했다면 이 화면은 거절하고, 'Cursor 연결 시작'을 누른 다음 cursor.com/agents에서 다시 연결해
-          주세요. 받은 링크를 다시 열지 마세요. 누르지 않았는데 이 화면이 열렸다면 남이 보낸 링크일 수 있어요.
+          이 에이전트는 {HOSTED_LABEL[hosted]} 서버에서 돌아요. {HOSTED_PLACE[hosted]}에서 직접 Garlic을 연결했을 때만 붙여 주세요.
+        </Callout>
+      )}
+      {hosted && notStarted && outcome === null && (
+        <Callout tone="warn">
+          {HOSTED_LABEL[hosted]} 연결은 <Link to={connectPage}>에이전트 연결 화면</Link>에서 '{HOSTED_LABEL[hosted]} 연결 시작'을 누른 뒤 10분
+          안에 {HOSTED_LABEL[hosted]}에서 시작한 로그인만 붙일 수 있어요. 직접 시작했다면 이 화면은 거절하고, '{HOSTED_LABEL[hosted]} 연결 시작'을
+          누른 다음 {HOSTED_PLACE[hosted]}에서 다시 연결해 주세요. 받은 링크를 다시 열지 마세요. 누르지 않았는데 이 화면이 열렸다면 남이 보낸 링크일 수
+          있어요.
         </Callout>
       )}
       {full && outcome === null && (
