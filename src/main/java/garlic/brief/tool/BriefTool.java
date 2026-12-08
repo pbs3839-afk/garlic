@@ -106,7 +106,7 @@ public class BriefTool {
 		long since = now - period * DAY;
 		List<String> forAll = this.settings.roleKeysForAll(project).stream().filter(key -> !key.equals(role)).toList();
 
-		int newerSettings = this.watches.notices(project, role).size();
+		int newerSettings = this.watches.notices(project, role, caller.member()).size();
 		String header = "Garlic brief\n- 호출한 사람: " + caller.member() + "\n- 프로젝트: " + project + "\n- 역할: " + role
 				+ (forAll.isEmpty() ? "" : "\n- 모두에게 보이는 역할: " + String.join(", ", forAll) + " (이 역할의 항목도 같이 준다)")
 				+ "\n- 기간: " + period + "일"

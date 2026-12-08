@@ -8,6 +8,7 @@ import garlic.common.ApiError;
 import garlic.common.Inputs;
 import garlic.common.Secrets;
 import garlic.item.dto.ItemDto;
+import garlic.item.dto.ReviewApproveRequest;
 import garlic.item.dto.ReviewApproveResponse;
 import garlic.item.dto.ReviewEditRequest;
 import garlic.item.dto.ReviewItemResponse;
@@ -21,6 +22,8 @@ import garlic.item.repository.ItemRepository;
 import garlic.login.dto.SignedIn;
 import garlic.member.repository.SeatRepository;
 import garlic.project.repository.ProjectRepository;
+import garlic.settingchoice.dto.SettingUseRequest;
+import garlic.settingchoice.service.SettingChoiceService;
 
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -39,14 +42,17 @@ public class ApprovalService {
 
 	private final TransactionTemplate transaction;
 
+	private final SettingChoiceService choices;
+
 	private final Clock clock;
 
 	public ApprovalService(SeatRepository people, ItemRepository items, ProjectRepository settings,
-			TransactionTemplate transaction, Clock clock) {
+			TransactionTemplate transaction, SettingChoiceService choices, Clock clock) {
 		this.people = people;
 		this.items = items;
 		this.settings = settings;
 		this.transaction = transaction;
+		this.choices = choices;
 		this.clock = clock;
 	}
 
@@ -60,17 +66,23 @@ public class ApprovalService {
 		return new ReviewListResponse(new ReviewWaitingResponse(waiting.size(), oldest), waiting);
 	}
 
-	public ReviewApproveResponse approve(SignedIn me, String project, long id, ReviewStampRequest stamp) {
+	public ReviewApproveResponse approve(SignedIn me, String project, long id, ReviewApproveRequest request) {
 		String approver = approverName(project, me);
-		return approve(project, id, stamp, approver);
+		return approve(project, id, request, approver);
 	}
 
-	public ReviewApproveResponse approve(String project, long id, ReviewStampRequest stamp, String by) {
-		long readAt = readAt(stamp == null ? null : stamp.updatedAt());
+	public ReviewApproveResponse approve(String project, long id, ReviewApproveRequest request, String by) {
+		long readAt = readAt(request == null ? null : request.updatedAt());
+		SettingUseRequest use = request == null ? null : request.setting();
+		this.choices.checkUse(project, use);
 		Long retired;
 		try {
 			retired = this.transaction.execute(tx -> {
 				ItemDto item = reviewItem(project, id, readAt);
+				boolean setting = this.choices.isSetting(project, id);
+				if (use != null && !setting) {
+					throw ApiError.invalid("AI 세팅이 아닌 항목은 필수와 선택을 정하지 않아요. setting을 비워 주세요.");
+				}
 				long now = this.clock.millis();
 				if (item.replaces() != null
 						&& this.items.retireForReplacement(project, item.replaces(), id, by, now) == 0) {
@@ -79,6 +91,9 @@ public class ApprovalService {
 				}
 				if (this.items.approve(project, id, readAt, by, now) == 0) {
 					throw ApiError.conflict("changed", CHANGED);
+				}
+				if (setting) {
+					this.choices.onApprove(project, id, item.replaces(), use, by, now);
 				}
 				return item.replaces();
 			});

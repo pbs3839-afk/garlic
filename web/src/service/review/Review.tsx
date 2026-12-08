@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { hoursBetween, waited } from '../../common/format';
 import { labelsOf, Skeleton } from '../../common/labels';
-import { ApiError, messageOf, type ItemDetail, type ProjectDetail, type ReviewItem, type Reviews } from '../data/api';
+import {
+  ApiError,
+  messageOf,
+  type ItemDetail,
+  type ProjectDetail,
+  type ReviewItem,
+  type Reviews,
+  type SettingChoices,
+  type SettingUse,
+} from '../data/api';
 import { notifyProjectChanged } from '../data/changes';
 import { useService } from '../data/context';
 import { Kind } from '../parts/Chips';
@@ -13,6 +22,15 @@ import { projectPath } from '../app/router';
 import { replacedAlready, ReviewDetail, type Mode } from './ReviewDetail';
 
 type Filter = 'all' | 'conflict';
+
+const SETTING_KIND = 'setting';
+const REQUIRED: SettingUse = { mode: 'required', groupId: null };
+
+/** 바꾸려던 세팅의 쓰임을 이어받아요. 없으면 필수예요. */
+function startingUse(item: ReviewItem, choices: SettingChoices | null): SettingUse {
+  const old = item.replaces === null ? undefined : choices?.options.find((o) => o.itemId === item.replaces!.id);
+  return old ? { mode: old.mode, groupId: old.groupId } : REQUIRED;
+}
 
 function typing(target: EventTarget | null) {
   return target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
@@ -34,6 +52,8 @@ export function Review({ project }: { project: ProjectDetail }) {
   const [error, setError] = useState('');
   const [detail, setDetail] = useState<ItemDetail | null>(null);
   const [done, setDone] = useState({ approved: 0, rejected: 0 });
+  const [choices, setChoices] = useState<SettingChoices | null>(null);
+  const [chosenUse, setChosenUse] = useState<{ id: number; use: SettingUse } | null>(null);
   const detailRef = useRef<HTMLElement>(null);
   const now = Date.now();
   const canDecide = project.myRole !== 'member';
@@ -71,6 +91,33 @@ export function Review({ project }: { project: ProjectDetail }) {
   const index = list.findIndex((x) => x.id === selected);
   const item = index >= 0 ? list[index] : null;
 
+  const hasSetting = (data?.items ?? []).some((x) => x.kind === SETTING_KIND);
+  useEffect(() => {
+    if (!hasSetting || !canDecide) return;
+    let live = true;
+    api.settingChoices(project.key).then(
+      (value) => live && setChoices(value),
+      () => live && setChoices(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, project.key, hasSetting, canDecide]);
+
+  const use = item && chosenUse?.id === item.id ? chosenUse.use : item ? startingUse(item, choices) : REQUIRED;
+
+  async function createGroup(label: string, pick: 'one' | 'many') {
+    setError('');
+    try {
+      const value = await api.createSettingGroup(project.key, label, pick);
+      setChoices(value);
+      return value.groups.find((g) => g.label === label)?.id ?? null;
+    } catch (problem) {
+      setError(messageOf(problem));
+      return null;
+    }
+  }
+
   useEffect(() => {
     setDetail(null);
     setMode('view');
@@ -102,7 +149,7 @@ export function Review({ project }: { project: ProjectDetail }) {
     setNotice('');
     const at = index;
     try {
-      if (kind === 'approve') await api.approveItem(project.key, item.id, item.updatedAt);
+      if (kind === 'approve') await api.approveItem(project.key, item.id, item.updatedAt, item.kind === SETTING_KIND ? use : undefined);
       else await api.rejectItem(project.key, item.id, item.updatedAt);
       setDone((d) => ({ approved: d.approved + (kind === 'approve' ? 1 : 0), rejected: d.rejected + (kind === 'reject' ? 1 : 0) }));
       setNotice(`${kind === 'approve' ? '승인했어요' : '반려했어요'}: ${item.title}. 다음 제안을 열어요.`);
@@ -259,6 +306,11 @@ export function Review({ project }: { project: ProjectDetail }) {
               busy={busy}
               error={error}
               canDecide={canDecide}
+              settingUse={
+                item.kind === SETTING_KIND && canDecide && choices
+                  ? { groups: choices.groups, value: use, onChange: (next) => setChosenUse({ id: item.id, use: next }), onCreateGroup: createGroup }
+                  : null
+              }
               onBack={() => setOpen(false)}
               onMode={setMode}
               onEdit={setEdit}

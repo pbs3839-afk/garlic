@@ -187,9 +187,15 @@ export function createHttpServiceApi(): ServiceApi {
     items: (key, query) => send('GET', `${project(key)}/items${queryString(query)}`),
     settingVersions: (key) => send('GET', `${project(key)}/setting-versions`),
     item: (key, id) => send('GET', `${project(key)}/items/${id}`),
-    approveItem: async (key, id, updatedAt) => {
-      await send('POST', `${project(key)}/items/${id}/approve`, { updatedAt });
+    approveItem: async (key, id, updatedAt, setting) => {
+      await send('POST', `${project(key)}/items/${id}/approve`, setting ? { updatedAt, setting } : { updatedAt });
     },
+    settingChoices: (key) => send('GET', `${project(key)}/setting-choices`),
+    pickSetting: (key, itemId, picked) => send('POST', `${project(key)}/setting-choices/items/${itemId}/pick`, { picked }),
+    setSettingUse: (key, itemId, use) => send('POST', `${project(key)}/setting-choices/items/${itemId}/use`, use),
+    createSettingGroup: (key, label, pick) => send('POST', `${project(key)}/setting-choices/groups`, { label, pick }),
+    updateSettingGroup: (key, groupId, label, pick) =>
+      send('PATCH', `${project(key)}/setting-choices/groups/${groupId}`, { label, pick }),
     rejectItem: async (key, id, updatedAt) => {
       await send('POST', `${project(key)}/items/${id}/reject`, { updatedAt });
     },

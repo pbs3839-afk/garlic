@@ -1,6 +1,7 @@
 package garlic.item.controller;
 
 import garlic.common.ApiErrors;
+import garlic.item.dto.ReviewApproveRequest;
 import garlic.item.dto.ReviewApproveResponse;
 import garlic.item.dto.ReviewEditRequest;
 import garlic.item.dto.ReviewItemResponse;
@@ -39,8 +40,8 @@ public class ApprovalController {
 	// 검토 중인 항목을 승인한다.
 	@PostMapping("/items/{id}/approve")
 	public ReviewApproveResponse approve(@RequestAttribute(SignedIn.KEY) SignedIn me, @PathVariable String key,
-			@PathVariable long id, @RequestBody ReviewStampRequest stamp) {
-		return this.service.approve(me, key, id, stamp);
+			@PathVariable long id, @RequestBody ReviewApproveRequest request) {
+		return this.service.approve(me, key, id, request);
 	}
 
 	// 검토 중인 항목을 거절한다.
