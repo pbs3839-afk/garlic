@@ -18,6 +18,7 @@ import {
   type Invitation,
   type Invited,
   type KindDef,
+  type PartPath,
   type Me,
   type MissingFeature,
   type NewItem,
@@ -154,6 +155,8 @@ interface StoredProject {
   kinds: KindDef[];
   createdAt: number;
   updatedAt: number;
+  repos?: string[];
+  partPaths?: PartPath[];
   people: Person[];
   invites: StoredInvite[];
 }
@@ -564,6 +567,8 @@ export function createServiceMock(options: {
       kinds: clone(project.kinds),
       createdAt: project.createdAt,
       updatedAt: project.updatedAt,
+      repos: clone(project.repos ?? []),
+      partPaths: clone(project.partPaths ?? []),
     };
   }
 
@@ -618,6 +623,25 @@ export function createServiceMock(options: {
     }
     if (!roles.some((r) => r.active)) throw new ApiError(400, 'invalid', '켜 둔 파트가 하나도 없어요. 파트를 하나 이상 켜 주세요.');
     if (!kinds.some((k) => k.active)) throw new ApiError(400, 'invalid', '켜 둔 분류가 하나도 없어요. 분류를 하나 이상 켜 주세요.');
+  }
+
+  function checkPaths(repos: string[], partPaths: PartPath[], roles: RoleDef[]) {
+    if (repos.length > 10) throw new ApiError(400, 'invalid', '저장소는 10개까지 적어요.');
+    if (partPaths.length > 50) throw new ApiError(400, 'invalid', '파트 경로는 50줄까지 적어요.');
+    for (const path of [...repos, ...partPaths.map((p) => p.path)]) {
+      if (!/^\S{1,200}$/.test(path)) {
+        throw new ApiError(400, 'invalid', `경로(${path || '빈 값'})는 띄어쓰기 없이 200자까지 적어 주세요. 예: github.com/team/game, web/`);
+      }
+    }
+    if (new Set(repos).size !== repos.length) throw new ApiError(400, 'invalid', '같은 저장소가 두 번 있어요. 하나를 지워 주세요.');
+    if (new Set(partPaths.map((p) => p.path)).size !== partPaths.length) {
+      throw new ApiError(400, 'invalid', '같은 파트 경로가 두 번 있어요. 하나를 지워 주세요.');
+    }
+    for (const row of partPaths) {
+      if (!roles.some((r) => r.key === row.role)) {
+        throw new ApiError(400, 'invalid', `파트 경로 ${row.path}의 파트(${row.role || '빈 값'})가 이 프로젝트에 없어요. 파트를 골라 주세요.`);
+      }
+    }
   }
 
   function heldInvite(): { project: StoredProject; invite: StoredInvite } {
@@ -1271,14 +1295,22 @@ export function createServiceMock(options: {
       for (const old of project.kinds) {
         if (!edit.kinds.some((k) => k.key === old.key)) throw new ApiError(400, 'invalid', `분류 ${old.key}를 지울 수 없어요. 끄기만 해요.`);
       }
+      const repos = edit.repos === undefined ? project.repos ?? [] : edit.repos.map((r) => r.trim());
+      const partPaths = edit.partPaths === undefined ? project.partPaths ?? [] : edit.partPaths.map((p) => ({ path: p.path.trim(), role: p.role }));
+      checkPaths(repos, partPaths, edit.roles);
       const changes: string[] = [];
       if (project.label !== label) changes.push(`이름을 "${label}"(으)로 바꿨어요`);
+      if (JSON.stringify(project.repos ?? []) !== JSON.stringify(repos) || JSON.stringify(project.partPaths ?? []) !== JSON.stringify(partPaths)) {
+        changes.push('저장소와 파트 경로를 바꿨어요');
+      }
       if (JSON.stringify(project.roles) !== JSON.stringify(edit.roles)) changes.push('파트를 바꿨어요');
       if (JSON.stringify(project.kinds) !== JSON.stringify(edit.kinds)) changes.push('분류를 바꿨어요');
       if (changes.length) note(project, changes.join(', '));
       project.label = label;
       project.roles = clone(edit.roles);
       project.kinds = clone(edit.kinds);
+      project.repos = repos;
+      project.partPaths = partPaths;
       project.updatedAt = Math.max(Date.now(), project.updatedAt + 1);
       return detail(project);
     },

@@ -68,7 +68,7 @@ class ServerAccountTest {
 				ResultSet rs = statement.executeQuery("SELECT count(*), sum(version IS NULL) FROM `" + split.database()
 						+ "`.flyway_schema_history WHERE success = 1")) {
 			rs.next();
-			assertThat(rs.getLong(1)).isEqualTo(30);
+			assertThat(rs.getLong(1)).isEqualTo(31);
 			assertThat(rs.getLong(2)).isEqualTo(1);
 		}
 		List<String> grants = this.jdbc.queryForList("SHOW GRANTS FOR CURRENT_USER() USING 'garlic_app_role'", String.class)
@@ -187,6 +187,13 @@ class ServerAccountTest {
 		proposal.put("reason", "화면 한 장에 들어가는 건수다. 50건은 느려서 버렸다.");
 		long item = TestItems.added(mcp.callTool("split", member, session, "add_item", proposal));
 		assertThat(mcp.callTool("split", member, session, "brief", Map.of("role", "backend")).isError()).isFalse();
+
+		JsonNode project = ok(boss.get("/api/projects/split"));
+		JsonNode paths = ok(boss.patch("/api/projects/split", Map.of("label", project.get("label").asString(), "roles",
+				project.get("roles"), "kinds", project.get("kinds"), "updatedAt", project.get("updatedAt").asLong(), "repos",
+				List.of("github.com/team/split"), "partPaths", List.of(Map.of("path", "web/", "role", "frontend")))));
+		assertThat(paths.get("repos").get(0).asString()).isEqualTo("github.com/team/split");
+		assertThat(mcp.callTool("split", member, session, "brief", Map.of()).text()).contains("web/ → frontend");
 
 		long readAt = this.jdbc.queryForObject("SELECT updated_at FROM items WHERE id = ?", Long.class, item);
 		JsonNode edited = ok(boss.patch("/api/projects/split/items/" + item, Map.of("title", "목록은 한 번에 20건을 준다",
