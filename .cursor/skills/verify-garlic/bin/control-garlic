@@ -1,0 +1,261 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)"
+WEB="${GARLIC_VERIFY_WEB:-$ROOT/web}"
+SKILL="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+DEFAULT_PORT=5179
+HOST=127.0.0.1
+ACTIVE_FILE="${GARLIC_VERIFY_ACTIVE:-/tmp/garlic-verify-active}"
+LOCK_DIR="${GARLIC_VERIFY_LOCK:-/tmp/garlic-verify-launch.lock}"
+LAUNCH_STARTED=0
+LAUNCH_ID=
+
+die() { echo "control-garlic: $*" >&2; exit 1; }
+need() { command -v "$1" >/dev/null 2>&1 || die "missing command: $1"; }
+
+release_lock() {
+  [[ -d "$LOCK_DIR" ]] || return 0
+  local holder
+  holder="$(cat "$LOCK_DIR/pid" 2>/dev/null || true)"
+  [[ "$holder" == "$$" ]] || return 0
+  rm -rf "$LOCK_DIR"
+}
+
+take_lock() {
+  local i holder
+  for i in $(seq 1 400); do
+    if mkdir "$LOCK_DIR" 2>/dev/null; then
+      printf '%s\n' "$$" >"$LOCK_DIR/pid"
+      return 0
+    fi
+    holder="$(cat "$LOCK_DIR/pid" 2>/dev/null || true)"
+    if [[ -z "$holder" ]]; then
+      sleep 0.05
+      holder="$(cat "$LOCK_DIR/pid" 2>/dev/null || true)"
+    fi
+    if [[ -n "$holder" ]] && kill -0 "$holder" 2>/dev/null; then
+      sleep 0.1
+      continue
+    fi
+    rm -rf "$LOCK_DIR"
+  done
+  die "another launch holds the lock"
+}
+
+ours_listening() {
+  local pidfile="$1" port="$2" pid
+  pid="$(cat "$pidfile")"
+  kill -0 "$pid" 2>/dev/null || return 1
+  curl -fsS --noproxy '*' --max-time 1 "http://$HOST:$port/p/game?mock=owner" >/dev/null 2>&1 || return 1
+  if command -v lsof >/dev/null 2>&1; then
+    lsof -nP -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | grep -q " ${pid} " || return 1
+  fi
+}
+
+on_launch_exit() {
+  local status=$?
+  trap - EXIT
+  if [[ "$LAUNCH_STARTED" -eq 1 && "$status" -ne 0 && -n "$LAUNCH_ID" ]]; then
+    GARLIC_VERIFY_RUN_ID="$LAUNCH_ID" cmd_cleanup >&2 || true
+  fi
+  release_lock
+  exit "$status"
+}
+
+run_id() {
+  if [[ -n "${GARLIC_VERIFY_RUN_ID:-}" ]]; then
+    printf '%s\n' "$GARLIC_VERIFY_RUN_ID"
+    return
+  fi
+  if [[ -f "$ACTIVE_FILE" ]]; then
+    cat "$ACTIVE_FILE"
+    return
+  fi
+  die "no active run; set GARLIC_VERIFY_RUN_ID or run launch first"
+}
+
+state_dir() {
+  local id="$1"
+  printf '/tmp/garlic-verify-%s\n' "$id"
+}
+
+port_of() {
+  local dir
+  dir="$(state_dir "$1")"
+  if [[ -f "$dir/port" ]]; then
+    cat "$dir/port"
+  else
+    printf '%s\n' "${GARLIC_VERIFY_PORT:-$DEFAULT_PORT}"
+  fi
+}
+
+url_of() {
+  printf 'http://%s:%s/p/game?mock=owner\n' "$HOST" "$(port_of "$1")"
+}
+
+cmd_launch() {
+  need node
+  need npm
+  need curl
+  [[ -d "$WEB/node_modules" ]] || die "web/node_modules missing; run: (cd web && npm ci)"
+
+  local id port dir pidfile logfile code tries i ready body
+  id="${GARLIC_VERIFY_RUN_ID:-$(date +%Y%m%d%H%M%S)-$$}"
+  port="${GARLIC_VERIFY_PORT:-$DEFAULT_PORT}"
+  dir="$(state_dir "$id")"
+  mkdir -p "$dir"
+  pidfile="$dir/vite.pid"
+  logfile="$dir/vite.log"
+  LAUNCH_ID="$id"
+  LAUNCH_STARTED=0
+  trap on_launch_exit EXIT
+  take_lock
+
+  if [[ -f "$ACTIVE_FILE" ]]; then
+    local existing
+    existing="$(cat "$ACTIVE_FILE")"
+    if [[ -f "$(state_dir "$existing")/vite.pid" ]] && kill -0 "$(cat "$(state_dir "$existing")/vite.pid")" 2>/dev/null; then
+      die "another verify run is active ($existing). cleanup that run first, or set a new GARLIC_VERIFY_RUN_ID after cleanup"
+    fi
+  fi
+
+  code="$(curl -sS -o /dev/null -w '%{http_code}' --noproxy '*' --max-time 1 "http://$HOST:$port/" 2>/dev/null || true)"
+  if [[ -n "$code" && "$code" != "000" ]]; then
+    die "port $port already answers (HTTP $code); refuse to share a foreign instance. pick GARLIC_VERIFY_PORT or free the port"
+  fi
+
+  : >"$logfile"
+  node "$SKILL/bin/detach-vite.mjs" "$WEB" "$HOST" "$port" "$logfile" "$pidfile" \
+    || die "detach-vite failed; see $logfile"
+  LAUNCH_STARTED=1
+  [[ -f "$pidfile" ]] || die "detach-vite did not write $pidfile"
+  printf '%s\n' "$port" >"$dir/port"
+  printf '%s\n' "$id" >"$ACTIVE_FILE"
+  export GARLIC_VERIFY_RUN_ID="$id"
+
+  tries="${GARLIC_VERIFY_READY_TRIES:-60}"
+  ready=0
+  for i in $(seq 1 "$tries"); do
+    if ours_listening "$pidfile" "$port"; then
+      ready=1
+      break
+    fi
+    if ! kill -0 "$(cat "$pidfile")" 2>/dev/null; then
+      die "vite exited early; see $logfile"
+    fi
+    sleep 0.5
+  done
+  [[ "$ready" -eq 1 ]] || die "vite did not become ready on $HOST:$port; see $logfile"
+
+  body="$(curl -fsS --noproxy '*' --max-time 5 "http://$HOST:$port/p/game?mock=owner" || true)"
+  printf '%s' "$body" | grep -qiE 'doctype html|id="root"|garlic|service' \
+    || die "ready HTTP but body does not look like the Garlic service page; see $logfile"
+
+  echo "launched run=$id url=$(url_of "$id") log=$logfile pid=$(cat "$pidfile")"
+}
+
+cmd_doctor() {
+  need curl
+  local id dir pidfile port url pid
+  id="$(run_id)"
+  dir="$(state_dir "$id")"
+  pidfile="$dir/vite.pid"
+  port="$(port_of "$id")"
+  url="$(url_of "$id")"
+
+  [[ -f "$pidfile" ]] || die "no vite.pid for run $id (not launched by control-garlic)"
+  pid="$(cat "$pidfile")"
+  kill -0 "$pid" 2>/dev/null || die "vite pid $pid is not running"
+
+  local listen
+  listen="$(lsof -nP -iTCP:"$port" -sTCP:LISTEN 2>/dev/null || true)"
+  printf '%s\n' "$listen" | grep -q " $pid " || die "port $port is not listening for pid $pid"
+
+  local code
+  code="$(curl -sS -o /dev/null -w '%{http_code}' --noproxy '*' --max-time 3 "$url")"
+  [[ "$code" == "200" ]] || die "GET $url returned HTTP $code"
+
+  echo "doctor ok run=$id pid=$pid port=$port url=$url mode=mock owner"
+}
+
+cmd_url() {
+  local id
+  id="$(run_id)"
+  url_of "$id"
+}
+
+cmd_status() {
+  if [[ ! -f "$ACTIVE_FILE" ]]; then
+    echo "no active run"
+    return 0
+  fi
+  local id
+  id="$(cat "$ACTIVE_FILE")"
+  echo "active run=$id"
+  if [[ -f "$(state_dir "$id")/vite.pid" ]]; then
+    echo "pid=$(cat "$(state_dir "$id")/vite.pid") port=$(port_of "$id") url=$(url_of "$id")"
+  fi
+}
+
+cmd_cleanup() {
+  local id dir pidfile
+  if [[ -n "${GARLIC_VERIFY_RUN_ID:-}" ]]; then
+    id="$GARLIC_VERIFY_RUN_ID"
+  elif [[ -f "$ACTIVE_FILE" ]]; then
+    id="$(cat "$ACTIVE_FILE")"
+  else
+    echo "nothing to clean"
+    return 0
+  fi
+  dir="$(state_dir "$id")"
+  pidfile="$dir/vite.pid"
+  if [[ -f "$pidfile" ]]; then
+    local pid
+    pid="$(cat "$pidfile")"
+    if kill -0 "$pid" 2>/dev/null; then
+      kill "$pid" 2>/dev/null || true
+      local i
+      for i in $(seq 1 20); do
+        kill -0 "$pid" 2>/dev/null || break
+        sleep 0.25
+      done
+      if kill -0 "$pid" 2>/dev/null; then
+        kill -9 "$pid" 2>/dev/null || true
+      fi
+    fi
+    rm -f "$pidfile"
+  fi
+  if [[ -f "$ACTIVE_FILE" ]] && [[ "$(cat "$ACTIVE_FILE")" == "$id" ]]; then
+    rm -f "$ACTIVE_FILE"
+  fi
+  echo "cleaned run=$id (artifacts under $SKILL/artifacts kept)"
+}
+
+usage() {
+  cat <<'EOF'
+usage: control-garlic <launch|doctor|url|status|cleanup>
+
+env:
+  GARLIC_VERIFY_RUN_ID   stable id for this verify instance (auto on launch)
+  GARLIC_VERIFY_PORT     listen port (default 5179)
+
+Never drive a Vite process you did not launch. Never kill by process name.
+Evidence stays in .cursor/skills/verify-garlic/artifacts/ after cleanup.
+EOF
+}
+
+main() {
+  local cmd="${1:-}"
+  case "$cmd" in
+    launch) cmd_launch ;;
+    doctor) cmd_doctor ;;
+    url) cmd_url ;;
+    status) cmd_status ;;
+    cleanup) cmd_cleanup ;;
+    -h|--help|help|'') usage; [[ -n "$cmd" ]] || exit 1 ;;
+    *) die "unknown command: $cmd" ;;
+  esac
+}
+
+main "$@"

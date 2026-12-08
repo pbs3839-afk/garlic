@@ -1,0 +1,14 @@
+{
+  "name": "verify-garlic",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "drive:approve-proposal": "node bin/drive-approve-proposal.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.57.0"
+  }
+}
