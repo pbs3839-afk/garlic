@@ -124,7 +124,8 @@ public class AgentLoginService {
 				return new Refreshed(null, null, "이 연결은 끝났거나 끊겼어요. 다시 로그인해 주세요.");
 			}
 			if (!held.clientId().equals(clientId)) {
-				return new Refreshed(null, null, "갱신 토큰을 받은 프로그램이 아니에요. 다시 로그인해 주세요.");
+				this.logins.revoke(held.id(), "server", "reuse", now);
+				return new Refreshed(null, held.id(), "갱신 토큰을 받은 프로그램이 아니에요. 다시 로그인해 주세요.");
 			}
 			if (resource == null || !resource.equals(OAuthRules.resource(issuer, held.project()))) {
 				return new Refreshed(null, null, "resource가 이 연결의 프로젝트와 달라요. 같은 MCP 주소로 보내 주세요.");
@@ -141,7 +142,7 @@ public class AgentLoginService {
 			return new Refreshed(new IssuedTokensDto(access, refresh, (accessExpiresAt - now) / 1000, held.scope()), null, null);
 		});
 		if (result.reusedLoginId() != null) {
-			log.warn("바꾼 갱신 토큰이 다시 와서 연결을 끊음: 연결={}", result.reusedLoginId());
+			log.warn("바꾼 갱신 토큰이 다시 오거나 다른 프로그램이 보내서 연결을 끊음: 연결={}", result.reusedLoginId());
 		}
 		if (result.issued() == null) {
 			throw OAuthError.invalidGrant(result.refusal());

@@ -10,6 +10,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import garlic.agentlogin.dto.AgentClientDto;
 import garlic.agentlogin.dto.PendingRequestDto;
 import garlic.agentlogin.service.AgentClientService;
+import garlic.agentlogin.service.CimdClients;
 import garlic.agentlogin.service.OAuthRules;
 import garlic.agentlogin.service.PendingRequests;
 import garlic.auth.TokenAttempts;
@@ -39,6 +40,8 @@ public class AuthorizeController {
 
 	private final AgentClientService clients;
 
+	private final CimdClients cimd;
+
 	private final PendingRequests pending;
 
 	private final LoginSettings settings;
@@ -47,9 +50,10 @@ public class AuthorizeController {
 
 	private final Clock clock;
 
-	public AuthorizeController(AgentClientService clients, PendingRequests pending, LoginSettings settings,
-			TokenAttempts attempts, Clock clock) {
+	public AuthorizeController(AgentClientService clients, CimdClients cimd, PendingRequests pending,
+			LoginSettings settings, TokenAttempts attempts, Clock clock) {
 		this.clients = clients;
+		this.cimd = cimd;
 		this.pending = pending;
 		this.settings = settings;
 		this.attempts = attempts;
@@ -75,8 +79,17 @@ public class AuthorizeController {
 		String clientId = request.getParameter("client_id");
 		String redirectUri = request.getParameter("redirect_uri");
 		long now = this.clock.millis();
-		Optional<AgentClientDto> client = (clientId == null || clientId.length() > 64) ? Optional.empty()
-				: this.clients.find(clientId).filter(c -> c.lastUsedAt() > now - OAuthRules.CLIENT_IDLE);
+		Optional<AgentClientDto> client;
+		if (CimdClients.isUrl(clientId)) {
+			CimdClients.Resolved resolved = this.cimd.resolve(clientId, source, now);
+			if (resolved.client() == null) {
+				return page(HttpStatus.BAD_REQUEST, "프로그램 정보를 읽지 못했어요", resolved.problem());
+			}
+			client = Optional.of(resolved.client());
+		}
+		else {
+			client = (clientId == null || clientId.length() > 64) ? Optional.empty() : this.clients.known(clientId, now);
+		}
 		if (client.isEmpty()) {
 			log.warn("에이전트 로그인 거절: 모르는 프로그램 보낸 곳={}", source);
 			return page(HttpStatus.BAD_REQUEST, "모르는 프로그램이에요",
@@ -107,20 +120,25 @@ public class AuthorizeController {
 		String issuer = this.settings.origin(request);
 		Optional<String> project = OAuthRules.projectOf(issuer, request.getParameter("resource"));
 		if (project.isEmpty()) {
+			log.warn("에이전트 로그인 거절: resource {} 프로그램={} 돌아갈 곳={}",
+					request.getParameter("resource") == null ? "없음" : "다름", client.get().clientId(),
+					OAuthRules.redirectHost(redirectUri));
 			return back(request, redirectUri, state, "invalid_target",
 					"resource는 이 서버의 MCP 주소(" + issuer + "/p/프로젝트 키/mcp)여야 해요.");
 		}
 
 		String id = Tokens.random();
 		String browser = SessionService.cookie(request, BROWSER_COOKIE).filter(v -> v.length() == 43).orElseGet(Tokens::random);
-		PendingRequestDto pendingRequest = new PendingRequestDto(source, Tokens.hash(browser), clientId,
+		PendingRequestDto pendingRequest = new PendingRequestDto(source, Tokens.hash(browser), client.get().clientId(),
 				client.get().name(),
 				redirectUri, state, challenge, project.get(), scope.get(), now, now + PendingRequests.life());
 		if (!this.pending.put(id, pendingRequest)) {
 			log.warn("동의를 기다리는 요청이 너무 많아 받지 않음: 보낸 곳={}", source);
 			return page(HttpStatus.SERVICE_UNAVAILABLE, "잠시 뒤에 다시 해 주세요", "지금 로그인이 몰려 있어요. 몇 분 뒤에 에이전트에서 다시 로그인해 주세요.");
 		}
-		this.clients.touch(clientId, now);
+		this.clients.touch(client.get().clientId(), now);
+		log.info("에이전트 로그인 요청: resource 있음 프로그램={} 돌아갈 곳={}", client.get().clientId(),
+				OAuthRules.redirectHost(redirectUri));
 		return ResponseEntity.status(HttpStatus.FOUND)
 			.header(HttpHeaders.LOCATION, CONSENT_PAGE + "?request=" + id)
 			.header(HttpHeaders.CACHE_CONTROL, "no-store")

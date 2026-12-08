@@ -28,16 +28,35 @@ public class AgentClientService {
 
 	private final int perSourcePerHour;
 
+	private final int sharedPerHour;
+
 	private final Map<String, Deque<Long>> recent = new HashMap<>();
 
 	public AgentClientService(AgentClientRepository clients,
-			@Value("${garlic.agent-login.register-per-hour:10}") int perSourcePerHour) {
+			@Value("${garlic.agent-login.register-per-hour:10}") int perSourcePerHour,
+			@Value("${garlic.agent-login.shared-register-per-hour:300}") int sharedPerHour) {
 		this.clients = clients;
 		this.perSourcePerHour = perSourcePerHour;
+		this.sharedPerHour = sharedPerHour;
+	}
+
+	public static String sharedSource(String range) {
+		return "shared:" + range;
 	}
 
 	public Optional<AgentClientDto> find(String clientId) {
 		return this.clients.find(clientId);
+	}
+
+	public Optional<AgentClientDto> known(String clientId, long now) {
+		if (clientId == null || clientId.length() > 255 || CimdClients.isCimd(clientId)) {
+			return Optional.empty();
+		}
+		return find(storedId(clientId)).filter(c -> c.lastUsedAt() > now - OAuthRules.CLIENT_IDLE);
+	}
+
+	public static String storedId(String clientId) {
+		return CimdClients.isUrl(clientId) ? CimdClients.internalId(clientId) : clientId;
 	}
 
 	public void touch(String clientId, long now) {
@@ -45,7 +64,8 @@ public class AgentClientService {
 	}
 
 	public boolean overSourceLimit(String source, long now) {
-		return !allow(source, now) || this.clients.countFrom(source, now - HOUR) >= this.perSourcePerHour;
+		int limit = source.startsWith("shared:") ? this.sharedPerHour : this.perSourcePerHour;
+		return !allow(source, now, limit) || this.clients.countFrom(source, now - HOUR) >= limit;
 	}
 
 	public boolean full(long now) {
@@ -102,7 +122,7 @@ public class AgentClientService {
 		}
 	}
 
-	private synchronized boolean allow(String source, long now) {
+	private synchronized boolean allow(String source, long now, int limit) {
 		this.recent.values().removeIf(times -> {
 			while (!times.isEmpty() && times.peekFirst() <= now - HOUR) {
 				times.pollFirst();
@@ -110,7 +130,7 @@ public class AgentClientService {
 			return times.isEmpty();
 		});
 		Deque<Long> times = this.recent.computeIfAbsent(source, s -> new ArrayDeque<>());
-		if (times.size() >= this.perSourcePerHour) {
+		if (times.size() >= limit) {
 			return false;
 		}
 		times.addLast(now);

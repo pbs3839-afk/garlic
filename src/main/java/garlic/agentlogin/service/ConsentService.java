@@ -38,15 +38,18 @@ public class ConsentService {
 
 	private final HostedStarts hostedStarts;
 
+	private final CimdClients cimd;
+
 	private final Clock clock;
 
 	public ConsentService(PendingRequests pending, IssuedCodes codes, AgentLoginRepository logins, SeatRepository people,
-			HostedStarts hostedStarts, Clock clock) {
+			HostedStarts hostedStarts, CimdClients cimd, Clock clock) {
 		this.pending = pending;
 		this.codes = codes;
 		this.logins = logins;
 		this.people = people;
 		this.hostedStarts = hostedStarts;
+		this.cimd = cimd;
 		this.clock = clock;
 	}
 
@@ -75,6 +78,7 @@ public class ConsentService {
 			throw notStarted(hosted.get());
 		}
 		request = this.pending.take(id).orElseThrow(ConsentService::gone);
+		this.cimd.remember(request.clientId(), request.clientName(), request.redirectUri(), now);
 		String code = Tokens.random();
 		IssuedCodeDto bound = new IssuedCodeDto(request.clientId(), request.redirectUri(), request.codeChallenge(),
 				request.project(), me.userId(), request.scope(), now + IssuedCodes.LIFE);

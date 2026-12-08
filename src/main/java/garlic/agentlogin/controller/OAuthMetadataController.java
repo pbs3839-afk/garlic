@@ -56,7 +56,7 @@ public class OAuthMetadataController {
 		body.put("revocation_endpoint_auth_methods_supported", List.of("none"));
 		body.put("scopes_supported", List.of(OAuthRules.MCP, OAuthRules.CLAIMS));
 		body.put("authorization_response_iss_parameter_supported", true);
-		body.put("client_id_metadata_document_supported", false);
+		body.put("client_id_metadata_document_supported", true);
 		return body;
 	}
 
