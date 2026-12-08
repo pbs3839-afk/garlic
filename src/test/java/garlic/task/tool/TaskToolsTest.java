@@ -184,6 +184,7 @@ class TaskToolsTest {
 	@Test
 	void brief_맨_앞에_내가_맡은_일만_나온다() throws Exception {
 		long mine = task("game", "내 일", "lee");
+		this.jdbc.update("UPDATE tasks SET start_on = '2026-11-28' WHERE id = ?", mine);
 		task("game", "kim의 일", "kim");
 		task("game", "열린 일", null);
 
@@ -193,7 +194,7 @@ class TaskToolsTest {
 		int start = text.indexOf("## 내가 맡은 일 (1건)");
 		assertThat(start).isPositive().isLessThan(text.indexOf("## 넘겨받은 작업"));
 		String section = text.substring(start, text.indexOf("\n## ", start + 1));
-		assertThat(section).contains("할 일(#" + mine + ") | 내 일 | 파트: backend | 마감: 2026-12-01")
+		assertThat(section).contains("할 일(#" + mine + ") | 내 일 | 파트: backend | 시작: 2026-11-28 | 마감: 2026-12-01")
 			.contains("claim_area와 log_work의 task_id")
 			.doesNotContain("kim의 일")
 			.doesNotContain("열린 일");
@@ -272,7 +273,7 @@ class TaskToolsTest {
 	@Test
 	void brief에_내_파트의_열린_일이_나온다() throws Exception {
 		long open = task("game", "brief에 보일 qa 일", null);
-		this.jdbc.update("UPDATE tasks SET role = 'qa', created_via = created_via WHERE id = ?", open);
+		this.jdbc.update("UPDATE tasks SET role = 'qa', start_on = '2026-11-30' WHERE id = ?", open);
 		long other = task("game", "brief에 안 보일 백엔드 일", null);
 		long takenQa = task("game", "맡은 qa 일", "kim");
 		this.jdbc.update("UPDATE tasks SET role = 'qa' WHERE id = ?", takenQa);
@@ -281,7 +282,7 @@ class TaskToolsTest {
 		int start = text.indexOf("## 내 파트의 열린 일");
 		assertThat(start).isGreaterThan(text.indexOf("## 내가 맡은 일")).isLessThan(text.indexOf("## 넘겨받은 작업"));
 		String section = text.substring(start, text.indexOf("\n## ", start + 1));
-		assertThat(section).contains("할 일(#" + open + ") | brief에 보일 qa 일")
+		assertThat(section).contains("할 일(#" + open + ") | brief에 보일 qa 일 | 시작: 2026-11-30 | 마감: 2026-12-01")
 			.contains("take_task")
 			.doesNotContain("#" + other + " ")
 			.doesNotContain("맡은 qa 일");

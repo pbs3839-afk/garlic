@@ -221,11 +221,17 @@ function mask(email: string): string {
   return email[0] + '*'.repeat(Math.max(1, Math.min(at - 1, 8))) + email.slice(at);
 }
 
+/** 2026-02-30처럼 없는 날은 서버의 LocalDate.parse처럼 거절한다. */
+function realDay(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const date = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(text);
+}
+
 /** 서버의 TaskDates와 같은 검사. 날짜 모양과 시작일이 마감보다 늦지 않은지 본다. */
 function checkDates({ startOn, dueOn }: TaskDates) {
-  const day = /^\d{4}-\d{2}-\d{2}$/;
-  if (startOn !== null && !day.test(startOn)) throw new ApiError(400, 'invalid', '시작일은 2026-12-01 같은 날짜로 적어 주세요.');
-  if (dueOn !== null && !day.test(dueOn)) throw new ApiError(400, 'invalid', '마감은 2026-12-01 같은 날짜로 적어 주세요.');
+  if (startOn !== null && !realDay(startOn)) throw new ApiError(400, 'invalid', '시작일은 2026-12-01 같은 날짜로 적어 주세요.');
+  if (dueOn !== null && !realDay(dueOn)) throw new ApiError(400, 'invalid', '마감은 2026-12-01 같은 날짜로 적어 주세요.');
   if (startOn !== null && dueOn !== null && startOn > dueOn) {
     throw new ApiError(400, 'invalid', '시작일이 마감보다 늦어요. 두 날짜를 다시 골라 주세요.');
   }

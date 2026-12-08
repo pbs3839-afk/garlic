@@ -257,6 +257,9 @@ class TaskControllerTest {
 			.containsExactly("가까운 마감", "늦은 마감", "마감 없음", "끝낸 일");
 		assertThat(titles(ok(team.kim().get("/api/projects/tasks9/tasks?status=dropped&unassigned=true")))).containsExactly("끝낸 일");
 		assertThat(titles(ok(team.kim().get("/api/projects/tasks9/tasks?assignee=nobody")))).isEmpty();
+		String many = java.util.stream.IntStream.rangeClosed(1, 51).mapToObj(i -> "assignee=p" + i)
+			.collect(java.util.stream.Collectors.joining("&"));
+		assertThat(error(team.kim().get("/api/projects/tasks9/tasks?" + many), 400)).isEqualTo("invalid");
 		assertThat(kims.get("assignee").asString()).isEqualTo("kim");
 		assertThat(late).isPositive();
 	}
