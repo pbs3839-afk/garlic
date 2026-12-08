@@ -68,7 +68,7 @@ Gemini CLI:
 Cursor(Grok Build):
 
 1. 데스크톱 앱은 저장소의 `.cursor/mcp.json`을 읽는다. MCP 설정에서 `garlic`의 주소가 `GARLIC_SERVER`와 같은지 보고 켠 뒤 로그인을 누른다. 구글로 로그인하고 "붙이기"를 누른다. 돌아오는 주소는 `http://localhost:8787/callback`이다.
-2. 클라우드 에이전트는 저장소의 MCP 설정을 읽지 않는다. cursor.com/agents의 MCP 메뉴에서 서버를 더한다. 주소는 `.cursor/mcp.json`과 같은 `https://garlics.duckdns.org/p/garlic/mcp`이고 헤더는 넣지 않는다. 로그인을 누르면 Garlic 동의 화면의 "돌아갈 곳"에 "Cursor(Grok Build) 클라우드"가 나온다. 붙이면 Cursor 서버가 토큰을 맡아 두고, 그 뒤 클라우드 에이전트가 내 이름으로 도구를 부른다.
+2. 클라우드 에이전트는 저장소의 MCP 설정을 읽지 않는다. 먼저 Garlic의 에이전트 연결 화면에서 "Cursor 연결 시작"을 누른다. 누른 뒤 10분 안에 시작한 로그인만 붙일 수 있다. 그다음 cursor.com/agents의 MCP 메뉴에서 서버를 더한다. 주소는 `.cursor/mcp.json`과 같은 `https://garlics.duckdns.org/p/garlic/mcp`이고 헤더는 넣지 않는다. 로그인을 누르면 Garlic 동의 화면의 "돌아갈 곳"에 "Cursor(Grok Build) 클라우드"가 나온다. 붙이면 Cursor 서버가 토큰을 맡아 두고, 그 뒤 클라우드 에이전트가 내 이름으로 도구를 부른다.
 3. 로그인은 30일 쓰지 않거나 처음 붙인 지 90일이 지나면 끊긴다. 클라우드 에이전트의 PR에 Garlic 도구가 없었다고 적혀 있으면 cursor.com/agents에서 다시 로그인한다.
 
 ## 확인한 것

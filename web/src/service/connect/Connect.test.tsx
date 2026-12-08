@@ -92,6 +92,20 @@ describe('로그인으로 붙기', () => {
     expect(login.compareDocumentPosition(token) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  test('Cursor 연결 시작을 누르면 10분 뒤의 시각까지 연결하라고 알리고, 그동안 Cursor 클라우드 요청을 붙일 수 있다', async () => {
+    const api = createServiceMock({ scenario: 'owner', delayMs: 0 });
+    const user = openWith('/p/game/connect', api);
+    const login = await screen.findByRole('region', { name: '로그인으로 붙기' });
+    expect(within(login).getByRole('heading', { level: 3, name: 'Cursor 클라우드 에이전트' })).toBeInTheDocument();
+    expect((await api.agentLoginRequest('mock-cursor')).needsCursorStart).toBe(true);
+
+    await user.click(within(login).getByRole('button', { name: 'Cursor 연결 시작' }));
+
+    expect(await within(login).findByRole('status')).toHaveTextContent(/^\d{2}:\d{2}까지 cursor\.com\/agents에서 연결하고 동의 화면에서 붙여 주세요\.$/);
+    expect(within(login).getByRole('button', { name: '다시 시작' })).toBeInTheDocument();
+    expect((await api.agentLoginRequest('mock-cursor')).needsCursorStart).toBe(false);
+  });
+
   test('주인은 팀원의 연결도 보고, 확인 창에서 끊으면 목록에서 빠진다', async () => {
     const { api, user } = openAt('/p/game/connect', 'owner');
     const section = await screen.findByRole('region', { name: '로그인으로 붙은 에이전트' });

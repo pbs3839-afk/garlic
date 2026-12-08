@@ -40,7 +40,7 @@ export function ConnectAgent({ request }: { request: string | null }) {
 
   let body;
   if (loaded.data && request !== null) {
-    body = <Offer id={request} request={loaded.data} />;
+    body = <Offer id={request} request={loaded.data} onRecheck={loaded.reload} />;
   } else if (loaded.data === null) {
     body = <Closed title="로그인 요청이 없어요" message="주소에 로그인 요청 값이 없어요. 에이전트에서 다시 로그인해 주세요." />;
   } else if (loaded.status === 404) {
@@ -78,12 +78,13 @@ export function ConnectAgent({ request }: { request: string | null }) {
 /** 누른 뒤의 상태. left는 에이전트로 옮겨 가는 중이고, closed는 더 할 것이 없는 거절(404, 403, 이 컴퓨터가 아닌 주소)이다. */
 type Outcome = { kind: 'left'; approved: boolean } | { kind: 'closed' } | null;
 
-function Offer({ id, request }: { id: string; request: AgentLoginRequest }) {
+function Offer({ id, request, onRecheck }: { id: string; request: AgentLoginRequest; onRecheck: () => void }) {
   const { api } = useService();
   const [busy, setBusy] = useState<'approve' | 'deny' | null>(null);
   const [error, setError] = useState<ApiError | null>(null);
   const [outcome, setOutcome] = useState<Outcome>(null);
   const full = request.logins >= request.loginLimit;
+  const notStarted = request.needsCursorStart;
   const local = isLoopback(request.redirectUri);
   const cursorCloud = isCursorCloud(request.redirectUri);
   // 붙이기는 창에 포커스가 있고 화면이 보인 뒤 0.7초가 지나야 켠다(더블클릭재킹). 거절은 바로 눌러도 된다.
@@ -154,8 +155,19 @@ function Offer({ id, request }: { id: string; request: AgentLoginRequest }) {
       <Callout tone="danger" role="note">
         직접 시작한 로그인이 아니면 거절해 주세요. 남이 보낸 링크로 이 화면에 왔다면 붙이지 마세요.
       </Callout>
-      {cursorCloud && (
+      {cursorCloud && !notStarted && (
         <Callout tone="warn">이 에이전트는 Cursor 서버에서 돌아요. cursor.com/agents에서 직접 Garlic을 연결했을 때만 붙여 주세요.</Callout>
+      )}
+      {notStarted && outcome === null && (
+        <>
+          <Callout tone="warn">
+            Cursor 클라우드 연결은 <Link to={connectPage}>에이전트 연결 화면</Link>에서 'Cursor 연결 시작'을 누른 뒤 10분 안에만 붙일 수 있어요.
+            직접 시작했다면 그 단추를 누르고 '다시 확인'을 눌러 주세요. 누르지 않았는데 이 화면이 열렸다면 남이 보낸 링크일 수 있으니 거절해 주세요.
+          </Callout>
+          <button type="button" onClick={onRecheck}>
+            다시 확인
+          </button>
+        </>
       )}
       {full && outcome === null && (
         <Callout tone="warn">
@@ -177,16 +189,18 @@ function Offer({ id, request }: { id: string; request: AgentLoginRequest }) {
         </Callout>
       ) : outcome?.kind === 'closed' ? null : (
         <div className="consent-actions">
-          <button
-            type="button"
-            className="primary large wide"
-            disabled={busy !== null || full || !armed}
-            aria-describedby={!armed && !full ? 'approve-wait' : undefined}
-            onClick={() => void answer(true)}
-          >
-            {busy === 'approve' ? '붙이는 중이에요' : '붙이기'}
-          </button>
-          {!armed && !full && (
+          {!notStarted && (
+            <button
+              type="button"
+              className="primary large wide"
+              disabled={busy !== null || full || !armed}
+              aria-describedby={!armed && !full ? 'approve-wait' : undefined}
+              onClick={() => void answer(true)}
+            >
+              {busy === 'approve' ? '붙이는 중이에요' : '붙이기'}
+            </button>
+          )}
+          {!armed && !full && !notStarted && (
             <p className="help" id="approve-wait">
               이 창을 보고 있으면 잠시 뒤에 붙이기를 누를 수 있어요. 다른 창으로 옮기면 다시 꺼져요.
             </p>
