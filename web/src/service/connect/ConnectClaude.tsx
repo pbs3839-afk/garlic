@@ -1,29 +1,31 @@
+import { useRef } from 'react';
 import { mcpAddress } from '../app/router';
 import { CodeBlock, CopyButton } from '../parts/Copy';
 import { HOSTED_WARNING, HostedStart } from './ConnectHosted';
 
 export function ConnectClaude({ projectKey }: { projectKey: string }) {
   const address = mcpAddress(projectKey);
+  const addressRef = useRef<HTMLElement>(null);
   return (
     <section className="connect-section" aria-labelledby="claude-title">
       <h2 id="claude-title">Claude에 연결</h2>
       <p>
-        claude.ai(웹, 데스크톱 앱, 모바일)와 Claude Code는 커넥터 주소 하나로 붙어요. 플러그인이나 저장소 파일은 없어도 돼요. 한 사람이 한 번 하면
-        돼요.
+        claude.ai(웹, 데스크톱 앱, 모바일)와 Claude Code는 커넥터 주소 하나로 붙어요. 플러그인이나 저장소 파일은 없어도 돼요. 연결은 사람마다
+        따로라서 에이전트를 쓰는 팀원이 각자 한 번씩 해요.
       </p>
       <ol className="steps">
         <li>
           <h3>연결 시작</h3>
           <p>{HOSTED_WARNING}</p>
-          <div className="hosted-start" role="group" aria-label="Claude(claude.ai)">
+          <div role="group" aria-label="Claude(claude.ai)">
             <HostedStart projectKey={projectKey} service="claude" />
           </div>
         </li>
         <li>
           <h3>커넥터 주소 복사</h3>
           <div className="connector-address">
-            <code>{address}</code>
-            <CopyButton text={address} label="커넥터 주소 복사" />
+            <code ref={addressRef}>{address}</code>
+            <CopyButton text={address} target={() => addressRef.current} label="커넥터 주소 복사" />
           </div>
         </li>
         <li>

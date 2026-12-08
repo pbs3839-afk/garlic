@@ -18,7 +18,7 @@ export function decide(input, env = process.env) {
   const project = PROJECT_KEY_IN_URL.exec(url)?.[1];
   const lines = [
     `이 저장소는 팀 MCP 서버 Garlic을 쓴다${project ? `(프로젝트: ${project})` : ''}.`,
-    '작업을 시작하기 전에 Garlic의 brief 도구를 네 역할로 부른다. 역할은 네 지침 파일에 적혀 있다. 지침 파일이 역할을 고르는 방법을 정해 두었으면 그대로 고른다. 둘 다 없을 때만 짐작하지 말고 사람에게 묻는다.',
+    '작업을 시작하기 전에 Garlic의 brief 도구를 네 역할로 부른다. 역할은 네 지침 파일에 적혀 있다. 지침 파일이 역할을 고르는 방법을 정해 두었으면 그대로 고른다. 둘 다 없으면 role 없이 brief를 불러 프로젝트의 파트 경로를 보고 고칠 곳에 맞는 역할을 고른다. 그래도 정하지 못할 때만 짐작하지 말고 사람에게 묻는다.',
   ];
   if (input?.source && input.source !== 'startup') {
     lines.push('이어서 하는 세션이어도 그 사이 바뀐 것이 있을 수 있으니 brief를 다시 부른다.');
