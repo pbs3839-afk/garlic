@@ -191,6 +191,103 @@ class TaskControllerTest {
 		assertThat(overview.get("recent").get(0).get("agentRole").asString()).isEqualTo("frontend");
 	}
 
+	@Test
+	void 시작일과_마감을_적고_담당자_만든_사람_승인자가_고친다() throws Exception {
+		Team team = team("tasks8");
+		JsonNode task = ok(team.kim().post("/api/projects/tasks8/tasks",
+				Map.of("title", "기간", "startOn", "2026-12-07", "dueOn", "2026-12-09")));
+		long id = task.get("id").asLong();
+		assertThat(task.get("startOn").asString()).isEqualTo("2026-12-07");
+		assertThat(task.get("dueOn").asString()).isEqualTo("2026-12-09");
+		assertThat(error(team.kim().post("/api/projects/tasks8/tasks",
+				Map.of("title", "x", "startOn", "2026-12-10", "dueOn", "2026-12-09")), 400)).isEqualTo("invalid");
+		assertThat(error(team.kim().post("/api/projects/tasks8/tasks", Map.of("title", "x", "startOn", "다음 주")), 400))
+			.isEqualTo("invalid");
+		assertThat(error(team.kim().post("/api/projects/tasks8/tasks", Map.of("title", "x", "startOn", "0999-12-31")), 400))
+			.isEqualTo("invalid");
+		assertThat(error(team.kim().post("/api/projects/tasks8/tasks", Map.of("title", "x", "dueOn", "+10000-01-01")), 400))
+			.isEqualTo("invalid");
+
+		assertThat(error(team.lee().post(path("tasks8", id, "dates"), dates(task, "2026-12-08", "2026-12-12")), 403))
+			.isEqualTo("not_yours");
+		assertThat(error(team.kim().post(path("tasks8", id, "dates"), dates(task, "2026-12-13", "2026-12-12")), 400))
+			.isEqualTo("invalid");
+		assertThat(error(team.kim().post(path("tasks8", id, "dates"), Map.of("dueOn", "2026-12-12")), 400)).isEqualTo("invalid");
+		JsonNode moved = ok(team.kim().post(path("tasks8", id, "dates"), dates(task, "2026-12-08", "2026-12-12")));
+		assertThat(moved.get("startOn").asString()).isEqualTo("2026-12-08");
+		assertThat(moved.get("dueOn").asString()).isEqualTo("2026-12-12");
+		assertThat(error(team.kim().post(path("tasks8", id, "dates"), dates(task, null, null)), 409)).isEqualTo("changed");
+
+		moved = ok(team.lee().post(path("tasks8", id, "take"), at(moved)));
+		moved = ok(team.lee().post(path("tasks8", id, "dates"), dates(moved, null, "2026-12-15")));
+		assertThat(moved.get("startOn").isNull()).isTrue();
+		assertThat(moved.get("dueOn").asString()).isEqualTo("2026-12-15");
+		moved = ok(team.han().post(path("tasks8", id, "dates"), dates(moved, null, null)));
+		assertThat(moved.get("dueOn").isNull()).isTrue();
+		assertThat(moved.get("updatedAt").asLong()).isGreaterThan(task.get("updatedAt").asLong());
+
+		moved = ok(team.lee().post(path("tasks8", id, "done"), at(moved)));
+		assertThat(error(team.lee().post(path("tasks8", id, "dates"), dates(moved, null, "2026-12-20")), 409))
+			.isEqualTo("closed");
+		assertThat(this.jdbc.queryForList("SELECT `change` FROM task_history WHERE task_id = ? ORDER BY id", String.class, id))
+			.containsExactly("create", "edit", "take", "edit", "edit", "done");
+		assertThat(this.jdbc.queryForObject("SELECT JSON_UNQUOTE(JSON_EXTRACT(snapshot, '$.start_on')) FROM task_history "
+				+ "WHERE task_id = ? ORDER BY id LIMIT 1 OFFSET 1", String.class, id)).isEqualTo("2026-12-08");
+	}
+
+	@Test
+	void 담당자와_상태로_거르고_마감이_가까운_일부터_준다() throws Exception {
+		Team team = team("tasks9");
+		long late = ok(team.kim().post("/api/projects/tasks9/tasks", Map.of("title", "늦은 마감", "dueOn", "2026-12-20")))
+			.get("id").asLong();
+		JsonNode none = ok(team.kim().post("/api/projects/tasks9/tasks", Map.of("title", "마감 없음")));
+		JsonNode soon = ok(team.kim().post("/api/projects/tasks9/tasks", Map.of("title", "가까운 마감", "dueOn", "2026-12-10")));
+		JsonNode closed = ok(team.kim().post("/api/projects/tasks9/tasks", Map.of("title", "끝낸 일", "dueOn", "2026-12-01")));
+		ok(team.lee().post(path("tasks9", soon.get("id").asLong(), "take"), at(soon)));
+		JsonNode kims = ok(team.kim().post(path("tasks9", none.get("id").asLong(), "take"), at(none)));
+		ok(team.kim().post(path("tasks9", closed.get("id").asLong(), "drop"), at(closed)));
+		JsonNode later = ok(team.kim().post("/api/projects/tasks9/tasks", Map.of("title", "나중에 끝낸 일", "dueOn", "2026-11-01")));
+		ok(team.kim().post(path("tasks9", later.get("id").asLong(), "done"), at(later)));
+
+		JsonNode all = ok(team.kim().get("/api/projects/tasks9/tasks"));
+		assertThat(titles(all)).containsExactly("가까운 마감", "늦은 마감", "마감 없음");
+		assertThat(all.get("people").valueStream().map(JsonNode::asString).toList())
+			.containsExactlyInAnyOrder("boss", "kim", "lee", "han");
+
+		assertThat(titles(ok(team.kim().get("/api/projects/tasks9/tasks?assignee=lee")))).containsExactly("가까운 마감");
+		assertThat(titles(ok(team.kim().get("/api/projects/tasks9/tasks?assignee=lee&assignee=kim"))))
+			.containsExactly("가까운 마감", "마감 없음");
+		assertThat(titles(ok(team.kim().get("/api/projects/tasks9/tasks?unassigned=true")))).containsExactly("늦은 마감");
+		assertThat(titles(ok(team.kim().get("/api/projects/tasks9/tasks?assignee=kim&unassigned=true"))))
+			.containsExactly("늦은 마감", "마감 없음");
+		assertThat(titles(ok(team.kim().get("/api/projects/tasks9/tasks?status=open,taken,done,dropped"))))
+			.containsExactly("가까운 마감", "늦은 마감", "마감 없음", "나중에 끝낸 일", "끝낸 일");
+		assertThat(titles(ok(team.kim().get("/api/projects/tasks9/tasks?status=dropped&unassigned=true")))).containsExactly("끝낸 일");
+		assertThat(titles(ok(team.kim().get("/api/projects/tasks9/tasks?assignee=nobody")))).isEmpty();
+		String many = java.util.stream.IntStream.rangeClosed(1, 51).mapToObj(i -> "assignee=p" + i)
+			.collect(java.util.stream.Collectors.joining("&"));
+		assertThat(error(team.kim().get("/api/projects/tasks9/tasks?" + many), 400)).isEqualTo("invalid");
+		assertThat(kims.get("assignee").asString()).isEqualTo("kim");
+		assertThat(late).isPositive();
+
+		this.jdbc.update("UPDATE project_people SET status = 'left' WHERE project = 'tasks9' AND name = 'lee'");
+		JsonNode afterLeave = ok(team.kim().get("/api/projects/tasks9/tasks"));
+		assertThat(afterLeave.get("people").valueStream().map(JsonNode::asString).toList())
+			.containsExactlyInAnyOrder("boss", "kim", "han", "lee");
+		assertThat(titles(ok(team.kim().get("/api/projects/tasks9/tasks?assignee=lee")))).containsExactly("가까운 마감");
+	}
+
+	private static java.util.List<String> titles(JsonNode list) {
+		return list.get("tasks").valueStream().map(t -> t.get("title").asString()).toList();
+	}
+
+	private static Map<String, Object> dates(JsonNode task, String startOn, String dueOn) {
+		Map<String, Object> body = at(task);
+		body.put("startOn", startOn);
+		body.put("dueOn", dueOn);
+		return body;
+	}
+
 	private Team team(String key) throws Exception {
 		Browser boss = signedIn("boss@garlic.test");
 		HttpResponse<String> made = boss.post("/api/projects", Map.of("key", key, "label", key + " 프로젝트"));

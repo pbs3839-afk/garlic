@@ -354,6 +354,7 @@ export function createAgentWork(project: { roles: RoleDef[]; kinds: KindDef[] })
       via: item.via,
       createdAt: item.createdAt,
       updatedAt: item.updatedAt,
+      setting: item.kind === 'setting',
       replaces: target
         ? {
             id: target.id,

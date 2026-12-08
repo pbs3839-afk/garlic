@@ -6,5 +6,6 @@
     "name": "garlic"
   },
   "repository": "https://github.com/pbs3839-afk/garlic",
+  "license": "MIT",
   "keywords": ["garlic", "team", "mcp"]
 }

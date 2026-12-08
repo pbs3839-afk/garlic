@@ -46,6 +46,9 @@ final class SettingsHistory {
 
 	static String describe(String target, String key, JsonNode old, JsonNode now) {
 		String label = text(now, "label");
+		if ("project".equals(target) && now.has("repos")) {
+			return "저장소와 파트 경로 바꿈";
+		}
 		if ("project".equals(target) && now.has("closed")) {
 			return on(now, "closed") ? "프로젝트 닫음" : "프로젝트 되살림";
 		}

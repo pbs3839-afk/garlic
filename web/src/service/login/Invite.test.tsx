@@ -23,6 +23,11 @@ describe('초대 받기', () => {
     expect(within(facts).getByText('lee')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: '초대 수락' }));
+    // 수락하면 에이전트 연결로 가서 Claude에 연결부터 보인다. 나중에 해도 되게 홈 링크를 같이 준다.
+    expect(await screen.findByText(/^초대를 수락했어요\. 쓰는 에이전트를 이 프로젝트에 붙여 주세요\./)).toHaveAttribute('role', 'status');
+    expect(window.location.pathname).toBe('/p/game/connect');
+    expect(screen.getByRole('region', { name: 'Claude에 연결' })).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: '프로젝트 홈으로' }));
     // 승인자로 들어왔으니 메인 페이지에 "검토 시작"이 나온다.
     expect(await screen.findByRole('link', { name: /^검토 시작/ })).toHaveAttribute('href', '/p/game/review');
     expect(window.location.pathname).toBe('/p/game');

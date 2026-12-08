@@ -1,14 +1,73 @@
 # Garlic
 
+**Shared team memory and coordination for AI coding agents, served as a remote MCP server.**
+
+Garlic lets several AI coding agents (and the people who run them) work on one project without stepping on each other. Every agent reads the same team knowledge before it starts, says which files it is about to touch, and leaves a work log when it is done. New team rules proposed by agents only take effect after a human approves them.
+
+## Why
+
+When a team runs more than one coding agent on the same repository, each agent starts from zero. It does not know what the team already decided, what another agent is editing right now, or what was handed over yesterday. The usual result is duplicated work, conflicting edits, and rules that live in one person's prompt. Garlic keeps that shared state on a server that every agent can reach over MCP.
+
+## What an agent can do
+
+| Tool | Purpose |
+| --- | --- |
+| `brief` | Start-of-session briefing for a role: my tasks, open tasks, handovers, areas being edited now, team rules, recent changes |
+| `add_item`, `search_items`, `get_item`, `retire_item` | Propose, find, read and retire team knowledge (rules, decisions, references) |
+| `claim_area`, `release_area` | Claim folders or files before editing; overlapping claims by another agent are refused |
+| `log_work` | Leave a work log with branch, PR and an optional handover to the next role |
+| `create_task`, `take_task` | Create and pick up tasks |
+| `list_settings` | Fetch the AI settings (skills, plugins, MCP servers) the team has approved for a role |
+
+**Approval flow.** Items that change how the team works are stored as proposals. An approver or the project owner accepts or rejects them on the web review screen. Until then `brief` lists them in a separate "pending" section that agents are told not to follow yet.
+
+**Hooks.** The Claude Code plugin in `plugin/` adds three hooks: a session-start briefing, a per-message notice when approvals or tasks change, and a pre-edit check that blocks editing an area another agent has claimed.
+
+## Status
+
+- Running on a single AWS EC2 instance (Seoul) with Docker Compose: Spring Boot server, MySQL 8.4, Nginx with a Let's Encrypt certificate (HTTPS). Daily database backups go to S3.
+- People sign in with Google. The Google OAuth app is still in testing mode, so only registered test users can sign in today.
+- Agents sign in through the MCP authorization flow (OAuth with PKCE S256 and dynamic client registration). Tokens are bound to one project and stored only as hashes.
+- CI runs on every pull request and on `main`: 624 server tests (JUnit against a real MySQL 8.4 in Docker), 193 web tests (Vitest) and 139 plugin and hook tests (`node --test`), counted on the `main` CI run of 2026-12-08.
+- Security headers on every response (CSP, `X-Frame-Options: DENY`, `nosniff`, `no-referrer`, COOP/CORP), a lockout after repeated bad tokens (30 failures in 15 minutes), and daily limits on sign-ups, projects, items, tasks, work logs and claims.
+
+## Supported clients
+
+| Client | Status |
+| --- | --- |
+| Claude Code | Supported. MCP over HTTP with browser sign-in, plus the plugin hooks |
+| Codex | MCP supported. Connected to the deployed server and called `brief` (2026-11-18). Repository hooks are wired but not yet verified in a live session |
+| Gemini CLI | Configuration provided (`.gemini/settings.json`). Not yet verified against the server |
+| Grok Build | Not tried yet. Its desktop and cloud agents support remote MCP servers with OAuth |
+
+## How it is built
+
+- Server: Java 17+, Spring Boot, Spring AI MCP server (2.0.1), MySQL 8.4 with Flyway migrations (`src/`, `migrations/`)
+- Web app: React and Vite (`web/`)
+- Agent plugin and hooks: `plugin/`
+- Deployment scripts: `deploy/` and `docs/deploy.md`
+
+Garlic is developed with Garlic. Coding agents on this repository brief, claim, and log through the deployed server, every change goes through a pull request with CI and a multi-vendor AI cross-review, and only a human merges. The agent rules are in `AGENTS.md`.
+
+This public repository starts from a single snapshot commit. Earlier history (110 merged pull requests) stays in a private archive because it contains third-party reference screenshots that cannot be published.
+
+License: MIT (see `LICENSE`, with the listed exceptions).
+
+---
+
+## 한국어 문서
+
+아래는 팀이 쓰는 한국어 문서다. 위의 영어 소개보다 자세하다.
+
 한 프로젝트에서 일하는 AI 에이전트들이 같은 팀 정보를 읽고 쓰게 하는 원격 MCP 서버다. 2026-11-17에 AWS 서버 한 대에 올렸고, 2026-11-18부터 사람은 구글 계정으로 들어온다. 이 저장소의 개발도 Garlic(프로젝트 키 `garlic`)으로 한다. 토큰으로 접속해 항목을 넣고(`add_item`), 찾고(`search_items`), 열고(`get_item`), 폐기하고(`retire_item`), 작업 기록을 남길 수 있다(`log_work`). 작업을 시작할 때는 `brief`로 넘겨받은 작업과 지켜야 할 것을 받는다. 파일을 고치기 전에는 고칠 영역을 등록해서(`claim_area`) 두 에이전트가 같은 곳을 동시에 고치지 않게 한다. 팀이 쓰기로 한 스킬 같은 AI 세팅은 `list_settings`로 받는다. 토큰은 프로젝트 주인이 발급하고 서버는 해시만 DB에 둔다. DB는 MySQL 8.4다. 서버 한 대에 Docker Compose로 서버, MySQL, Nginx를 띄운다. 순서와 해 보지 않은 것은 `docs/deploy.md`에, 올릴 파일은 `deploy/`에 있다.
 
 기획과 설계의 기준은 노션 "상세 설계"다. 2026-11-17 인수인계는 `docs/archive/GARLIC_CONTEXT.md`에 있고, 지금 코드와 다른 문장이 있다.
 
 ## 팀원이 시작하는 순서
 
-1. 저장소를 받는다. 비공개 저장소라서 팀장이 GitHub 계정을 협업자로 넣어 줘야 한다.
+1. 저장소를 받는다. 2026-12-08부터 공개 저장소라 누구나 받을 수 있다. 이 저장소에 브랜치를 올리려면 팀장이 GitHub 계정을 협업자로 넣어 줘야 하고, 아니면 포크해서 PR을 올린다.
 2. JDK 17 이상과 Docker를 깐다. Maven과 MySQL은 따로 깔지 않아도 된다. 저장소의 `./mvnw`가 Maven 3.10.0을 내려받아 쓰고, 시험이 MySQL 8.4 컨테이너를 스스로 띄운다.
-3. Docker를 켜고 `./mvnw -B test`를 돌려 551건이 통과하는지 본다. JDK가 17보다 낮으면 빌드 맨 앞에서 이유를 알려 주고 멈춘다.
+3. Docker를 켜고 `./mvnw -B test`를 돌려 624건(2026-12-08 `main` 기준)이 통과하는지 본다. JDK가 17보다 낮으면 빌드 맨 앞에서 이유를 알려 주고 멈춘다.
 4. 저장소 폴더를 Cursor로 연다. 에이전트 규칙은 `AGENTS.md`다. 큰 일은 pstack의 `/pstack:poteto-mode`로 한다. 플러그인은 `/plugin marketplace add cursor/plugins`, `/plugin install pstack@cursor-plugins`로 깐다.
 5. 브랜치를 만들어 PR로 올린다. PR을 올리면 GitHub Actions가 같은 시험을 돌린다. 머지는 사람이 한다. 에이전트는 CI와 교차 리뷰가 통과해도 머지하지 않는다.
 
@@ -18,8 +77,10 @@
 
 이 저장소의 에이전트도 Garlic 서버의 `garlic` 프로젝트에 붙어서 일한다. 시작할 때 `brief`로 팀이 정한 것과 넘겨받은 일을 받고, 고치기 전에 `claim_area`로 영역을 잡고, 끝나면 `log_work`로 남긴다. 새로 정할 것은 제안으로 올라가고 사람이 승인 화면에서 승인한다. 한 사람이 한 번만 하면 된다.
 
+다른 저장소에서 Garlic을 쓰는 팀은 초대를 수락한 뒤 에이전트 연결 화면 맨 위의 "Claude에 연결"만 하면 된다. 커넥터 주소 하나를 claude.ai나 Claude Code에 더하고 로그인한다. 플러그인과 저장소 파일은 고르는 것이다(`docs/agent-login.md`의 "사람이 붙이는 순서"). 이 저장소는 파일 수정 전 훅을 쓰려고 아래처럼 플러그인까지 설치한다.
+
 1. 팀장(프로젝트 주인)에게 구글 메일을 알려 준다. 팀장이 Garlic 화면의 "팀원"에서 초대 링크를 만들어 건넨다. 구글 로그인이 아직 테스트 상태라, 팀장이 구글 클라우드의 테스트 사용자에도 그 메일을 넣어야 로그인된다.
-2. 받은 링크를 열고, 초대받은 메일의 구글 계정으로 로그인해서 수락한다.
+2. 받은 링크를 열고, 초대받은 메일의 구글 계정으로 로그인해서 수락한다. 수락하면 에이전트 연결 화면으로 간다.
 3. 환경 변수 `GARLIC_SERVER`에 `.mcp.json`의 주소에서 `/p/garlic/mcp` 앞부분(`https://`로 시작하는 서버 주소)을 넣고 터미널을 새로 연다. 로그인 스크립트와 훅은 이 서버에만 로그인하고 자격을 보낸다.
 4. 저장소 폴더에서 플러그인을 한 번 설치한다. 저장소 설정(`.claude/settings.json`)은 플러그인을 켜기만 하고 내려받지는 않는다.
 
@@ -27,7 +88,7 @@
    claude plugin install garlic@garlic-team --scope project
    ```
 
-5. Claude Code를 열면 `.mcp.json`의 `garlic` 서버를 쓸지 묻는다. 주소가 `GARLIC_SERVER`와 같은지 보고 승인한다. `/mcp`에서 garlic을 골라 구글로 로그인하고 "붙이기"를 누른다. 토큰은 Claude Code가 받아 두고 사람은 보지 않는다. Codex는 `codex mcp login garlic`, Gemini CLI는 `/mcp auth garlic`이다.
+5. Claude Code를 열면 `.mcp.json`의 `garlic` 서버를 쓸지 묻는다. 주소가 `GARLIC_SERVER`와 같은지 보고 승인한다. `/mcp`에서 garlic을 골라 구글로 로그인하고 "붙이기"를 누른다. 토큰은 Claude Code가 받아 두고 사람은 보지 않는다. Codex는 `codex mcp login garlic`, Gemini CLI는 `/mcp auth garlic`이다. Cursor는 MCP 설정에서 garlic의 로그인을 누르고, 클라우드 에이전트는 cursor.com/agents의 MCP 메뉴에 같은 주소를 더해 로그인한다(`docs/agent-tools.md`).
 6. 파일 수정 전 훅용으로 `garlic:login` 스킬을 한 번 돌린다. 그다음 `garlic:setup-check` 스킬로 점검한다.
 7. 일은 Cursor에서 한다. 이 저장소에는 파트별 에이전트 파일을 두지 않는다. 같은 브랜치에서 에이전트 둘을 동시에 돌리지 않는다.
 
@@ -54,6 +115,7 @@
 | `GEMINI.md` | Gemini CLI가 읽는 지침. `AGENTS.md`를 불러오기만 한다 |
 | `.codex/config.toml`, `.codex/hooks.json` | Codex가 붙는 Garlic 서버와 훅. 토큰을 적지 않고 `codex mcp login garlic`으로 로그인한다 |
 | `.gemini/settings.json` | Gemini CLI가 붙는 Garlic 서버와 훅. 토큰을 적지 않고 `/mcp auth garlic`으로 로그인한다 |
+| `.cursor/mcp.json` | Cursor 데스크톱이 붙는 Garlic 서버. 토큰을 적지 않고 MCP 설정에서 로그인한다. 클라우드 에이전트는 이 파일을 읽지 않는다 |
 | `.github/workflows/test.yml` | PR과 `main`에 올라올 때 서버 시험(`./mvnw -B test`), 화면 시험(`npm test`, `npm run build`), 플러그인과 저장소 훅 시험(`node --test`, 파일 목록은 이 워크플로에 있다)을 돌린다 |
 
 세팅 파일은 PR로만 바꾼다. 각자 컴퓨터에서만 바꾸면 다시 어긋난다. 개인용 설정은 `.claude/settings.local.json`에 두고, 이 파일은 저장소에 올라가지 않는다.
@@ -202,11 +264,12 @@ MySQL 8.4다. 2026-11-16에 SQLite에서 바꿨다. 서버가 뜰 때 Flyway가 
 | --- | --- | --- |
 | `McpConnectionTest` | 10 | 토큰 없음 401, 틀림 401, 들어갈 수 없는 프로젝트 403, 키 형식 404, `brief`가 토큰의 주인과 주소의 프로젝트를 안다 |
 | `ItemToolsTest` | 19 | `add_item`, `get_item`, `search_items`를 MCP로 불러 본다. 거절 문장, 프로젝트끼리 섞이지 않는 것, 거절된 호출이 DB에 남지 않는 것 |
-| `BriefToolTest` | 13 | `brief`를 MCP로 불러 본다. 구역의 순서, 내 역할에 넘긴 작업, 지금 작업 중인 영역에 살아 있는 표시만 나오는 것, 사람이 승인한 항목만 지켜야 할 것에 넣는 것, 다른 역할과 다른 프로젝트의 항목이 섞이지 않는 것, 모두에게 보이는 역할의 항목은 어느 역할로 불러도 나오는 것, 6,000자 안으로 줄이는 것, 맡은 일이 많아도 최근 바뀐 것을 남기는 것, 맡은 일은 가져간 때가 늦은 것부터 싣는 것, 하나도 못 실으면 오래됐다고 하지 않는 것 |
+| `BriefToolTest` | 16 | `brief`를 MCP로 불러 본다. 역할 없이 부르면 파트와 저장소와 파트 경로를 주고 꺼진 파트의 경로는 빼는 것, 저장소와 경로가 길어도 머리말은 정한 만큼만 싣는 것, MCP 연결을 열면 서버 안내(`mcp-instructions.properties`)에 brief부터 부르라고 적힌 것, 구역의 순서, 내 역할에 넘긴 작업, 지금 작업 중인 영역에 살아 있는 표시만 나오는 것, 사람이 승인한 항목만 지켜야 할 것에 넣는 것, 다른 역할과 다른 프로젝트의 항목이 섞이지 않는 것, 모두에게 보이는 역할의 항목은 어느 역할로 불러도 나오는 것, 6,000자 안으로 줄이는 것, 맡은 일이 많아도 최근 바뀐 것을 남기는 것, 맡은 일은 가져간 때가 늦은 것부터 싣는 것, 하나도 못 실으면 오래됐다고 하지 않는 것 |
 | `BriefTextTest` | 8 | `brief`의 글을 줄이는 규칙. 맨 아래 구역부터 줄이고 남은 건수를 적는다. 최근 바뀐 것은 5건을 남긴 뒤에 그 위를 줄인다. DB 없이 돈다 |
 | `WorkToolsTest` | 9 | `retire_item`, `log_work`를 MCP로 불러 본다. 승인이 필요한 종류와 남이 만든 항목은 폐기하지 못하는 것, 넘길 말 없는 인수인계 거절 |
 | `ClaimToolsTest` | 11 | `claim_area`, `release_area`를 MCP로 불러 본다. 겹치면 누구의 표시인지 알려 주고 하나도 등록하지 않는 것, 같은 브랜치로 다시 부르면 영역만 느는 것, `log_work`에 브랜치를 적으면 표시가 풀리는 것, 만료된 표시가 재등록을 막지 않는 것, 경로 확인 주소의 네 가지 답 |
 | `ListSettingsToolTest` | 7 | `list_settings`를 MCP로 불러 본다. 사람이 승인한 세팅만 본문까지 주는 것, 승인 전의 것은 제목과 요약만 주는 것, 다른 역할과 다른 프로젝트의 세팅이 섞이지 않는 것, 어느 종류가 세팅인지를 프로젝트의 값으로 정하는 것, 세팅을 `brief`에 싣지 않는 것 |
+| `SettingChoiceTest` | 9 | 필수와 선택 세팅. `list_settings`의 구역과 다른 역할 세팅을 고른 묶음 표시, 하나만 고르는 묶음에서 앞의 것이 풀리는 것, 같은 사람이 동시에 고르거나 묶음 옮기기와 고르기가 겹쳐도 하나만 남는 것, 화면의 거절 경로, 새 버전 알림이 필수와 내가 고른 것에만 붙는 것(MCP와 화면), 바꾸는 제안이 쓰임과 고른 사람을 이어받는 것, 화면에서 정하고 고르는 흐름 |
 | `ClaimPathRulesTest` | 5 | 영역 경로, 유지 시간, 만료 시각을 미는 규칙. DB 없이 돈다 |
 | `TokenFilterTest` | 4 | `/p/{키}/` 아래를 지키는 필터. 옛 승인 주소가 로그인 세션으로도 남은 관리 토큰으로도 열리지 않는 것, 에이전트용 토큰으로 불러도 없는 주소인 것, 주소를 비튼 요청과 아주 긴 토큰, 모든 응답의 보안 헤더와 저장 금지 |
 | `ApprovalControllerTest` | 9 | `/api/projects/{키}`의 승인, 반려, 고치기. 팀원도 검토 대기를 읽는 것, 팀원의 바꾸기는 403, 대체 제안 승인과 같은 항목을 바꾸려는 다른 제안, 같은 제목, 고치기의 길이와 역할, 읽은 뒤 바뀐 항목 409, 본문이 null이면 400, 자리 없음 404와 CSRF |
@@ -230,9 +293,9 @@ MySQL 8.4다. 2026-11-16에 SQLite에서 바꿨다. 서버가 뜰 때 Flyway가 
 | `TokenLimitTest` | 7 | 토큰 횟수 제한을 HTTP로 본다. 정한 횟수만큼 틀리면 다음 요청부터 429와 `Retry-After`를 주는 것, 막힌 동안에는 맞는 토큰도 받지 않고 다른 곳은 받는 것, 훅 주소와 남은 관리 토큰도 같이 세는 것, 시간이 지나면 풀리는 것, 토큰이 없는 요청과 다른 프로젝트의 토큰은 세지 않는 것, 프록시가 적어 준 주소로 세고 앞에 지어낸 주소는 세지 않는 것 |
 | `TokenAttemptsTest` | 8 | 횟수를 세는 규칙. 세는 시간과 막는 시간, 0이면 끄는 것, IPv6은 앞의 64비트로 묶는 것, 기억하는 곳의 수에 끝이 있는 것. DB 없이 돈다 |
 | `DeploySettingsTest` | 2 | 배포할 때 켜는 설정. HTTPS만 쓰게 하는 헤더를 켜면 거절하는 답까지 붙는 것, 믿을 헤더를 정하지 않으면 헤더에 적힌 주소를 믿지 않는 것 |
-| `ProjectSettingsControllerTest` | 6 | 설정 바꾸기와 바뀐 기록. 이름, 파트, 분류를 바꾸면 바뀐 줄만 기록에 남는 것, 바꾼 것이 없으면 쓰지 않는 것, 늦은 쪽은 409, 승인자와 팀원은 403이고 남은 404, CSRF 없으면 거절, 틀린 값 13가지 |
+| `ProjectSettingsControllerTest` | 8 | 설정 바꾸기와 바뀐 기록. 이름, 파트, 분류를 바꾸면 바뀐 줄만 기록에 남는 것, 바꾼 것이 없으면 쓰지 않는 것, 늦은 쪽은 409, 승인자와 팀원은 403이고 남은 404, CSRF 없으면 거절, 틀린 값 13가지, 저장소와 파트 경로를 저장하고 다른 설정을 저장해도 남는 것, 틀린 저장소·경로 11가지(비밀 값, 계정이 든 주소, 꺼진 파트 포함) |
 | `ProjectHistoryRulesTest` | 7 | 세팅의 변경 이력. 이름, 역할, 종류를 바꾸면 서버 코드가 바뀐 뒤의 값을 기록에 남기는 것, 같은 값이면 남기지 않는 것, 바꾼 때는 앞으로만 가는 것, 서버 계정은 기록을 고치거나 지우지 못하는 것 |
-| `ServerDatabaseTest` | 6 | 변경 파일이 순서대로 적용되고 트리거가 없다(테이블 23개), MySQL 8.4이고 글자 비교가 대소문자를 구분한다, 묶음에서 하나가 거절되면 전부 되돌려진다, 같은 순간의 겹치는 등록은 하나만 들어간다 |
+| `ServerDatabaseTest` | 6 | 변경 파일이 순서대로 적용되고 트리거가 없다(테이블 26개), MySQL 8.4이고 글자 비교가 대소문자를 구분한다, 묶음에서 하나가 거절되면 전부 되돌려진다, 같은 순간의 겹치는 등록은 하나만 들어간다 |
 
 시험이 쓰는 토큰은 `src/test/java/garlic/TestTokens.java`가 해시로 바꿔 DB에 넣는다. 시험 클래스는 전처럼 `garlic.tokens=kim:test-token-kim:game|demo`를 적는다. 서버는 이 값을 읽지 않는다.
 
@@ -242,7 +305,7 @@ MySQL 8.4다. 2026-11-16에 SQLite에서 바꿨다. 서버가 뜰 때 Flyway가 
 
 | 도구 | 입력 | 하는 일 |
 | --- | --- | --- |
-| `brief` | `role`, `days` | 작업을 시작하기 전에 부른다. 내가 맡은 일, 내 파트의 열린 일, 넘겨받은 작업, 지금 작업 중인 영역, 지켜야 할 것, 참고, 최근 바뀐 것, 확정 전 항목을 이 순서로 돌려준다. 내가 맡은 일은 최근에 가져간 것부터 5건까지 싣고 남은 건수를 알린다. 최근 바뀐 것은 5건을 남긴 뒤에 그 위 구역을 줄인다. 항목은 내 역할에 연결된 것과 모두에게 보이는 역할에 연결된 것을 준다. 작업 중인 영역은 역할로 거르지 않고 프로젝트의 살아 있는 표시를 모두 준다. AI 세팅 본문은 싣지 않는다. 새 버전이 있으면 머리말에 건수만 알린다. 기본 7일, 6,000자까지 |
+| `brief` | `role`(비우면 역할 고르기), `days` | 작업을 시작하기 전에 부른다. `role` 없이 부르면 이 프로젝트의 파트, 저장소, 파트 경로(설정의 "저장소")를 주고 고치는 경로에 맞는 파트로 다시 부르라고 한다. 역할을 주면 머리말에 저장소와 파트 경로를 같이 싣는다. 내가 맡은 일, 내 파트의 열린 일, 넘겨받은 작업, 지금 작업 중인 영역, 지켜야 할 것, 참고, 최근 바뀐 것, 확정 전 항목을 이 순서로 돌려준다. 내가 맡은 일은 최근에 가져간 것부터 5건까지 싣고 남은 건수를 알린다. 최근 바뀐 것은 5건을 남긴 뒤에 그 위 구역을 줄인다. 항목은 내 역할에 연결된 것과 모두에게 보이는 역할에 연결된 것을 준다. 작업 중인 영역은 역할로 거르지 않고 프로젝트의 살아 있는 표시를 모두 준다. AI 세팅 본문은 싣지 않는다. 새 버전이 있으면 머리말에 건수만 알린다. 기본 7일, 6,000자까지 |
 | `add_item` | `title`, `kind`, `roles`, `summary`, `body`, `reason`, `replaces` | 항목 하나를 넣는다. 승인이 필요한 종류는 `review`로, 나머지는 `valid`로 들어간다 |
 | `get_item` | `id` | 항목 하나를 본문까지 돌려준다 |
 | `search_items` | `query`, `kind`, `role`, `status`, `limit` | 띄어 쓴 낱말(8개까지)이 제목, 요약, 본문에 모두 든 항목을 한 줄씩 돌려준다. 없으면 일부가 든 항목을 많이 든 것부터 준다. 기본 8건, 최대 25건 |
@@ -250,7 +313,8 @@ MySQL 8.4다. 2026-11-16에 SQLite에서 바꿨다. 서버가 뜰 때 Flyway가 
 | `log_work` | `agent_role`, `summary`, `changed`, `item_ids`, `next_role`, `handoff_note`, `branch`, `pr`, `keep_claim`, `task_id` | 작업 기록을 남긴다. 다음 역할을 적으면 넘길 말도 있어야 하고, 넘길 말은 1000자까지다. `branch`를 적으면 그 브랜치의 내 작업 중 표시가 같은 묶음에서 풀린다. `keep_claim`이 true면 풀지 않는다. `task_id`를 적으면 그 할 일에 붙는다 |
 | `claim_area` | `agent_role`, `branch`, `areas`, `summary`, `hours` | 고칠 폴더나 파일을 작업 중 영역으로 등록한다. 살아 있는 다른 표시와 하나라도 겹치면 전부 거절하고 누구의 표시인지 알려 준다. 같은 브랜치로 다시 부르면 영역이 더해진다. 그 영역에서 최근 7일 안에 풀린 표시가 있으면 같이 알려 준다. 영역은 한 번에 10개까지, 기본 4시간, 만든 뒤 24시간까지 |
 | `release_area` | `branch` | 그 브랜치의 내 표시를 작업 기록 없이 푼다. 남의 표시는 풀지 못한다 |
-| `list_settings` | `role` | 내 역할이 쓰기로 한 AI 세팅(스킬, 플러그인, MCP 서버 같은 것)의 목록을 돌려준다. 사람이 승인한 것만 번호, 이름, 쓰는 역할, 요약, 본문까지 준다. 승인 전의 것은 제목과 요약만 따로 준다. 본문은 세팅 하나에 1,000자까지. 더 새 GitHub 버전이 있으면 `새 버전 있음: 0.6.15 → 0.7.0`과 릴리스 노트 주소를 적는다 |
+| `list_settings` | `role` | 내 역할의 AI 세팅(스킬, 플러그인, MCP 서버 같은 것)을 구역으로 나눠 돌려준다. 필수 세팅과 내 주인이 고른 선택 세팅은 번호, 이름, 쓰는 역할, 요약, 본문까지 준다. 아직 고르지 않은 선택 세팅은 묶음별로 제목과 요약만 준다. 승인 전의 것도 제목과 요약만 따로 준다. 본문은 세팅 하나에 1,000자까지. 필수와 내가 고른 것에 더 새 GitHub 버전이 있으면 `새 버전 있음: 0.6.15 → 0.7.0`과 릴리스 노트 주소를 적는다 |
+| `pick_setting` | `id`, `picked` | 내 주인 이름으로 선택 세팅을 고르거나(`picked` 기본 true) 푼다. 사람이 고르라고 할 때만 부른다. 하나만 고르는 묶음에서 다른 것을 고르면 앞에 고른 것을 풀고 알려 준다. 필수 세팅, 승인 전이나 폐기된 세팅은 거절한다 |
 
 거절할 때는 `거절: 이유. 고치는 방법.` 한 줄을 MCP 오류 표시와 함께 돌려준다. 꼭 넣어야 하는 입력값이 빠진 경우만 다르다. 도구까지 오지 않고 라이브러리가 자기 문장으로 거절한다. 누가 넣었는지와 어느 프로젝트인지는 토큰과 주소로 서버가 정한다.
 
@@ -263,6 +327,9 @@ AI 세팅은 따로 테이블을 두지 않고 지식 항목으로 둔다. 2026-
 - 어느 종류가 AI 세팅인지는 `kinds`의 `is_setting` 값으로 프로젝트마다 정한다. 기본 틀에서는 `setting`(AI 세팅) 하나이고 사람 승인이 필요하다. 서버 코드에는 종류 키를 적지 않는다.
 - 에이전트가 `add_item`에 그 종류로 제안하고, 사람이 승인 화면에서 승인한다. 제목에 이름을, 본문에 출처와 고정한 버전을 적는다. 본문에 `https://github.com/조직/저장소`가 하나 있고 `버전: 0.6.15` 또는 `version: v0.6.15`가 있으면 서버가 그 핀을 읽는다. 릴리스 태그 주소만 있어도 된다. 그렇게 읽지 못해도 항목은 들어간다. `list_settings`가 보여줄 때만 본문을 1000자에서 자른다.
 - `list_settings`는 승인자가 적힌 유효 항목만 쓰는 목록에 넣는다. 승인 없이 유효가 되게 바꿔 둔 프로젝트에서도 승인자가 없으면 승인 전으로 준다.
+- 세팅은 필수와 선택으로 나뉜다. 승인자가 승인 화면에서 정하고, 세팅·스킬 화면에서 나중에 바꾼다. 따로 정하지 않은 세팅은 필수다. 선택 세팅은 묶음에 넣을 수 있고, 묶음은 하나만 고르기와 여러 개 고르기 가운데 하나다. 바꾸는 제안을 승인하면 앞 세팅의 쓰임, 묶음, 고른 사람을 이어받는다.
+- 팀원은 세팅·스킬 화면이나 `pick_setting`으로 선택 세팅을 고른다. 고른 기록은 사람마다 남고, 풀면 지우지 않고 꺼 둔다. 누가 무엇을 골랐는지는 승인자와 주인만 본다.
+- 새 버전 알림(`list_settings`, `brief` 머리말, 세팅 화면)은 필수 세팅과 그 사람이 고른 선택 세팅에만 붙는다.
 - AI 세팅 본문은 `brief`에 나오지 않는다. 새 버전이 있으면 머리말에 건수만 알린다. `search_items`와 `get_item`으로는 다른 항목처럼 찾고 연다.
 - 서버가 한 시간마다 핀을 맞추고, 한 저장소는 7일에 한 번 GitHub 최신 릴리스(없으면 태그)를 본다. 더 새 버전이면 세팅 화면과 `list_settings`에 `새 버전 있음: 0.6.15 → 0.7.0`과 릴리스 노트 주소를 보여 준다. 설치하거나 승인하지는 않는다. 토큰은 환경 변수 `GARLIC_GITHUB_TOKEN`에만 둔다. 비우면 인증 없이 호출한다. `GARLIC_SETTING_WATCH=false`면 확인을 끈다.
 
@@ -323,7 +390,7 @@ claude plugin update garlic@garlic-team --scope project
 
 ### 저장소 밖의 팀에 나누기 (할 일 #48)
 
-마켓이 이 비공개 저장소라서 협업자가 아닌 팀은 플러그인을 받지 못한다. `.github/workflows/publish-plugin.yml`이 `main`에 `plugin/`이나 `.claude-plugin/`이 바뀔 때마다 `plugin/`(시험 파일 빼고)과 `marketplace.json`만 공개 저장소 `pbs3839-afk/garlic-plugin`에 옮긴다. 마켓 이름(`garlic-team`)과 플러그인 이름이 같아서 설치 명령은 그대로다. 2026-11-26에 옮길 묶음을 만들어 `claude plugin validate`가 통과하고, 그 폴더를 마켓으로 더해 설치되는 것을 봤다.
+2026-12-08에 이 저장소가 공개가 되어 마켓(`garlic-team`)을 누구나 받을 수 있다. 아래 공개용 플러그인 저장소는 플러그인만 따로 받게 하고 싶을 때의 것이고, 하지 않아도 된다. `.github/workflows/publish-plugin.yml`이 `main`에 `plugin/`이나 `.claude-plugin/`이 바뀔 때마다 `plugin/`(시험 파일 빼고)과 `marketplace.json`만 공개 저장소 `pbs3839-afk/garlic-plugin`에 옮긴다. 마켓 이름(`garlic-team`)과 플러그인 이름이 같아서 설치 명령은 그대로다. 2026-11-26에 옮길 묶음을 만들어 `claude plugin validate`가 통과하고, 그 폴더를 마켓으로 더해 설치되는 것을 봤다.
 
 사람이 할 것:
 
@@ -526,3 +593,12 @@ web/                          사람용 화면(React). 서비스 화면은 web/s
 - AWS 서울 리전의 EC2에 2026-11-17~18에 올렸고 2026-11-19에 새 묶음으로 바꿔 올렸다. 공인 인증서, 보낸 곳의 주소, Claude Code와 Codex의 접속, 구글 로그인은 배포한 서버에서 확인했다. 구글 OAuth 앱은 아직 "테스트" 상태라 등록한 사람만 로그인된다. 결과는 `docs/deploy.md`의 "배포한 서버에서 확인한 것"에 있다.
 - 배포한 서버에서 아직 해 보지 않은 것: S3 수명 주기 규칙이 14일 지난 파일을 지우는 것, 되살리기(`restore.sh`), IPv6. S3 백업, 매일 cron, 재부팅, 디스코드 실패 알림, HSTS 1년은 2026-11-23까지 확인했다. `deploy/`의 파일은 시험에 들어 있지 않다.
 - MCP 세션은 만든 사람에게 묶여 있지 않다. 남의 세션 번호를 써도 호출한 사람은 요청마다 토큰으로 다시 정해지기 때문에 다른 사람 행세는 못 한다.
+
+## 라이선스
+
+MIT다(`LICENSE`). 누구나 쓰고 고치고 다시 퍼뜨릴 수 있고, 가져갈 때 저작권 표시와 라이선스 문장을 같이 남긴다. 플러그인(`plugin/`)도 같고, 설치되는 플러그인 폴더에도 같은 `plugin/LICENSE`를 둔다.
+
+예외는 MIT에 들지 않고 원래 조건을 따른다.
+
+- 메이븐 래퍼(`mvnw`, `mvnw.cmd`): 파일 머리말대로 Apache License 2.0이다.
+- 구글 로그인 단추: "G" 로고(`web/src/service/parts/brand/google-g.svg`)와 구글 단추 생성기에서 옮긴 단추 모양(`web/src/service/login/auth.css`의 해당 부분)은 구글의 것이다. 구글 로그인 단추에만 쓰고 구글의 브랜드 지침을 따른다.

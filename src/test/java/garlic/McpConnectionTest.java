@@ -100,7 +100,7 @@ class McpConnectionTest {
 		// 서버가 채우는 값(호출한 사람, 프로젝트)은 에이전트가 넣는 입력에 나오지 않는다.
 		assertThat(brief.get("inputSchema").get("properties").propertyNames()).containsExactlyInAnyOrder("role",
 				"days");
-		assertThat(brief.get("inputSchema").get("required")).hasSize(1);
+		assertThat(brief.get("inputSchema").get("required")).as("role도 비워서 부를 수 있다").isEmpty();
 	}
 
 	@Test

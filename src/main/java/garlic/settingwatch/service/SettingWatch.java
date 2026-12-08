@@ -67,14 +67,15 @@ public class SettingWatch {
 	}
 
 	public SettingVersionsResponse versions(SignedIn me, String project) {
-		this.people.requireSeat(project, me);
-		return new SettingVersionsResponse(notices(project, null).stream()
+		String person = this.people.requireSeat(project, me).name();
+		return new SettingVersionsResponse(notices(project, null, person).stream()
 			.map(notice -> new SettingVersionDto(notice.itemId(), notice.pinned(), notice.latest(), notice.notesUrl()))
 			.toList());
 	}
 
-	public List<VersionNotice> notices(String project, String role) {
-		return this.watches.newer(project, role);
+	/** 더 새 버전이 있는 세팅. 필수 세팅과 그 사람이 고른 선택 세팅만 준다. role이 없으면 모든 역할의 것을 준다. */
+	public List<VersionNotice> notices(String project, String role, String person) {
+		return this.watches.newer(project, role, person);
 	}
 
 	private void reconcile() {

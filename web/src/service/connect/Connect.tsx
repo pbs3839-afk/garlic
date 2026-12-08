@@ -8,6 +8,8 @@ import { Callout, ErrorText } from '../parts/Feedback';
 import { OneTimeValue } from '../parts/OneTimeValue';
 import { PageTitle, useDocumentTitle } from '../parts/Page';
 import { Link, mcpAddress, projectPath } from '../app/router';
+import { ConnectClaude } from './ConnectClaude';
+import { ConnectHosted } from './ConnectHosted';
 import { ConnectLogins } from './ConnectLogins';
 import { ConnectTeamAgents } from './ConnectTeamAgents';
 import { CheckHint, LoginSetup, RepoSetup, TOOLS, Verified, WaitHint, type Tool } from './ConnectTools';
@@ -24,6 +26,7 @@ export function Connect({ project }: { project: ProjectDetail }) {
   const [connection, setConnection] = useState<Connection | null>(null);
   const [checkError, setCheckError] = useState('');
   const labelRef = useRef<HTMLInputElement>(null);
+  const [joined] = useState(() => new URLSearchParams(window.location.search).has('joined'));
   useDocumentTitle(`에이전트 연결 · ${project.label}`);
 
   const me = people.data?.find((p) => p.status === 'active' && p.email === account?.me.email);
@@ -92,9 +95,18 @@ export function Connect({ project }: { project: ProjectDetail }) {
 
       <div className="connect-grid">
         <div className="sheet connect-main">
+          {joined && (
+            <Callout tone="ok" role="status">
+              초대를 수락했어요. 쓰는 에이전트를 이 프로젝트에 붙여 주세요. 나중에 해도 돼요.{' '}
+              <Link to={projectPath(project.key)}>프로젝트 홈으로</Link>
+            </Callout>
+          )}
+          <ConnectClaude projectKey={project.key} />
+
           <section className="connect-section" aria-labelledby="login-title">
             <h2 id="login-title">로그인으로 붙기</h2>
             <LoginSetup />
+            <ConnectHosted projectKey={project.key} />
           </section>
 
           <ConnectLogins project={project} />

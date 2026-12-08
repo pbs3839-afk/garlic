@@ -1,13 +1,14 @@
 import { useState, type Ref } from 'react';
 import { hoursBetween, waited } from '../../common/format';
 import { Skeleton, type Labels } from '../../common/labels';
-import type { ItemDetail, ReviewItem } from '../data/api';
+import type { GroupPick, ItemDetail, ReviewItem, SettingGroup, SettingUse } from '../data/api';
 import { Chip, Kind } from '../parts/Chips';
 import { Compare } from '../parts/Compare';
 import { Callout, ErrorText } from '../parts/Feedback';
 import { ItemHistory } from '../parts/History';
 import { Icon } from '../parts/Icon';
 import { Undecided } from '../parts/Undecided';
+import { SettingUseField } from '../settings/SettingUseField';
 
 export type Mode = 'view' | 'reject' | 'edit';
 
@@ -26,6 +27,13 @@ interface ReviewDetailProps {
   busy: boolean;
   error: string;
   canDecide: boolean;
+  /** AI 세팅을 승인할 때만 있어요. 필수와 선택, 묶음을 정해요. */
+  settingUse: {
+    groups: SettingGroup[];
+    value: SettingUse;
+    onChange: (use: SettingUse) => void;
+    onCreateGroup: (label: string, pick: GroupPick) => Promise<number | null>;
+  } | null;
   onBack: () => void;
   onMode: (mode: Mode) => void;
   onEdit: (edit: { title: string; summary: string }) => void;
@@ -104,6 +112,13 @@ export function ReviewDetail(props: ReviewDetailProps) {
             ))}
           </dd>
         </dl>
+
+        {mode === 'view' && props.settingUse && (
+          <section className="setting-use-box" aria-label="승인하면 쓰는 방법">
+            <h3 className="detail-h">승인하면</h3>
+            <SettingUseField {...props.settingUse} busy={busy} />
+          </section>
+        )}
 
         <h3 className="detail-h">이력</h3>
         {detail ? <ItemHistory history={detail.history} /> : <Skeleton rows={2} label="이력을 불러오는 중이에요" />}

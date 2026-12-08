@@ -76,11 +76,18 @@ export interface Template {
   kinds: KindDef[];
 }
 
+export interface PartPath {
+  path: string;
+  role: string;
+}
+
 export interface ProjectDetail extends ProjectSummary {
   roles: RoleDef[];
   kinds: KindDef[];
   createdAt: number;
   updatedAt: number;
+  repos: string[];
+  partPaths: PartPath[];
 }
 
 export interface WaitingItem {
@@ -220,6 +227,7 @@ export interface Task {
   title: string;
   body: string;
   role: string | null;
+  startOn: string | null;
   dueOn: string | null;
   status: TaskStatus;
   assignee: string | null;
@@ -239,14 +247,27 @@ export interface Task {
 export interface TaskList {
   me: string;
   canManage: boolean;
+  /** 이 프로젝트에 들어와 있는 사람과, 나간 뒤에도 맡은 일이 남은 사람의 이름. 담당자 필터의 칩이 된다. */
+  people: string[];
   tasks: Task[];
 }
 
-export interface NewTask {
+/** 할 일 목록을 거르는 조건. 사람을 하나도 고르지 않고 담당 없음도 끄면 모두를 보인다. 상태를 비우면 열림·맡음이다. */
+export interface TaskFilter {
+  status: TaskStatus[];
+  assignees: string[];
+  unassigned: boolean;
+}
+
+export interface TaskDates {
+  startOn: string | null;
+  dueOn: string | null;
+}
+
+export interface NewTask extends TaskDates {
   title: string;
   body: string;
   role: string | null;
-  dueOn: string | null;
 }
 
 export interface ProjectChange {
@@ -269,6 +290,8 @@ export interface ProjectEdit {
   roles: RoleDef[];
   kinds: KindDef[];
   updatedAt: number;
+  repos?: string[];
+  partPaths?: PartPath[];
 }
 
 export type KeyCheck = { ok: true } | { ok: false; message: string };
@@ -296,6 +319,30 @@ export interface AgentLoginRequest {
   role: ProjectRole;
   logins: number;
   loginLimit: number;
+  expiresAt: number;
+  hostedService: HostedService | null;
+  needsStart: boolean;
+}
+
+export type HostedService = 'claude' | 'cursor';
+
+export const HOSTED_LABEL: Record<HostedService, string> = {
+  claude: 'Claude',
+  cursor: 'Cursor',
+};
+
+export const HOSTED_PLACE: Record<HostedService, string> = {
+  claude: 'claude.ai 설정의 커넥터',
+  cursor: 'cursor.com/agents',
+};
+
+export const HOSTED_RETURN: Record<HostedService, string> = {
+  claude: 'Claude(claude.ai)',
+  cursor: 'Cursor(Grok Build) 클라우드',
+};
+
+export interface HostedStart {
+  service: HostedService;
   expiresAt: number;
 }
 
@@ -346,6 +393,8 @@ export interface ReviewItem {
   createdAt: number;
   updatedAt: number;
   replaces: Replaces | null;
+  /** AI 세팅 종류의 항목인지. 서버가 kinds.is_setting으로 정해요. */
+  setting: boolean;
 }
 
 export interface Reviews {
@@ -381,6 +430,38 @@ export interface SettingVersion {
   pinned: string;
   latest: string;
   notesUrl: string | null;
+}
+
+export type SettingMode = 'required' | 'optional';
+export type GroupPick = 'one' | 'many';
+
+/** 선택 세팅 묶음. one이면 하나만, many면 여러 개를 골라요. */
+export interface SettingGroup {
+  id: number;
+  label: string;
+  pick: GroupPick;
+}
+
+/** 승인된 세팅의 쓰임. options에 없는 세팅은 필수예요. */
+export interface SettingOption {
+  itemId: number;
+  mode: SettingMode;
+  groupId: number | null;
+}
+
+export interface SettingUse {
+  mode: SettingMode;
+  groupId: number | null;
+}
+
+export interface SettingChoices {
+  groups: SettingGroup[];
+  options: SettingOption[];
+  /** 내가 고른 선택 세팅의 번호. */
+  mine: number[];
+  /** 누가 무엇을 골랐는지. 승인자와 주인에게만 채워요. */
+  picks: { itemId: number; person: string }[];
+  canManage: boolean;
 }
 
 export interface ItemQuery {
@@ -490,18 +571,24 @@ export interface ServiceApi {
   items(key: string, query: ItemQuery): Promise<Page<ItemRow>>;
   settingVersions(key: string): Promise<{ items: SettingVersion[] }>;
   item(key: string, id: number): Promise<ItemDetail>;
-  approveItem(key: string, id: number, updatedAt: number): Promise<void>;
+  approveItem(key: string, id: number, updatedAt: number, setting?: SettingUse): Promise<void>;
+  settingChoices(key: string): Promise<SettingChoices>;
+  pickSetting(key: string, itemId: number, picked: boolean): Promise<SettingChoices>;
+  setSettingUse(key: string, itemId: number, use: SettingUse): Promise<SettingChoices>;
+  createSettingGroup(key: string, label: string, pick: GroupPick): Promise<SettingChoices>;
+  updateSettingGroup(key: string, groupId: number, label: string, pick: GroupPick): Promise<SettingChoices>;
   rejectItem(key: string, id: number, updatedAt: number): Promise<void>;
   editItem(key: string, id: number, edit: ItemEdit): Promise<void>;
   claims(key: string): Promise<Claims>;
   releaseClaim(key: string, claimId: number): Promise<void>;
   logs(key: string, query: LogQuery): Promise<Page<LogRow>>;
-  tasks(key: string, status?: TaskStatus[]): Promise<TaskList>;
+  tasks(key: string, filter?: TaskFilter): Promise<TaskList>;
   createTask(key: string, input: NewTask): Promise<Task>;
   takeTask(key: string, id: number, updatedAt: number): Promise<Task>;
   releaseTask(key: string, id: number, updatedAt: number): Promise<Task>;
   finishTask(key: string, id: number, updatedAt: number): Promise<Task>;
   dropTask(key: string, id: number, updatedAt: number): Promise<Task>;
+  changeTaskDates(key: string, id: number, dates: TaskDates, updatedAt: number): Promise<Task>;
   saveProject(key: string, edit: ProjectEdit): Promise<ProjectDetail>;
   closeProject(key: string, typedKey: string): Promise<void>;
   reopenProject(key: string): Promise<ProjectSummary>;
@@ -514,6 +601,7 @@ export interface ServiceApi {
   denyAgentLogin(id: string): Promise<AgentLoginRedirect>;
   agentLogins(key: string): Promise<AgentLogin[]>;
   revokeAgentLogin(key: string, id: number): Promise<void>;
+  startHostedLogin(key: string, service: HostedService): Promise<HostedStart>;
 }
 
 export const PROJECT_KEY = /^[a-z0-9][a-z0-9_-]{0,39}$/;

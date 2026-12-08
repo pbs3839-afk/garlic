@@ -77,6 +77,67 @@ describe('스위치는 바로 저장', () => {
   });
 });
 
+describe('저장소와 파트 경로', () => {
+  test('주인이 저장소와 경로를 적어 저장하면 서버에 남고, 빈 줄은 빠지고, 다른 상자를 저장해도 그대로다', async () => {
+    const { api, user } = openAt('/p/game/settings');
+    await user.click(await screen.findByRole('tab', { name: '저장소' }));
+    expect(within(panel()).getByText('아직 정한 경로가 없어요. 없으면 에이전트는 지침 파일을 보거나 사람에게 물어요.')).toBeInTheDocument();
+    const save = within(panel()).getByRole('button', { name: '저장소와 경로 저장' });
+    expect(save).toBeDisabled();
+
+    await user.type(within(panel()).getByLabelText('이 프로젝트의 저장소'), 'github.com/team/game{Enter}{Enter}github.com/team/web ');
+    await user.click(within(panel()).getByRole('button', { name: '경로 더하기' }));
+    expect(within(panel()).getByLabelText('1번째 경로')).toHaveFocus();
+    await user.type(within(panel()).getByLabelText('1번째 경로'), 'web/');
+    await user.selectOptions(within(panel()).getByLabelText('1번째 경로의 파트'), 'frontend');
+    await user.click(within(panel()).getByRole('button', { name: '경로 더하기' }));
+    await user.click(save);
+
+    expect(await within(panel()).findByText('저장했어요.')).toHaveAttribute('role', 'status');
+    expect(within(panel()).getByLabelText('이 프로젝트의 저장소')).toHaveValue('github.com/team/game\ngithub.com/team/web');
+    expect(within(panel()).queryByLabelText('2번째 경로')).not.toBeInTheDocument();
+    expect(save).toBeDisabled();
+    let saved = await api.project('game');
+    expect(saved.repos).toEqual(['github.com/team/game', 'github.com/team/web']);
+    expect(saved.partPaths).toEqual([{ path: 'web/', role: 'frontend' }]);
+
+    await user.click(screen.getByRole('tab', { name: '일반' }));
+    const label = screen.getByLabelText('프로젝트 이름');
+    await user.clear(label);
+    await user.type(label, '새 게임');
+    await user.click(screen.getByRole('button', { name: '저장' }));
+    await screen.findByText('저장했어요.');
+    saved = await api.project('game');
+    expect(saved.partPaths).toEqual([{ path: 'web/', role: 'frontend' }]);
+
+    await user.click(screen.getByRole('tab', { name: '저장소' }));
+    await user.click(within(panel()).getByRole('button', { name: '1번째 경로 빼기' }));
+    await user.click(within(panel()).getByRole('button', { name: '저장소와 경로 저장' }));
+    await within(panel()).findByText('저장했어요.');
+    expect((await api.project('game')).partPaths).toEqual([]);
+  });
+
+  test('파트를 고르지 않은 경로는 서버 문장으로 거절한다', async () => {
+    const { user } = openAt('/p/game/settings');
+    await user.click(await screen.findByRole('tab', { name: '저장소' }));
+    await user.click(within(panel()).getByRole('button', { name: '경로 더하기' }));
+    await user.type(within(panel()).getByLabelText('1번째 경로'), 'server/');
+    await user.click(within(panel()).getByRole('button', { name: '저장소와 경로 저장' }));
+    expect(await within(panel()).findByText('파트 경로 server/의 파트(빈 값)가 이 프로젝트에 없거나 꺼져 있어요. 켜 둔 파트를 골라 주세요.')).toHaveAttribute(
+      'role',
+      'alert',
+    );
+  });
+
+  test('주인이 아니면 저장소를 읽기만 한다', async () => {
+    const { user } = openAt('/p/game/settings', 'member');
+    await user.click(await screen.findByRole('tab', { name: '저장소' }));
+    expect(within(panel()).getByLabelText('이 프로젝트의 저장소')).toHaveAttribute('readonly');
+    expect(within(panel()).queryByRole('button', { name: '경로 더하기' })).not.toBeInTheDocument();
+    expect(within(panel()).queryByRole('button', { name: '저장소와 경로 저장' })).not.toBeInTheDocument();
+  });
+});
+
 describe('바뀐 기록', () => {
   test('저장하면 바뀐 기록을 다시 받아 바로 보인다', async () => {
     const { user } = openAt('/p/game/settings');

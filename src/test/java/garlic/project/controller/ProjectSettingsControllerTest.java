@@ -242,4 +242,70 @@ class ProjectSettingsControllerTest {
 			.isEqualTo(read.get("updatedAt").asLong());
 	}
 
+	@Test
+	void 주인은_저장소와_파트_경로를_저장하고_다른_설정을_저장해도_남는다() throws Exception {
+		Browser boss = signedIn("boss@garlic.test");
+		JsonNode before = create(boss, "set7");
+		assertThat(before.get("repos")).isEmpty();
+		assertThat(before.get("partPaths")).isEmpty();
+
+		HttpResponse<String> saved = boss.patch("/api/projects/set7", edit(before, body -> {
+			body.put("repos", List.of(" github.com/team/game ", "git@github.com:team/web.git"));
+			body.put("partPaths", List.of(Map.of("path", "web/", "role", "frontend"),
+					Map.of("path", "github.com/team/game", "role", "backend")));
+		}));
+		assertThat(saved.statusCode()).as(saved.body()).isEqualTo(200);
+		JsonNode after = boss.json(saved);
+		assertThat(after.get("repos").toString()).isEqualTo("[\"github.com/team/game\",\"git@github.com:team/web.git\"]");
+		assertThat(after.get("partPaths").get(0).get("path").asString()).isEqualTo("web/");
+		assertThat(after.get("partPaths").get(0).get("role").asString()).isEqualTo("frontend");
+		assertThat(after.get("partPaths").get(1).get("role").asString()).isEqualTo("backend");
+
+		JsonNode renamed = boss.json(boss.patch("/api/projects/set7", edit(after, body -> body.put("label", "새 이름"))));
+		assertThat(renamed.get("repos").size()).isEqualTo(2);
+		assertThat(renamed.get("partPaths").size()).isEqualTo(2);
+
+		JsonNode cleared = boss.json(boss.patch("/api/projects/set7", edit(renamed, body -> {
+			body.put("repos", List.of());
+			body.put("partPaths", List.of());
+		})));
+		assertThat(cleared.get("repos")).isEmpty();
+		assertThat(cleared.get("partPaths")).isEmpty();
+
+		assertThat(history(boss, "set7")).containsExactlyInAnyOrder("저장소와 파트 경로 바꿈",
+				"프로젝트 이름 바꿈: \"set7 프로젝트\" → \"새 이름\"", "저장소와 파트 경로 바꿈");
+	}
+
+	@Test
+	@SuppressWarnings("unchecked")
+	void 틀린_저장소와_파트_경로는_400으로_거절한다() throws Exception {
+		Browser boss = signedIn("boss@garlic.test");
+		JsonNode read = create(boss, "set8");
+		List<String> eleven = new ArrayList<>();
+		for (int i = 0; i < 11; i++) {
+			eleven.add("github.com/team/r" + i);
+		}
+		List<Consumer<Map<String, Object>>> wrong = List.of(
+				body -> body.put("repos", eleven),
+				body -> body.put("repos", List.of("github.com/team/game", "github.com/team/game")),
+				body -> body.put("repos", List.of("두 낱말")),
+				body -> body.put("repos", List.of(" ")),
+				body -> body.put("partPaths", List.of(Map.of("path", "web/", "role", "nobody"))),
+				body -> body.put("partPaths", List.of(Map.of("path", "web/", "role", ""))),
+				body -> body.put("partPaths", List.of(Map.of("path", "web/", "role", "frontend"),
+						Map.of("path", "web/", "role", "backend"))),
+				body -> body.put("partPaths", List.of(Map.of("path", "x".repeat(201), "role", "backend"))),
+				body -> body.put("repos", List.of("https://x-access-token:secret-value@github.com/team/game.git")),
+				body -> body.put("repos", List.of("github.com/team/ghp_" + "a".repeat(36))),
+				body -> {
+					row(body, "roles", "docs").put("active", false);
+					body.put("partPaths", List.of(Map.of("path", "docs/", "role", "docs")));
+				});
+		for (Consumer<Map<String, Object>> change : wrong) {
+			assertThat(error(boss.patch("/api/projects/set8", edit(read, change)), 400)).isEqualTo("invalid");
+		}
+		assertThat(history(boss, "set8")).isEmpty();
+		assertThat(boss.json(boss.get("/api/projects/set8")).get("repos")).isEmpty();
+	}
+
 }

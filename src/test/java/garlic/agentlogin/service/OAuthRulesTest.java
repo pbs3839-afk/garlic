@@ -40,6 +40,28 @@ class OAuthRulesTest {
 	}
 
 	@Test
+	void 이_컴퓨터_밖은_Claude와_Cursor_클라우드의_정해진_주소만_받는다() {
+		String cursor = "https://www.cursor.com/agents/mcp/oauth/callback";
+		assertThat(OAuthRules.allowedRedirect(cursor)).isTrue();
+		assertThat(OAuthRules.allowedRedirect("http://localhost:8787/callback")).isTrue();
+		assertThat(OAuthRules.allowedRedirect(cursor + "/")).isFalse();
+		assertThat(OAuthRules.allowedRedirect(cursor + "?x=1")).isFalse();
+		assertThat(OAuthRules.allowedRedirect("https://WWW.cursor.com/agents/mcp/oauth/callback")).isFalse();
+		assertThat(OAuthRules.allowedRedirect("https://evil.example/callback")).isFalse();
+		assertThat(OAuthRules.allowedRedirect(null)).isFalse();
+		assertThat(OAuthRules.allowedRedirect("https://claude.ai/api/mcp/auth_callback")).isTrue();
+		assertThat(OAuthRules.allowedRedirect("https://claude.com/api/mcp/auth_callback")).isTrue();
+		assertThat(OAuthRules.allowedRedirect("https://claude.ai/api/mcp/auth_callback/")).isFalse();
+		assertThat(OAuthRules.allowedRedirect("https://www.claude.ai/api/mcp/auth_callback")).isFalse();
+		assertThat(OAuthRules.allowedRedirect("http://claude.ai/api/mcp/auth_callback")).isFalse();
+		assertThat(HostedService.ofRedirect("https://claude.com/api/mcp/auth_callback")).contains(HostedService.CLAUDE);
+		assertThat(HostedService.ofRedirect(cursor)).contains(HostedService.CURSOR);
+		assertThat(HostedService.ofRedirect("http://localhost:8787/callback")).isEmpty();
+		assertThat(OAuthRules.redirectMatches(cursor, cursor)).isTrue();
+		assertThat(OAuthRules.redirectMatches(cursor, "https://www.cursor.com:443/agents/mcp/oauth/callback")).isFalse();
+	}
+
+	@Test
 	void 이_컴퓨터의_주소는_포트만_달라도_맞는다() {
 		assertThat(OAuthRules.redirectMatches("http://localhost/callback", "http://localhost:61000/callback")).isTrue();
 		assertThat(OAuthRules.redirectMatches("http://localhost:1/callback", "http://localhost:2/callback")).isTrue();
