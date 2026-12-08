@@ -153,6 +153,8 @@ class CimdLoginFlowTest {
 		String started = Browser.location(boss.get(steps().authorizeUrl(agent, "cimd1", "mcp")));
 		String id = Browser.query(steps().base() + started).get("request");
 		assertThat(boss.json(boss.get("/api/agent-login/requests/" + id)).get("clientName").asString()).isEqualTo("문서 속 프로그램");
+		assertThat(this.jdbc.queryForObject("SELECT count(*) FROM agent_clients WHERE client_id = ?", Long.class,
+				CimdClients.internalId(url))).as("사람이 붙이기 전에는 등록 줄을 남기지 않는다").isZero();
 		String redirectTo = boss.json(boss.post("/api/agent-login/requests/" + id + "/approve", null)).get("redirectTo").asString();
 
 		HttpResponse<String> got = token(Map.of("grant_type", "authorization_code", "code",
@@ -171,6 +173,14 @@ class CimdLoginFlowTest {
 		int calls = this.documents.calls.get();
 		Browser.location(boss.get(steps().authorizeUrl(agent, "cimd1", "mcp")));
 		assertThat(this.documents.calls.get()).isEqualTo(calls);
+
+		String access = steps().read(refreshed).get("access_token").asString();
+		HttpResponse<String> revoked = steps().send(HttpRequest.newBuilder(URI.create(steps().base() + "/oauth/revoke"))
+			.header("Content-Type", "application/x-www-form-urlencoded")
+			.header("X-Forwarded-For", CLAUDE)
+			.POST(HttpRequest.BodyPublishers.ofString(AgentSteps.form(Map.of("token", access, "client_id", url)))));
+		assertThat(revoked.statusCode()).as(revoked.body()).isEqualTo(200);
+		assertThat(steps().mcp("cimd1", access)).isEqualTo(401);
 	}
 
 	@Test
@@ -187,7 +197,7 @@ class CimdLoginFlowTest {
 
 		HttpResponse<String> redirect = boss.get(steps().authorizeUrl(agent(outside), "cimd2", "mcp"));
 		assertThat(redirect.statusCode()).isEqualTo(400);
-		assertThat(redirect.body()).contains("돌아갈 주소는");
+		assertThat(redirect.body()).contains("돌아갈 주소 가운데 받을 수 있는 것이 없어요");
 
 		HttpResponse<String> local = boss.get(steps().authorizeUrl(agent("https://127.0.0.1/meta.json"), "cimd2", "mcp"));
 		assertThat(local.statusCode()).isEqualTo(400);
@@ -227,6 +237,7 @@ class CimdLoginFlowTest {
 
 		for (int i = 0; i < 5; i++) {
 			assertThat(mcp("cimd3", OAuthRules.ACCESS_PREFIX + "wrong-" + i, CLAUDE).statusCode()).isEqualTo(401);
+			assertThat(mcp("cimd3", "garlic_m_wrong-" + i, CLAUDE).statusCode()).isEqualTo(401);
 		}
 		assertThat(mcp("cimd3", access, CLAUDE).statusCode()).isEqualTo(200);
 		for (int i = 0; i < 3; i++) {
@@ -242,7 +253,7 @@ class CimdLoginFlowTest {
 		String other = "https://client.example/oauth/refresh-other.json";
 		this.documents.bodies.put(other, document(other, "다른 프로그램", List.of(REDIRECT)));
 		Browser boss = steps().boss("cimd4");
-		boss.get(steps().authorizeUrl(agent(other), "cimd4", "mcp"));
+		steps().approve(boss, agent(other), "cimd4", "mcp");
 		AgentSteps.Agent agent = agent(url);
 		String redirectTo = steps().approve(boss, agent, "cimd4", "mcp");
 		JsonNode tokens = steps().read(token(Map.of("grant_type", "authorization_code", "code",

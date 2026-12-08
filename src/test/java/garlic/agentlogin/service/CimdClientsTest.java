@@ -6,6 +6,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.InetAddress;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -66,8 +69,10 @@ class CimdClientsTest {
 			.hasMessageContaining("none");
 		assertThatThrownBy(() -> CimdClients.parse(url, good.replace("\"client_name\"", "\"client_secret\":\"s\",\"client_name\"")))
 			.hasMessageContaining("비밀");
-		assertThatThrownBy(() -> CimdClients.parse(url, good.replace("http://localhost/callback", "https://evil.example/cb")))
-			.hasMessageContaining("돌아갈 주소");
+		assertThat(CimdClients.parse(url, good.replace("http://localhost/callback", "https://evil.example/cb")).redirects())
+			.as("받을 수 없는 주소는 빼고 받는다").containsExactly("http://127.0.0.1/callback");
+		assertThatThrownBy(() -> CimdClients.parse(url, good.replace("\"http://localhost/callback\",\"http://127.0.0.1/callback\"",
+				"\"https://evil.example/cb\""))).hasMessageContaining("받을 수 있는 것이 없어요");
 		assertThatThrownBy(() -> CimdClients.parse(url, good.replace("\"refresh_token\"]", "\"client_credentials\"]")))
 			.hasMessageContaining("grant_types");
 		assertThatThrownBy(() -> CimdClients.parse(url, "[]")).hasMessageContaining("객체");
@@ -78,7 +83,7 @@ class CimdClientsTest {
 	void 비공개_주소는_읽으러_가지_않는다() throws Exception {
 		for (String address : new String[] { "127.0.0.1", "10.1.2.3", "172.16.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1",
 				"0.0.0.0", "198.18.0.1", "224.0.0.1", "::1", "fe80::1", "fd00::1", "::ffff:10.0.0.1", "2001:db8::1", "192.0.2.1", "198.51.100.1", "203.0.113.1", "::a00:1", "64:ff9b::a00:1",
-				"64:ff9b:1::a00:1", "2002:a00:1::1", "2001:0:1::1" }) {
+				"64:ff9b:1::a00:1", "2002:a00:1::1", "2001:0:1::1", "2001:2::1", "2001:10::1" }) {
 			assertThat(HttpCimdFetcher.publicAddress(InetAddress.getByName(address))).as(address).isFalse();
 		}
 		assertThat(HttpCimdFetcher.publicAddress(InetAddress.getByName("160.79.104.10"))).isTrue();
@@ -106,6 +111,8 @@ class CimdClientsTest {
 		assertThatThrownBy(() -> HttpCimdFetcher.body(stream("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}"), null,
 				later)).hasMessageContaining("나눠");
 		assertThatThrownBy(() -> HttpCimdFetcher.body(stream("HTTP/1.1 200 OK\r\n"), null, later)).hasMessageContaining("끝까지");
+		assertThatThrownBy(() -> HttpCimdFetcher.body(stream("HTTP/1.1 2\n00 OK\r\n\r\n{}"), null, later))
+			.hasMessage("답의 첫 줄이 HTTP 모양이 아니에요");
 	}
 
 	@Test
@@ -130,6 +137,31 @@ class CimdClientsTest {
 		};
 		assertThatThrownBy(() -> HttpCimdFetcher.body(slow, null, System.currentTimeMillis() + 200))
 			.hasMessageContaining("시간");
+	}
+
+	@Test
+	void TLS_안에서_조금씩_흘려_보내도_정한_시간에_끊는다() throws Exception {
+		try (ServerSocket server = new ServerSocket(0)) {
+			Thread drip = new Thread(() -> {
+				try (Socket peer = server.accept(); OutputStream out = peer.getOutputStream()) {
+					out.write(new byte[] { 0x16, 0x03, 0x03, 0x3f, (byte) 0xff });
+					while (true) {
+						out.write(0);
+						out.flush();
+						Thread.sleep(100);
+					}
+				}
+				catch (IOException | InterruptedException e) {
+					return;
+				}
+			});
+			drip.setDaemon(true);
+			drip.start();
+			long started = System.currentTimeMillis();
+			assertThatThrownBy(() -> new HttpCimdFetcher(address -> true, server.getLocalPort(), 800)
+				.fetch(URI.create("https://localhost/meta.json"))).hasMessageContaining("시간");
+			assertThat(System.currentTimeMillis() - started).isLessThan(3_000);
+		}
 	}
 
 	@Test

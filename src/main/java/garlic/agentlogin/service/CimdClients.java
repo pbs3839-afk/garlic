@@ -51,6 +51,8 @@ public class CimdClients {
 
 	private static final int URL_MAX = 255;
 
+	private static final int REDIRECTS_MAX = 5;
+
 	private static final Pattern HOST = Pattern.compile("[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+");
 
 	private static final JsonMapper JSON = JsonMapper.builder().build();
@@ -147,19 +149,21 @@ public class CimdClients {
 		}
 		String id = internalId(url);
 		Document document = cached.document();
-		AgentClientDto stored = this.clients.find(id).orElseGet(() -> insert(id, document, now));
-		return new Resolved(new AgentClientDto(id, document.name(), document.redirects(), stored.createdAt(),
-				stored.lastUsedAt()), null);
+		Optional<AgentClientDto> stored = this.clients.find(id);
+		return new Resolved(new AgentClientDto(id, document.name(), document.redirects(),
+				stored.map(AgentClientDto::createdAt).orElse(now), stored.map(AgentClientDto::lastUsedAt).orElse(now)), null);
 	}
 
-	private AgentClientDto insert(String id, Document document, long now) {
+	public void remember(String id, String name, String redirect, long now) {
+		if (!isCimd(id) || this.clients.find(id).isPresent()) {
+			return;
+		}
 		try {
-			this.clients.insert(id, document.name(), document.redirects(), SOURCE, now);
+			this.clients.insert(id, name, List.of(redirect), SOURCE, now);
 		}
 		catch (DataIntegrityViolationException e) {
 			log.info("프로그램 정보 문서 등록이 겹쳐서 있던 것을 씀: 프로그램={}", id);
 		}
-		return this.clients.find(id).orElseThrow();
 	}
 
 	private Cached load(String url, URI uri, long now) {
@@ -207,9 +211,27 @@ public class CimdClients {
 		types.put("grant_types", values(root.get("grant_types")));
 		types.put("response_types", values(root.get("response_types")));
 		AgentClientService.checkTypes(types);
-		List<String> redirects = AgentClientService.redirects(values(root.get("redirect_uris")));
+		List<String> redirects = allowedRedirects(root.get("redirect_uris"));
 		JsonNode name = root.path("client_name");
 		return new Document(AgentClientService.name(name.isString() ? name.asString() : null), redirects);
+	}
+
+	private static List<String> allowedRedirects(JsonNode node) {
+		if (node == null || !node.isArray()) {
+			throw OAuthError.invalidClientMetadata("redirect_uris가 주소 목록이 아니에요.");
+		}
+		List<String> redirects = new ArrayList<>();
+		for (JsonNode item : node) {
+			if (item.isString() && OAuthRules.allowedRedirect(item.asString()) && !redirects.contains(item.asString())
+					&& redirects.size() < REDIRECTS_MAX) {
+				redirects.add(item.asString());
+			}
+		}
+		if (redirects.isEmpty()) {
+			throw OAuthError.invalidClientMetadata(
+					"돌아갈 주소 가운데 받을 수 있는 것이 없어요. 이 컴퓨터의 http 주소나 Claude, Cursor 클라우드의 정해진 주소만 받아요.");
+		}
+		return redirects;
 	}
 
 	private static Object values(JsonNode node) {
