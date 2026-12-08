@@ -7,8 +7,10 @@ import garlic.project.service.OwnerCommand;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.PropertySource;
 
 @SpringBootApplication
+@PropertySource(value = "classpath:mcp-instructions.properties", encoding = "UTF-8")
 public class GarlicApplication {
 
 	public static void main(String[] args) {

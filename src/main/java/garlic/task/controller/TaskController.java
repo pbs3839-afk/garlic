@@ -1,9 +1,12 @@
 package garlic.task.controller;
 
+import java.util.List;
+
 import garlic.common.ApiErrors;
 import garlic.login.dto.SignedIn;
 import garlic.task.dto.TaskChangeRequest;
 import garlic.task.dto.TaskCreateRequest;
+import garlic.task.dto.TaskDatesRequest;
 import garlic.task.dto.TaskListResponse;
 import garlic.task.dto.TaskResponse;
 import garlic.task.service.TaskService;
@@ -28,11 +31,12 @@ public class TaskController {
 		this.service = service;
 	}
 
-	// 할 일 목록을 상태로 걸러서 준다.
+	// 할 일 목록을 상태와 담당자로 걸러서 마감이 가까운 것부터 준다. assignee는 여러 번 적고, unassigned는 담당 없는 일이다.
 	@GetMapping
 	public TaskListResponse list(@RequestAttribute(SignedIn.KEY) SignedIn me, @PathVariable String key,
-			@RequestParam(required = false) String status) {
-		return this.service.list(me, key, status);
+			@RequestParam(required = false) String status, @RequestParam(required = false) List<String> assignee,
+			@RequestParam(defaultValue = "false") boolean unassigned) {
+		return this.service.list(me, key, status, assignee, unassigned);
 	}
 
 	// 할 일을 만든다.
@@ -54,6 +58,13 @@ public class TaskController {
 	public TaskResponse release(@RequestAttribute(SignedIn.KEY) SignedIn me, @PathVariable String key, @PathVariable long id,
 			@RequestBody TaskChangeRequest request) {
 		return this.service.release(me, key, id, request);
+	}
+
+	// 할 일의 시작일과 마감을 고친다.
+	@PostMapping("/{id}/dates")
+	public TaskResponse dates(@RequestAttribute(SignedIn.KEY) SignedIn me, @PathVariable String key, @PathVariable long id,
+			@RequestBody TaskDatesRequest request) {
+		return this.service.dates(me, key, id, request);
 	}
 
 	// 할 일을 끝냄으로 닫는다.

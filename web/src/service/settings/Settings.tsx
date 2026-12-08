@@ -13,15 +13,17 @@ import { Tabs } from '../parts/Tabs';
 import { Undecided } from '../parts/Undecided';
 import { mcpAddress, navigate } from '../app/router';
 import { SettingsClose } from './SettingsClose';
+import { draftOf, pathsChanged, pathsOf, SettingsPaths, type PathsDraft } from './SettingsPaths';
 import { keysOf, SettingsTable } from './SettingsTable';
 
-type Box = 'general' | 'roles' | 'kinds' | 'danger';
+type Box = 'general' | 'roles' | 'kinds' | 'paths' | 'danger';
 type SaveBox = Exclude<Box, 'danger'>;
 
 const MENU: { value: Box; label: string }[] = [
   { value: 'general', label: '일반' },
   { value: 'roles', label: '파트' },
   { value: 'kinds', label: '분류' },
+  { value: 'paths', label: '저장소' },
   { value: 'danger', label: '프로젝트 닫기' },
 ];
 
@@ -42,6 +44,7 @@ export function Settings({ project, onSaved }: { project: ProjectDetail; onSaved
   const [label, setLabel] = useState(project.label);
   const [roles, setRoles] = useState<RoleDef[]>(project.roles);
   const [kinds, setKinds] = useState<KindDef[]>(project.kinds);
+  const [paths, setPaths] = useState<PathsDraft>(() => draftOf(project));
   const [saving, setSaving] = useState<SaveBox | null>(null);
   const [savingFlag, setSavingFlag] = useState<string | null>(null);
   const [failed, setFailed] = useState<Outcome | null>(null);
@@ -60,13 +63,16 @@ export function Settings({ project, onSaved }: { project: ProjectDetail; onSaved
     general: label.trim() !== saved.label,
     roles: namesChanged(roles, saved.roles),
     kinds: namesChanged(kinds, saved.kinds),
+    paths: pathsChanged(paths, saved),
   };
 
   async function send(which: SaveBox, edit: ProjectEdit): Promise<boolean> {
     setFailed(null);
     setDone(null);
     try {
-      setSaved(await api.saveProject(project.key, edit));
+      const next = await api.saveProject(project.key, edit);
+      setSaved(next);
+      if (which === 'paths') setPaths(draftOf(next));
       setSaves((n) => n + 1);
       setDone({ box: which, text: '저장했어요.' });
       onSaved();
@@ -89,6 +95,7 @@ export function Settings({ project, onSaved }: { project: ProjectDetail; onSaved
       roles: which === 'roles' ? roles : saved.roles,
       kinds: which === 'kinds' ? kinds : saved.kinds,
       updatedAt: saved.updatedAt,
+      ...(which === 'paths' ? pathsOf(paths) : {}),
     });
     setSaving(null);
   }
@@ -129,7 +136,7 @@ export function Settings({ project, onSaved }: { project: ProjectDetail; onSaved
 
   return (
     <main className="page settings-page">
-      <PageTitle sub="프로젝트 이름, 에이전트가 쓰는 파트와 분류를 정해요.">설정</PageTitle>
+      <PageTitle sub="프로젝트 이름, 에이전트가 쓰는 파트와 분류, 저장소를 정해요.">설정</PageTitle>
       {!owner && <Callout tone="warn">설정은 주인만 바꿔요. 여기서는 읽기만 할 수 있어요.</Callout>}
 
       <div className="settings-layout">
@@ -245,6 +252,20 @@ export function Settings({ project, onSaved }: { project: ProjectDetail; onSaved
             </Card>
           )}
 
+          {box === 'paths' && (
+            <Card title="저장소" role="tabpanel" id="settings-panel-paths" aria-labelledby="settings-tab-paths">
+              <SettingsPaths project={saved} draft={paths} owner={owner} onChange={setPaths} />
+              {owner && (
+                <div className="settings-save">
+                  <button type="button" className="primary" disabled={!dirty.paths || busy} onClick={() => void save('paths')}>
+                    {saving === 'paths' ? '저장하는 중이에요' : '저장소와 경로 저장'}
+                  </button>
+                </div>
+              )}
+              {outcome('paths')}
+            </Card>
+          )}
+
           {box === 'danger' && (
             <Card title="프로젝트 닫기" className="settings-danger" role="tabpanel" id="settings-panel-danger" aria-labelledby="settings-tab-danger">
               <Callout tone="danger">닫으면 팀원 화면과 에이전트에서 이 프로젝트가 바로 사라져요.</Callout>
@@ -287,7 +308,7 @@ function SettingsHistory({ projectKey, version }: { projectKey: string; version:
     <Card className="settings-history" headingId="settings-history-title" title="바뀐 기록">
       {history.loading && !history.data && <Skeleton rows={2} />}
       {history.error && <LoadError message={history.error} onRetry={history.reload} />}
-      {history.data && history.data.length === 0 && <p className="empty-line">아직 바뀐 것이 없어요. 이름, 파트, 분류를 저장하면 여기에 남아요.</p>}
+      {history.data && history.data.length === 0 && <p className="empty-line">아직 바뀐 것이 없어요. 이름, 파트, 분류, 저장소를 저장하면 여기에 남아요.</p>}
       {history.data && history.data.length > 0 && (
         <Feed small rows={history.data.map((h, index) => ({ key: index, title: h.what, meta: `${h.by} · ${dateTime(h.at)}` }))} />
       )}

@@ -38,7 +38,10 @@ public class PendingRequests {
 		}
 		if (this.requests.size() >= MAX
 				|| this.requests.values().stream().filter(r -> r.source().equals(request.source())).count() >= PER_SOURCE
-				|| this.requests.values().stream().filter(r -> r.clientId().equals(request.clientId())).count() >= PER_CLIENT) {
+				|| (!CimdClients.isCimd(request.clientId()) && !OAuthRules.hostedRedirect(request.redirectUri()) && this.requests.values()
+					.stream()
+					.filter(r -> r.clientId().equals(request.clientId()))
+					.count() >= PER_CLIENT)) {
 			return false;
 		}
 		this.requests.put(id, request);

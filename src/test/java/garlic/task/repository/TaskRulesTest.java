@@ -64,7 +64,7 @@ class TaskRulesTest {
 			이력();
 			작업_중_표시에_잇기();
 			작업_기록에_잇기();
-			return this.s.tests(27);
+			return this.s.tests(28);
 		}
 	}
 
@@ -103,6 +103,8 @@ class TaskRulesTest {
 		this.s.pass("다른 사람이 가져가기", TAKE, "kim", tick(), "kim", tick(), login);
 		this.s.pass("맡은 채로 제목 고치기", "UPDATE tasks SET title='로그인 화면 다듬기', updated_by='kim', updated_at=? WHERE id=?", tick(),
 				login);
+		this.s.pass("맡은 채로 시작일과 마감 고치기",
+				"UPDATE tasks SET start_on='2026-12-08', due_on='2026-12-12', updated_by='kim', updated_at=? WHERE id=?", tick(), login);
 	}
 
 	private void 끝내기와_취소() {

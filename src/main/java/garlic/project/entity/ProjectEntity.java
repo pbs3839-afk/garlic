@@ -1,6 +1,7 @@
 package garlic.project.entity;
 
 import garlic.project.dto.ProjectDto;
+import garlic.project.dto.ProjectPathsDto;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -36,6 +37,12 @@ public class ProjectEntity {
 	@Column(name = "closed_at")
 	private Long closedAt;
 
+	@Column(name = "repos")
+	private String repos;
+
+	@Column(name = "part_paths")
+	private String partPaths;
+
 	protected ProjectEntity() {
 	}
 
@@ -53,6 +60,10 @@ public class ProjectEntity {
 
 	public long updatedAt() {
 		return this.updatedAt;
+	}
+
+	public ProjectPathsDto toPaths() {
+		return ProjectPathsDto.decode(this.repos, this.partPaths);
 	}
 
 }

@@ -8,6 +8,7 @@ import { Callout, ErrorText } from '../parts/Feedback';
 import { OneTimeValue } from '../parts/OneTimeValue';
 import { PageTitle, useDocumentTitle } from '../parts/Page';
 import { Link, mcpAddress, projectPath } from '../app/router';
+import { ConnectHosted } from './ConnectHosted';
 import { ConnectLogins } from './ConnectLogins';
 import { ConnectTeamAgents } from './ConnectTeamAgents';
 import { CheckHint, LoginSetup, RepoSetup, TOOLS, Verified, WaitHint, type Tool } from './ConnectTools';
@@ -95,6 +96,7 @@ export function Connect({ project }: { project: ProjectDetail }) {
           <section className="connect-section" aria-labelledby="login-title">
             <h2 id="login-title">로그인으로 붙기</h2>
             <LoginSetup />
+            <ConnectHosted projectKey={project.key} />
           </section>
 
           <ConnectLogins project={project} />
