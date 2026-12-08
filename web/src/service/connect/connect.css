@@ -10,9 +10,9 @@
 .hosted-start { margin-top: var(--space-8); }
 .hosted-start > h3 { margin: 0 0 var(--space-3); font-size: var(--text-lg); }
 .hosted-start > p { margin: 0 0 var(--space-5); color: var(--ink-2); }
-.hosted-list { list-style: none; margin: 0; padding: 0; }
-.hosted-list > li { padding: var(--space-4) 0; }
-.hosted-list > li + li { border-top: 1px solid var(--line); }
+.connector-address { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4); margin-bottom: var(--space-5); }
+.connector-address code { font-size: var(--text-md); color: var(--navy); background: var(--soft); border: 1px solid var(--line); border-radius: var(--radius-lg);
+  padding: var(--space-4) var(--space-6); overflow-wrap: anywhere; min-width: 0; }
 .hosted-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); }
 
 /* 로그인으로 붙은 연결 */
@@ -44,7 +44,7 @@
 .steps > li.done::before { content: "✓"; background: var(--lime); border-color: var(--lime); color: var(--navy); }
 .steps > li.later > :not(h3):not(.undecided) { opacity: .55; }
 .steps h3 { margin: var(--space-1) 0 var(--space-4); font-size: var(--text-lg); }
-.steps p { margin: 0 0 var(--space-5); color: var(--ink-2); overflow-wrap: anywhere; }
+.steps p:where(:not([class])) { margin: 0 0 var(--space-5); color: var(--ink-2); overflow-wrap: anywhere; }
 .inline-form { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 var(--space-6); }
 .inline-form .grow { flex: 1 1 260px; margin-bottom: 0; }
 .inline-form input[type=text] { height: 44px; border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 0 var(--space-6); width: 100%; }

@@ -4,23 +4,22 @@ import { HOSTED_LABEL, HOSTED_PLACE, HOSTED_RETURN, messageOf, type HostedServic
 import { useService } from '../data/context';
 import { ErrorText, Notice } from '../parts/Feedback';
 
+export const HOSTED_WARNING =
+  '누른 뒤 10분 안에 그 서비스에서 시작한 로그인만 붙일 수 있어요. 누르기 전에 받은 로그인 링크는 붙지 않아요. 누른 뒤에도 남이 보낸 링크는 열지 말고 그 서비스에서 직접 연결해 주세요.';
+
 export function ConnectHosted({ projectKey }: { projectKey: string }) {
   return (
     <div className="hosted-start">
-      <h3>바깥 서비스에서 붙기</h3>
-      <p>
-        Claude 커넥터와 Cursor 클라우드 에이전트는 로그인한 뒤 그 서비스로 돌아가요. 그 서비스에서 연결하기 전에 여기서 시작을 먼저 눌러 주세요.
-        누른 뒤 10분 안에 그 서비스에서 시작한 로그인만 붙일 수 있어요. 누르기 전에 받은 로그인 링크는 붙지 않아요. 누른 뒤에도 남이 보낸 링크는 열지 말고 그 서비스에서 직접 연결해 주세요.
-      </p>
-      <ul className="hosted-list" aria-label="바깥 서비스">
-        <HostedRow projectKey={projectKey} service="claude" />
-        <HostedRow projectKey={projectKey} service="cursor" />
-      </ul>
+      <h3>Cursor 클라우드 에이전트에서 붙기</h3>
+      <p>Cursor 클라우드 에이전트는 로그인한 뒤 Cursor로 돌아가요. Cursor에서 연결하기 전에 여기서 시작을 먼저 눌러 주세요. {HOSTED_WARNING}</p>
+      <div aria-label={HOSTED_RETURN.cursor} role="group">
+        <HostedStart projectKey={projectKey} service="cursor" />
+      </div>
     </div>
   );
 }
 
-function HostedRow({ projectKey, service }: { projectKey: string; service: HostedService }) {
+export function HostedStart({ projectKey, service }: { projectKey: string; service: HostedService }) {
   const { api } = useService();
   const [busy, setBusy] = useState(false);
   const [endsAt, setEndsAt] = useState<number | null>(null);
@@ -40,7 +39,7 @@ function HostedRow({ projectKey, service }: { projectKey: string; service: Hoste
   }
 
   return (
-    <li aria-label={HOSTED_RETURN[service]}>
+    <>
       <div className="hosted-row">
         <b>{HOSTED_RETURN[service]}</b>
         <button type="button" className={endsAt ? '' : 'primary'} disabled={busy} onClick={() => void start()}>
@@ -49,6 +48,6 @@ function HostedRow({ projectKey, service }: { projectKey: string; service: Hoste
       </div>
       {endsAt !== null && <Notice message={`${clock(endsAt)}까지 ${HOSTED_PLACE[service]}에서 연결하고 동의 화면에서 붙여 주세요.`} />}
       <ErrorText message={error} />
-    </li>
+    </>
   );
 }
