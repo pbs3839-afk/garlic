@@ -40,12 +40,6 @@ When a team runs more than one coding agent on the same repository, each agent s
 | Gemini CLI | Configuration provided (`.gemini/settings.json`). Not yet verified against the server |
 | Grok Build | **Planned.** Desktop and cloud agents both support remote MCP servers with OAuth. Cloud-agent sign-in needs a server change that is in progress |
 
-## Screenshots
-
-| Approval queue | Project home | Connect an agent |
-| --- | --- | --- |
-| ![Approval queue](docs/screenshots/review.png) | ![Project home](docs/screenshots/home.png) | ![Connect an agent](docs/screenshots/connect.png) |
-
 ## How it is built
 
 - Server: Java 17+, Spring Boot, Spring AI MCP server (2.0.1), MySQL 8.4 with Flyway migrations (`src/`, `migrations/`)
