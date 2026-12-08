@@ -159,6 +159,7 @@ export function Tasks({ project }: { project: ProjectDetail }) {
             setAdding(false);
             setError('');
             setNotice(`할 일(#${task.id})을 만들었어요. 할 사람이 가져가기를 누르면 담당이 돼요.`);
+            setFilter(FIRST_FILTER);
             list.reload();
           }}
         />

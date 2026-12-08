@@ -223,6 +223,25 @@ describe('만들기', () => {
   });
 });
 
+describe('만든 뒤', () => {
+  test('칩으로 걸러 둔 채 만들어도 처음 조건으로 돌아가 새 일이 보인다', async () => {
+    const { user } = openAt('/p/game/tasks');
+    await screen.findByRole('listitem', { name: 'HUD 그림을 새 글꼴로 바꾸기' });
+    await user.click(within(screen.getByRole('group', { name: '상태' })).getByRole('button', { name: '열림' }));
+    await user.click(within(screen.getByRole('group', { name: '사람' })).getByRole('button', { name: 'choi' }));
+    await screen.findByRole('list', { name: '할 일 1건' });
+
+    await user.click(screen.getAllByRole('button', { name: '할 일 만들기' })[0]);
+    const dialog = screen.getByRole('dialog', { name: '할 일 만들기' });
+    await user.type(within(dialog).getByLabelText('제목(한 줄)'), '새로 만든 일');
+    await user.click(within(dialog).getByRole('button', { name: '만들기' }));
+
+    expect(await screen.findByRole('listitem', { name: '새로 만든 일' })).toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: '상태' })).getByRole('button', { name: '열림' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(screen.getByRole('group', { name: '사람' })).getByRole('button', { name: 'choi' })).toHaveAttribute('aria-pressed', 'false');
+  });
+});
+
 describe('메인 페이지', () => {
   test('지금 고치는 곳에서 할 일 번호로 건 표시는 그 할 일이 같이 보인다', async () => {
     openAt('/p/game');
