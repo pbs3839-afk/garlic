@@ -89,10 +89,10 @@ Claude Code는 `.mcp.json`에 `Authorization` 헤더가 있으면 로그인하�
 | 남이 시작한 로그인을 내가 승인하게 만들기 | 동의 요청은 로그인을 시작한 브라우저의 쿠키에 묶는다. 남이 보낸 동의 링크를 열면 요청이 없다고 나온다. 남이 `/oauth/authorize` 주소를 그대로 보내면 내 브라우저에 새 요청이 생겨 동의 화면이 뜬다. 돌아오는 주소가 localhost면 코드가 내 컴퓨터로 와서 남에게 가지 않는다. 바깥 서비스(Claude, Cursor) 주소면 코드가 그 서비스로 가고, 남이 자기 계정에서 시작한 로그인이면 남의 Claude나 Cursor가 그 코드를 토큰으로 바꿀 수 있다. 그래서 바깥 서비스로 돌아가는 요청은 그 사람이 에이전트 연결 화면에서 그 서비스의 "연결 시작"(`POST /api/projects/{키}/agent-logins/hosted-start/{claude|cursor}`)을 누른 뒤 10분 안에 새로 시작한 것만 붙인다. 시작 표시는 서비스마다 따로다. Claude를 눌렀으면 Cursor 요청은 붙지 않는다. 누르기 전에 만들어진 요청(남이 보낸 링크로 생긴 것)은 누른 뒤에도 붙지 않는다. 시작 표시는 사람과 프로젝트에 묶이고 요청 하나에 묶이지 않는다. 그래서 누른 뒤 10분 안에 남이 보낸 `/oauth/authorize` 주소를 새로 열면 그 요청은 붙일 수 있다. 로그인은 그 서비스가 시작하므로 Garlic이 그 요청이 내 계정에서 왔는지 미리 알 방법이 없다. 이때 막는 것은 동의 화면의 경고와 사람의 판단뿐이다. 화면 안내는 받은 링크를 다시 열지 말고 그 서비스(claude.ai 설정의 커넥터, cursor.com/agents)에서 다시 연결하라고 적는다. 누르지 않았으면 동의 화면에 붙이기 단추가 없고 서버도 `hosted_not_started`로 거절한다. 한 번 붙이면 시작 표시를 지운다. Claude와 Cursor의 콜백이 state를 그 브라우저의 로그인에 묶어 확인하는지(RFC 6749 10.12)는 보지 못했다. 돌아갈 주소에는 쿼리(?)를 받지 않고, 동의 화면에 주소 전체를 보인다 |
 | 동의 화면 속이기(클릭재킹) | 지금의 `frame-ancestors 'none'`로 다른 사이트가 틀에 넣지 못한다. 승인은 세션과 CSRF 헤더가 있는 요청으로만 한다 |
 | 토큰이 로그에 남기 | 토큰, 코드, verifier, 갱신 토큰을 로그와 오류 문장에 넣지 않는다. 토큰 주소의 답은 `Cache-Control: no-store`. 토큰은 주소(쿼리)로 받지 않는다 |
-| 등록 남용 | 동적 등록은 한 곳(IPv6는 /64)에서 한 시간에 10번, 최근 30일에 쓴 등록 1만 개까지. 이름은 100자이고 보이지 않는 글자를 지운다. 돌아오는 주소는 5개까지, localhost와 바깥 서비스(Claude, Cursor)의 정해진 주소만. 30일 쓰지 않은 등록은 받지 않는다 |
-| 맞혀 보기, 모두의 로그인 막기 | 틀린 접근 토큰, 갱신 토큰, 코드는 지금의 `TokenAttempts`로 같이 센다. 기한만 지난 진짜 접근 토큰은 세지 않는다. 동의 전 요청은 한 곳(IPv6는 /64)에 20개, 한 프로그램에 20개까지 |
+| 등록 남용 | 동적 등록은 한 곳(IPv6는 /64)에서 한 시간에 10번(Claude가 내보내는 주소 범위는 범위 전체를 한 곳으로 보고 한 시간에 300번), 최근 30일에 쓴 등록 1만 개까지. 이름은 100자이고 보이지 않는 글자를 지운다. 돌아오는 주소는 5개까지, localhost와 바깥 서비스(Claude, Cursor)의 정해진 주소만. 30일 쓰지 않은 등록은 받지 않는다 |
+| 맞혀 보기, 모두의 로그인 막기 | 틀린 접근 토큰, 갱신 토큰, 코드는 지금의 `TokenAttempts`로 같이 센다. 기한만 지난 진짜 접근 토큰은 세지 않는다. 동의 전 요청은 한 곳(IPv6는 /64)에 20개, 한 프로그램에 20개까지(CIMD 프로그램과 Claude·Cursor로 돌아가는 요청은 여러 사람이 같은 client_id를 쓸 수 있어서 프로그램 한도를 두지 않는다. 두면 남이 그 client_id로 인가 주소를 20번 열어 모두를 10분 막는다). Claude가 내보내는 주소 범위(`garlic.agent-login.shared-sources`, 기본 `160.79.104.0/21`)에서 온 토큰 요청은 주소 대신 프로그램마다 센다. 모르는 프로그램은 한 곳으로 센다. 그 범위의 틀린 갱신 토큰은 세지 않는다. 갱신 토큰을 다른 프로그램이 내면 그 연결을 끊는다(`reuse`). 그 범위의 MCP 호출은 틀린 토큰을 세지 않는다. 토큰은 256비트 무작위라 맞혀 볼 수 없고, 세면 한 사람이 Claude를 쓰는 모두를 막는다 |
 | 자리를 잃은 사람의 토큰 | 자리를 빼는 코드는 `SeatRepository.leave`를 거치고, 그것이 같은 묶음 안에서 그 사람의 연결을 모두 끊는다(2026-11-24 전에는 DB 트리거 `project_people_after_update`). 다시 들어와도 옛 토큰은 살아나지 않는다. 화면에 자리 빼기 기능은 아직 없다 |
-| 바깥 주소 부르기(SSRF) | 동적 등록만 쓰면 서버가 바깥 주소를 부를 일이 없다. CIMD를 넣으면 HTTPS, 공인 주소만, 넘겨주기 따르지 않기, 5KB, 3초로 막는다(정할 것 1) |
+| 바깥 주소 부르기(SSRF) | CIMD(2026-12-08)로 client_id가 https 주소면 서버가 그 문서를 읽는다(`CimdClients`, `HttpCimdFetcher`). 주소는 https, 443 포트, 소문자 호스트 이름(숫자 주소, localhost 안 됨), 경로가 있고 쿼리·조각·사용자 정보·점 경로가 없고 255자까지. 호스트의 모든 주소가 공인이어야 한다(루프백, 사설, 링크 로컬, CGNAT, ULA, 문서용, 멀티캐스트, IPv4 대응 IPv6를 막는다). 프록시를 쓰지 않고, 넘겨주기를 따르지 않고, 연결 3초와 전체 5초, 5KB, 200만 받는다. 이름을 다시 찾아 안쪽 주소로 바꾸는 공격(DNS 리바인딩)은 TLS 인증서 확인이 막는다. 읽은 문서는 1시간, 실패는 1분 기억한다. 기억에 없는 문서 읽기는 한 곳에서 한 시간 20번, 전체 300번까지 |
 
 ## 만드는 방법
 
@@ -111,12 +111,14 @@ Claude Code는 `.mcp.json`에 `Authorization` 헤더가 있으면 로그인하�
 | `garlic/agentlogin/service/HostedService`, `HostedStarts` | 바깥 서비스(Claude, Cursor)와 그 돌아갈 주소, 사람·프로젝트·서비스마다 10분 동안 한 번 쓰는 연결 시작 표시. 서버 메모리에만 둔다 |
 | `garlic/agentlogin/service/OAuthRules` | 받는 곳에서 프로젝트 읽기, 돌아갈 주소 확인(RFC 8252의 포트 예외, 바깥 서비스의 정해진 주소), 범위, PKCE S256. DB 없이 돈다 |
 | `controller/OAuthMetadataController` | `/.well-known/oauth-protected-resource/p/{키}/mcp`, `/.well-known/oauth-authorization-server` |
-| `controller/ClientRegistrationController`, `service/AgentClientService` | `POST /oauth/register`. 한 곳에서 한 시간에 10번(`garlic.agent-login.register-per-hour`), 전체 1만 개 |
+| `controller/ClientRegistrationController`, `service/AgentClientService` | `POST /oauth/register`. 한 곳에서 한 시간에 10번(`garlic.agent-login.register-per-hour`), Claude 주소 범위는 범위 전체로 300번(`garlic.agent-login.shared-register-per-hour`), 전체 1만 개 |
+| `service/CimdClients`, `service/HttpCimdFetcher` | client_id가 https 주소인 프로그램(CIMD). 문서를 읽고 확인해 `agent_clients`에 `cimd_` + 주소의 SHA-256(base64url)으로 처음 본 이름과 주소를 남긴다. 등록 줄은 바꿀 수 없어서 문서가 바뀌면 동의 화면과 돌아갈 주소 확인은 새 문서를, 연결 목록의 이름은 처음 본 이름을 쓴다. `cimd_`로 시작하는 client_id를 직접 보내면 모르는 프로그램이다 |
+| `garlic/auth/SharedSources` | 여러 사람이 같이 쓰는 바깥 서비스의 내보내는 주소 범위. 기본은 Claude의 `160.79.104.0/21`이고 `garlic.agent-login.shared-sources`로 바꾼다 |
 | `controller/AuthorizeController` | `GET /oauth/authorize`. 프로그램과 돌아갈 주소가 틀리면 돌려보내지 않고 이 서버의 쪽에 이유를 보인다. 맞으면 `/connect-agent?request=값`으로 보낸다 |
 | `controller/ConsentController`, `service/ConsentService` | 동의 화면이 부르는 `GET /api/agent-login/requests/{값}`, `POST .../approve`, `POST .../deny`. 로그인 세션과 CSRF 헤더로 지킨다 |
 | `controller/TokenController`, `service/AgentLoginService` | `POST /oauth/token`(코드, 갱신), `POST /oauth/revoke`. 폼만 받고, 주소에 붙인 값과 두 번 온 값과 `client_secret`을 받지 않는다. 코드 교환과 갱신 모두 `resource`가 있어야 하고, 코드나 연결에 묶인 프로젝트의 MCP 주소와 같아야 한다 |
 | `controller/AgentConnectionController`, `service/AgentConnectionService` | `GET /api/projects/{키}/agent-logins`, `POST .../agent-logins/{번호}/revoke`. 주인은 모두의 것, 나머지는 내 것 |
-| `service/PendingRequests`, `service/IssuedCodes` | 동의 전 요청(10분, 한 곳 20개, 한 프로그램 20개)과 인증 코드(1분, 한 번). 서버 메모리 |
+| `service/PendingRequests`, `service/IssuedCodes` | 동의 전 요청(10분, 한 곳 20개, 한 프로그램 20개. CIMD 프로그램과 Claude·Cursor로 돌아가는 요청은 프로그램 한도가 없다)과 인증 코드(1분, 한 번). 서버 메모리 |
 | `auth/TokenFilter` | `garlic_t_` 토큰을 `agent_logins`에서 찾는다. 401에 `resource_metadata`를 싣는다. `claims` 토큰은 `/claims/check`만 연다. 화면 주소(`/p/{키}/tasks` 같은 것)는 2026-11-20부터 서버까지 오지 않고 앞단 Nginx가 화면 파일로 준다 |
 | `deploy/nginx/templates/routes.conf.template` | `/connect-agent`에 화면 파일을 준다. 2026-11-20 전에는 서버의 `ServicePage`가 줬다(결정 #25, #26) |
 | `web/src/service/connect/ConnectAgent.tsx` | 동의 화면. 아래 "동의 화면"대로다. `redirectTo`가 이 컴퓨터 주소일 때만 옮겨 간다(`web/src/service/connect/agentLogin.ts`) |
@@ -213,13 +215,14 @@ Codex(GPT-5.6 Terra)로 한 읽기 전용 검토에서 낮음 1건이 나왔다.
 - 훅의 갱신 요청이 서버에 닿은 뒤 응답 없이 끊기면(제한 10초) 항목을 그대로 두고 다음 수정 때 다시 갱신한다. 서버가 이미 바꿨다면 새 토큰은 잃은 것이라 다음 갱신이 거절되고 다시 로그인해야 한다.
 - 기존 문제(이번 변경 밖): `.mcp.json`이 localhost의 아무 포트나 가리키면 훅이 `GARLIC_SERVER` 확인 없이 `GARLIC_TOKEN`을 보낸다. 그 포트를 쓰는 다른 개발 서버가 토큰을 받을 수 있다.
 - 훅 로그인의 로그아웃 명령은 없다. 연결은 화면에서 끊는다.
-- Cursor 클라우드 에이전트의 등록, 토큰, MCP 호출은 Cursor 서버의 주소에서 온다. 틀린 토큰 횟수(`TokenAttempts`)와 등록 한도(한 시간 10번)는 보낸 주소로 센다. 여러 사람이 Cursor를 같이 쓰면 이 한도를 같이 쓰고, 한 사람의 틀린 토큰 되풀이가 다른 사람의 Cursor 연결까지 막을 수 있다. 동의 전 요청은 사람의 브라우저가 열어서 주소 한도(한 곳 20개)는 나눠 쓰지 않는다. 그런데 프로그램 한도(client_id 하나에 20개)는 Cursor가 모든 사람에게 같은 client_id를 쓰면 같이 쓴다. 그러면 남이 그 client_id로 인가 주소를 20번 열어 10분 동안 모두의 Cursor 로그인을 막을 수 있다(다음 PR에서 바깥 서비스로 돌아가는 요청은 프로그램 한도에서 뺀다). Cursor가 내보내는 주소가 여럿인지, 등록을 사람마다 하는지는 보지 못했다.
+- Cursor 클라우드 에이전트의 등록, 토큰, MCP 호출은 Cursor 서버의 주소에서 온다. 틀린 토큰 횟수(`TokenAttempts`)와 등록 한도(한 시간 10번)는 보낸 주소로 센다. 여러 사람이 Cursor를 같이 쓰면 이 한도를 같이 쓰고, 한 사람의 틀린 토큰 되풀이가 다른 사람의 Cursor 연결까지 막을 수 있다. 동의 전 요청은 사람의 브라우저가 열어서 주소 한도(한 곳 20개)는 나눠 쓰지 않는다. Cursor로 돌아가는 요청은 2026-12-08부터 프로그램 한도(client_id 하나에 20개)에서 뺐다. 같은 client_id를 모두가 쓰면 남이 그 client_id로 인가 주소를 20번 열어 모두를 막을 수 있어서다. Cursor가 내보내는 주소가 여럿인지, 등록을 사람마다 하는지는 보지 못했다. Claude는 2026-12-08에 내보내는 주소 범위(`160.79.104.0/21`, Claude 문서)를 따로 세게 했다. Cursor의 범위를 알게 되면 `garlic.agent-login.shared-sources`에 더한다.
+- claude.ai가 CIMD를 쓰는지, 쓴다면 문서 주소가 무엇인지는 문서에 없다. Claude Code는 `https://claude.ai/oauth/claude-code-client-metadata`를 쓴다고 적혀 있다. 배포한 뒤 로그의 "에이전트 로그인 요청" 줄의 프로그램 값이 `cimd_`로 시작하는지 본다.
 
 ## 정한 것 (2026-11-18, 모두 추천대로)
 
 | # | 정할 것 | 추천 | 다른 안 |
 | --- | --- | --- | --- |
-| 1 | 클라이언트 등록 | 동적 등록(DCR)만. 세 도구 모두 된다. 서버가 바깥 주소를 부르지 않는다 | CIMD도 같이(규격이 권하는 방식, Codex가 먼저 쓴다. 서버가 바깥 주소를 불러서 SSRF 대책이 필요하다) / 화면에서 클라이언트 ID를 미리 발급 |
+| 1 | 클라이언트 등록 | 동적 등록(DCR)만. 세 도구 모두 된다. 서버가 바깥 주소를 부르지 않는다. 2026-12-08에 CIMD도 받기로 바꿨다. claude.ai는 같은 주소에서 여러 사람의 등록이 와서 DCR 한도에 걸린다. SSRF 대책은 위 표에 있다 | 화면에서 클라이언트 ID를 미리 발급 |
 | 2 | 돌아오는 주소 | localhost만. 명령줄 도구만 붙는다. 2026-12-07에 Cursor 클라우드 에이전트, 2026-12-08에 Claude(claude.ai, claude.com)의 주소를 허락 목록으로 더했다 | 아무 https 주소나 받는다 |
 | 3 | 기한 | 접근 1시간, 갱신 30일(안 쓰면), 다시 로그인 90일 | 다른 값 |
 | 4 | 저장 | 새 표 둘(`agent_clients`, `agent_logins`) | `members`에 넣는다(위 이유로 맞지 않는다) |

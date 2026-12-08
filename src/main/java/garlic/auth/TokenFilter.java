@@ -44,6 +44,8 @@ public class TokenFilter extends OncePerRequestFilter {
 
 	private final TokenAttempts attempts;
 
+	private final SharedSources shared;
+
 	private final MemberRepository members;
 
 	private final AgentLoginRepository agentLogins;
@@ -54,10 +56,11 @@ public class TokenFilter extends OncePerRequestFilter {
 
 	private final Clock clock;
 
-	public TokenFilter(TokenRegistry tokens, TokenAttempts attempts, MemberRepository members, AgentLoginRepository agentLogins,
-			ProjectRepository projects, LoginSettings settings, Clock clock) {
+	public TokenFilter(TokenRegistry tokens, TokenAttempts attempts, SharedSources shared, MemberRepository members,
+			AgentLoginRepository agentLogins, ProjectRepository projects, LoginSettings settings, Clock clock) {
 		this.tokens = tokens;
 		this.attempts = attempts;
+		this.shared = shared;
 		this.members = members;
 		this.agentLogins = agentLogins;
 		this.projects = projects;
@@ -95,7 +98,8 @@ public class TokenFilter extends OncePerRequestFilter {
 		String rest = (matcher.group(2) == null) ? "" : matcher.group(2);
 
 		String source = request.getRemoteAddr();
-		long wait = this.attempts.blockedSeconds(source);
+		boolean counted = !this.shared.shared(source);
+		long wait = counted ? this.attempts.blockedSeconds(source) : 0;
 		if (wait > 0) {
 			response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(wait));
 			reject(response, 429, "too_many_attempts", "이 주소에서 틀린 토큰이 여러 번 와서 잠시 막았어요. " + ((wait + 59) / 60)
@@ -113,7 +117,7 @@ public class TokenFilter extends OncePerRequestFilter {
 		}
 		String token = header.substring(BEARER.length()).trim();
 		if (token.startsWith(OAuthRules.ACCESS_PREFIX)) {
-			byAgentLogin(request, response, chain, project, rest, token, source);
+			byAgentLogin(request, response, chain, project, rest, token, counted ? source : null);
 			return;
 		}
 		TokenRegistry.Found found = (token.length() > TOKEN_MAX) ? new TokenRegistry.Found(Optional.empty(), false)
@@ -122,7 +126,7 @@ public class TokenFilter extends OncePerRequestFilter {
 		if (member.isEmpty() && !found.elsewhere()) {
 			response.setHeader(HttpHeaders.WWW_AUTHENTICATE, challenge(request, project, "invalid_token"));
 			refused(request, "token_invalid");
-			if (this.attempts.failed(source)) {
+			if (counted && this.attempts.failed(source)) {
 				log.warn("토큰을 여러 번 틀린 곳을 막기 시작: 보낸 곳={}", source);
 			}
 			reject(response, HttpServletResponse.SC_UNAUTHORIZED, "token_invalid",
@@ -162,7 +166,7 @@ public class TokenFilter extends OncePerRequestFilter {
 			response.setHeader(HttpHeaders.WWW_AUTHENTICATE, challenge(request, project, "invalid_token"));
 			refused(request, "login_token_invalid");
 			boolean known = token.length() <= TOKEN_MAX && this.agentLogins.knownAccess(Tokens.hash(token));
-			if (!known && this.attempts.failed(source)) {
+			if (!known && source != null && this.attempts.failed(source)) {
 				log.warn("토큰을 여러 번 틀린 곳을 막기 시작: 보낸 곳={}", source);
 			}
 			reject(response, HttpServletResponse.SC_UNAUTHORIZED, "token_invalid",

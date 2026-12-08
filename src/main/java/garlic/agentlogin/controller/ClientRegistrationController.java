@@ -10,6 +10,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import garlic.agentlogin.service.AgentClientService;
 import garlic.agentlogin.service.OAuthError;
 import garlic.agentlogin.service.OAuthRules;
+import garlic.auth.SharedSources;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,10 +30,13 @@ public class ClientRegistrationController {
 
 	private final AgentClientService clients;
 
+	private final SharedSources shared;
+
 	private final Clock clock;
 
-	public ClientRegistrationController(AgentClientService clients, Clock clock) {
+	public ClientRegistrationController(AgentClientService clients, SharedSources shared, Clock clock) {
 		this.clients = clients;
+		this.shared = shared;
 		this.clock = clock;
 	}
 
@@ -41,7 +45,9 @@ public class ClientRegistrationController {
 	public ResponseEntity<Map<String, Object>> register(HttpServletRequest request,
 			@RequestBody Map<String, Object> body) {
 		long now = this.clock.millis();
-		String source = OAuthRules.sourceKey(request.getRemoteAddr());
+		String source = this.shared.rangeOf(request.getRemoteAddr())
+			.map(AgentClientService::sharedSource)
+			.orElseGet(() -> OAuthRules.sourceKey(request.getRemoteAddr()));
 		List<String> redirects = AgentClientService.redirects(body.get("redirect_uris"));
 		String name = AgentClientService.name(body.get("client_name"));
 		AgentClientService.checkTypes(body);
