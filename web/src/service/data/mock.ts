@@ -638,8 +638,8 @@ export function createServiceMock(options: {
       throw new ApiError(400, 'invalid', '같은 파트 경로가 두 번 있어요. 하나를 지워 주세요.');
     }
     for (const row of partPaths) {
-      if (!roles.some((r) => r.key === row.role)) {
-        throw new ApiError(400, 'invalid', `파트 경로 ${row.path}의 파트(${row.role || '빈 값'})가 이 프로젝트에 없어요. 파트를 골라 주세요.`);
+      if (!roles.some((r) => r.key === row.role && r.active)) {
+        throw new ApiError(400, 'invalid', `파트 경로 ${row.path}의 파트(${row.role || '빈 값'})가 이 프로젝트에 없거나 꺼져 있어요. 켜 둔 파트를 골라 주세요.`);
       }
     }
   }

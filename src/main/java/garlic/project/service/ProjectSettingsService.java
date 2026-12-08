@@ -9,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import garlic.common.ApiError;
 import garlic.common.Inputs;
@@ -44,6 +45,8 @@ public class ProjectSettingsService {
 
 	private static final Pattern PATH = Pattern.compile("^\\S{1,200}$");
 
+	private static final Pattern USER_INFO = Pattern.compile("^[A-Za-z][A-Za-z0-9+.-]*://[^/]*@");
+
 	static final int REPOS_MAX = 10;
 
 	static final int PART_PATHS_MAX = 50;
@@ -74,7 +77,8 @@ public class ProjectSettingsService {
 		Map<String, RoleDto> roles = roles(request.roles());
 		Map<String, KindDto> kinds = kinds(request.kinds());
 		List<String> repos = (request.repos() == null) ? null : repos(request.repos());
-		List<PartPathDto> partPaths = (request.partPaths() == null) ? null : partPaths(request.partPaths(), roles.keySet());
+		List<PartPathDto> partPaths = (request.partPaths() == null) ? null
+				: partPaths(request.partPaths(), roles.values().stream().filter(RoleDto::active).map(RoleDto::key).collect(Collectors.toSet()));
 
 		this.transaction.executeWithoutResult(tx -> {
 			this.people.lockProject(key);
@@ -189,7 +193,7 @@ public class ProjectSettingsService {
 			String path = path(row.path(), "파트 경로");
 			String role = Inputs.text(row.role());
 			if (!roleKeys.contains(role)) {
-				throw ApiError.invalid("파트 경로 " + path + "의 파트(" + (role.isEmpty() ? "빈 값" : role) + ")가 이 프로젝트에 없어요. 파트를 골라 주세요.");
+				throw ApiError.invalid("파트 경로 " + path + "의 파트(" + (role.isEmpty() ? "빈 값" : role) + ")가 이 프로젝트에 없거나 꺼져 있어요. 켜 둔 파트를 골라 주세요.");
 			}
 			if (paths.stream().anyMatch(p -> p.path().equals(path))) {
 				throw ApiError.invalid("파트 경로 " + path + "가 두 번 있어요. 하나를 지워 주세요.");
@@ -203,6 +207,9 @@ public class ProjectSettingsService {
 		String path = Inputs.text(given);
 		if (!PATH.matcher(path).matches()) {
 			throw ApiError.invalid(what + "(" + (path.isEmpty() ? "빈 값" : path) + ")는 띄어쓰기 없이 200자까지 적어 주세요. 예: github.com/team/game, web/");
+		}
+		if (Secrets.looksLikeSecret(path) || USER_INFO.matcher(path).find()) {
+			throw ApiError.invalid(what + "에 비밀 값이나 계정이 들어 있는 것 같아요. github.com/team/game처럼 주소만 적어 주세요.");
 		}
 		return path;
 	}

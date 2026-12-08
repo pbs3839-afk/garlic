@@ -123,7 +123,7 @@ describe('저장소와 파트 경로', () => {
     await user.click(within(panel()).getByRole('button', { name: '경로 더하기' }));
     await user.type(within(panel()).getByLabelText('1번째 경로'), 'server/');
     await user.click(within(panel()).getByRole('button', { name: '저장소와 경로 저장' }));
-    expect(await within(panel()).findByText('파트 경로 server/의 파트(빈 값)가 이 프로젝트에 없어요. 파트를 골라 주세요.')).toHaveAttribute(
+    expect(await within(panel()).findByText('파트 경로 server/의 파트(빈 값)가 이 프로젝트에 없거나 꺼져 있어요. 켜 둔 파트를 골라 주세요.')).toHaveAttribute(
       'role',
       'alert',
     );

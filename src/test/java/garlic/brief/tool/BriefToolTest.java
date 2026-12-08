@@ -25,7 +25,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT,
-		properties = "garlic.tokens=kim:test-token-kim:b1|b2|b3|b4|b5|b6|b7|b8|b9|b10|b11|b12|b13|b14|b15|b16|b17,"
+		properties = "garlic.tokens=kim:test-token-kim:b1|b2|b3|b4|b5|b6|b7|b8|b9|b10|b11|b12|b13|b14|b15|b16|b17|b18,"
 				+ "lee:test-token-lee:b1|b2|b3|b4|b5|b6|b7|b8|b9")
 class BriefToolTest {
 
@@ -382,11 +382,14 @@ class BriefToolTest {
 			.contains("파트 경로를 정하지 않았다").doesNotContain("## 지켜야 할 것");
 
 		this.jdbc.update("UPDATE projects SET repos = ?, part_paths = ? WHERE `key` = ?",
-				"github.com/team/game\ngithub.com/team/web", "web/\tfrontend\ngithub.com/team/game\tbackend", "b16");
+				"github.com/team/game\ngithub.com/team/web", "web/\tfrontend\ngithub.com/team/game\tbackend\ndocs/\tdocs", "b16");
+		this.jdbc.update("UPDATE roles SET active = 0, updated_by = 'lead', updated_at = ? WHERE project = 'b16' AND `key` = 'docs'",
+				this.now);
 		ToolResult chosen = this.mcp.callTool("b16", KIM, session, "brief", Map.of("role", " "));
 		assertThat(chosen.text()).contains("- 이 프로젝트의 저장소: github.com/team/game, github.com/team/web")
 			.contains("- 파트 경로: web/ → frontend, github.com/team/game → backend")
-			.contains("가장 길게 겹치는 파트 경로");
+			.contains("가장 길게 겹치는 파트 경로")
+			.doesNotContain("docs/ → docs");
 
 		String text = brief("b16", "backend", null);
 		assertThat(text).contains("역할: backend").contains("- 이 프로젝트의 저장소: github.com/team/game, github.com/team/web")
@@ -395,11 +398,35 @@ class BriefToolTest {
 	}
 
 	@Test
+	void 저장소와_파트_경로가_길어도_머리말에는_정한_만큼만_싣고_6000자를_지킨다() throws Exception {
+		project("b18");
+		StringBuilder repos = new StringBuilder();
+		StringBuilder parts = new StringBuilder();
+		for (int i = 0; i < 50; i++) {
+			if (i < 10) {
+				repos.append(i == 0 ? "" : "\n").append("github.com/team/").append("r".repeat(180)).append(i);
+			}
+			parts.append(i == 0 ? "" : "\n").append("p".repeat(190)).append(i).append("/\tbackend");
+		}
+		this.jdbc.update("UPDATE projects SET repos = ?, part_paths = ? WHERE `key` = 'b18'", repos.toString(), parts.toString());
+
+		String text = brief("b18", "backend", null);
+		assertThat(text.length()).isLessThanOrEqualTo(6000);
+		String header = text.substring(0, text.indexOf("## 내가 맡은 일"));
+		assertThat(header.length()).isLessThan(1200);
+		assertThat(header).contains("- 파트 경로: ").contains("개(role 없이 brief를 부르거나 화면의 설정 → 저장소에서 본다)");
+
+		String session = this.mcp.openSession("b18", KIM);
+		String chosen = this.mcp.callTool("b18", KIM, session, "brief", Map.of()).text();
+		assertThat(chosen.length()).isLessThan(5_000);
+	}
+
+	@Test
 	void MCP_연결을_열면_서버_안내에_brief부터_부르라고_적혀_있다() throws Exception {
 		project("b17");
 		HttpResponse<String> response = this.mcp.post("b17", KIM, null, McpTestClient.INITIALIZE);
 		assertThat(this.mcp.result(response).get("instructions").asString()).contains("brief")
-			.contains("role 없이")
+			.contains("role 없이 brief")
 			.contains("claim_area")
 			.contains("log_work");
 	}

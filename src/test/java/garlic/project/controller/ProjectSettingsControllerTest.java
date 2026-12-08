@@ -250,13 +250,13 @@ class ProjectSettingsControllerTest {
 		assertThat(before.get("partPaths")).isEmpty();
 
 		HttpResponse<String> saved = boss.patch("/api/projects/set7", edit(before, body -> {
-			body.put("repos", List.of(" github.com/team/game ", "github.com/team/web"));
+			body.put("repos", List.of(" github.com/team/game ", "git@github.com:team/web.git"));
 			body.put("partPaths", List.of(Map.of("path", "web/", "role", "frontend"),
 					Map.of("path", "github.com/team/game", "role", "backend")));
 		}));
 		assertThat(saved.statusCode()).as(saved.body()).isEqualTo(200);
 		JsonNode after = boss.json(saved);
-		assertThat(after.get("repos").toString()).isEqualTo("[\"github.com/team/game\",\"github.com/team/web\"]");
+		assertThat(after.get("repos").toString()).isEqualTo("[\"github.com/team/game\",\"git@github.com:team/web.git\"]");
 		assertThat(after.get("partPaths").get(0).get("path").asString()).isEqualTo("web/");
 		assertThat(after.get("partPaths").get(0).get("role").asString()).isEqualTo("frontend");
 		assertThat(after.get("partPaths").get(1).get("role").asString()).isEqualTo("backend");
@@ -277,6 +277,7 @@ class ProjectSettingsControllerTest {
 	}
 
 	@Test
+	@SuppressWarnings("unchecked")
 	void 틀린_저장소와_파트_경로는_400으로_거절한다() throws Exception {
 		Browser boss = signedIn("boss@garlic.test");
 		JsonNode read = create(boss, "set8");
@@ -293,7 +294,13 @@ class ProjectSettingsControllerTest {
 				body -> body.put("partPaths", List.of(Map.of("path", "web/", "role", ""))),
 				body -> body.put("partPaths", List.of(Map.of("path", "web/", "role", "frontend"),
 						Map.of("path", "web/", "role", "backend"))),
-				body -> body.put("partPaths", List.of(Map.of("path", "x".repeat(201), "role", "backend"))));
+				body -> body.put("partPaths", List.of(Map.of("path", "x".repeat(201), "role", "backend"))),
+				body -> body.put("repos", List.of("https://x-access-token:secret-value@github.com/team/game.git")),
+				body -> body.put("repos", List.of("github.com/team/ghp_" + "a".repeat(36))),
+				body -> {
+					row(body, "roles", "docs").put("active", false);
+					body.put("partPaths", List.of(Map.of("path", "docs/", "role", "docs")));
+				});
 		for (Consumer<Map<String, Object>> change : wrong) {
 			assertThat(error(boss.patch("/api/projects/set8", edit(read, change)), 400)).isEqualTo("invalid");
 		}
