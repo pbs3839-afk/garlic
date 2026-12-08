@@ -58,6 +58,11 @@ public class TaskRepository {
 	}
 
 	@Transactional(readOnly = true)
+	public List<String> takenAssignees(String project) {
+		return this.tasks.findTakenAssignees(project);
+	}
+
+	@Transactional(readOnly = true)
 	public List<TaskDto> takenBy(String project, String assignee) {
 		return this.tasks.findByProjectAndAssigneeAndStatusOrderByTakenAtDescIdDesc(project, assignee, TaskStatus.TAKEN)
 			.stream()

@@ -32,6 +32,9 @@ interface TaskJpaRepository extends JpaRepository<TaskEntity, Long> {
 			@Param("anyone") boolean anyone, @Param("names") List<String> names, @Param("unassigned") boolean unassigned,
 			org.springframework.data.domain.Limit limit);
 
+	@Query("select distinct t.assignee from TaskEntity t where t.project = :project and t.status = 'taken' order by t.assignee")
+	List<String> findTakenAssignees(@Param("project") String project);
+
 	List<TaskEntity> findByProjectAndAssigneeAndStatusOrderByTakenAtDescIdDesc(String project, String assignee,
 			String status);
 

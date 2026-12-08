@@ -1165,7 +1165,12 @@ export function createServiceMock(options: {
       return {
         me: seat?.name ?? me().name,
         canManage: myRole(project) !== 'member',
-        people: project.people.filter((p) => p.status === 'active').map((p) => p.name),
+        people: [
+          ...new Set([
+            ...project.people.filter((p) => p.status === 'active').map((p) => p.name),
+            ...tasks.filter((t) => t.project === key && t.status === 'taken' && t.assignee !== null).map((t) => t.assignee as string),
+          ]),
+        ],
         tasks: chosen.map(taskView),
       };
     },

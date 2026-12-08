@@ -268,6 +268,12 @@ class TaskControllerTest {
 		assertThat(error(team.kim().get("/api/projects/tasks9/tasks?" + many), 400)).isEqualTo("invalid");
 		assertThat(kims.get("assignee").asString()).isEqualTo("kim");
 		assertThat(late).isPositive();
+
+		this.jdbc.update("UPDATE project_people SET status = 'left' WHERE project = 'tasks9' AND name = 'lee'");
+		JsonNode afterLeave = ok(team.kim().get("/api/projects/tasks9/tasks"));
+		assertThat(afterLeave.get("people").valueStream().map(JsonNode::asString).toList())
+			.containsExactlyInAnyOrder("boss", "kim", "han", "lee");
+		assertThat(titles(ok(team.kim().get("/api/projects/tasks9/tasks?assignee=lee")))).containsExactly("가까운 마감");
 	}
 
 	private static java.util.List<String> titles(JsonNode list) {

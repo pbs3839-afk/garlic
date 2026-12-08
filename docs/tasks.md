@@ -64,7 +64,7 @@
 
 | 주소 | 하는 일 |
 | --- | --- |
-| `GET /tasks?status=&assignee=&unassigned=` | 목록 `{ me, canManage, people, tasks }`. `status`는 쉼표로 여럿을 적고, 비우면 열림과 맡음이다. `assignee`는 담당자 이름을 하나씩 여러 번 적고(50명까지), `unassigned=true`는 담당 없는 일이다. 둘 다 없으면 담당과 상관없이 모두다. `people`은 프로젝트에 들어와 있는 사람의 이름이다. 열린 일과 맡은 일은 마감이 가까운 것부터(마감 없으면 뒤), 끝났거나 취소한 일은 그 뒤에 최근에 닫은 것부터 준다. 각 할 일에 지금 걸린 작업 중 표시(`claims`)와 최근 작업 기록 3건(`logs`)을 붙인다. 한 번에 100건까지 |
+| `GET /tasks?status=&assignee=&unassigned=` | 목록 `{ me, canManage, people, tasks }`. `status`는 쉼표로 여럿을 적고, 비우면 열림과 맡음이다. `assignee`는 담당자 이름을 하나씩 여러 번 적고(50명까지), `unassigned=true`는 담당 없는 일이다. 둘 다 없으면 담당과 상관없이 모두다. `people`은 프로젝트에 들어와 있는 사람의 이름이고, 나간 뒤에도 맡은 일이 남은 사람의 이름을 뒤에 더한다(나가도 맡은 일은 풀리지 않아서다). 열린 일과 맡은 일은 마감이 가까운 것부터(마감 없으면 뒤), 끝났거나 취소한 일은 그 뒤에 최근에 닫은 것부터 준다. 각 할 일에 지금 걸린 작업 중 표시(`claims`)와 최근 작업 기록 3건(`logs`)을 붙인다. 한 번에 100건까지 |
 | `POST /tasks` | 만들기 `{ title, body, role, startOn, dueOn }`. 날짜는 `2026-12-01` 모양 |
 | `POST /tasks/{id}/dates` | 날짜 고치기 `{ startOn, dueOn, updatedAt }`. 비운 날짜는 날짜 없음이 된다. 끝내기와 같이 담당자, 만든 사람, 주인과 승인자가 하고, 이력에 `edit`으로 남는다(할 일 #68) |
 | `POST /tasks/{id}/take` | 가져가기 `{ updatedAt }` |

@@ -97,7 +97,8 @@ public class TaskService {
 		if (names.size() > PEOPLE_MAX) {
 			throw ApiError.invalid("담당자는 한 번에 " + PEOPLE_MAX + "명까지 골라 주세요.");
 		}
-		List<String> people = this.people.active(key).stream().map(PersonDto::name).toList();
+		List<String> people = new ArrayList<>(this.people.active(key).stream().map(PersonDto::name).toList());
+		this.tasks.takenAssignees(key).stream().filter(name -> !people.contains(name)).forEach(people::add);
 		List<TaskDto> found = this.tasks.list(key, statuses, new TaskPeople(names, unassigned), LIST_MAX);
 		return new TaskListResponse(seat.name(), seat.approves(), people, views(key, found));
 	}

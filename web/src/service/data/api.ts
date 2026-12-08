@@ -240,7 +240,7 @@ export interface Task {
 export interface TaskList {
   me: string;
   canManage: boolean;
-  /** 이 프로젝트에 들어와 있는 사람의 이름. 담당자 필터의 칩이 된다. */
+  /** 이 프로젝트에 들어와 있는 사람과, 나간 뒤에도 맡은 일이 남은 사람의 이름. 담당자 필터의 칩이 된다. */
   people: string[];
   tasks: Task[];
 }
