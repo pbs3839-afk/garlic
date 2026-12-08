@@ -39,6 +39,8 @@ public class CimdClients {
 
 	static final long BAD_LIFE = 60_000L;
 
+	static final long STALE_LIFE = 24 * 3600_000L;
+
 	static final int FETCH_PER_SOURCE = 20;
 
 	static final int FETCH_PER_HOUR = 300;
@@ -61,14 +63,16 @@ public class CimdClients {
 	record Document(String name, List<String> redirects) {
 	}
 
-	private record Cached(Document document, String problem, long until) {
+	private record Cached(Document document, String problem, long until, boolean unread) {
 	}
 
 	private final CimdFetcher fetcher;
 
 	private final AgentClientRepository clients;
 
-	private final Map<String, Cached> cache = new LinkedHashMap<>();
+	private final Map<String, Cached> cache = new LinkedHashMap<>(16, 0.75f, true);
+
+	private final Map<String, Cached> good = new LinkedHashMap<>(16, 0.75f, true);
 
 	private final Map<String, Deque<Long>> fetches = new HashMap<>();
 
@@ -124,12 +128,19 @@ public class CimdClients {
 			return new Resolved(null, "client_id가 https 주소지만 정해진 모양이 아니에요. 에이전트를 만든 곳에 알려 주세요.");
 		}
 		Cached cached = cached(url, now);
-		if (cached == null) {
-			if (!allowFetch(source, now)) {
-				return new Resolved(null, "프로그램 정보 문서를 너무 자주 읽었어요. 한 시간 뒤에 다시 해 주세요.");
-			}
+		if (cached == null && allowFetch(source, now)) {
 			cached = load(url, uri.get(), now);
 			store(url, cached);
+		}
+		if (cached == null || cached.unread()) {
+			Cached good = lastGood(url, now);
+			if (good != null) {
+				log.warn("프로그램 정보 문서를 새로 읽지 못해 전에 받은 것을 씀: 호스트={}", uri.get().getHost());
+				cached = good;
+			}
+			else if (cached == null) {
+				return new Resolved(null, "프로그램 정보 문서를 너무 자주 읽었어요. 한 시간 뒤에 다시 해 주세요.");
+			}
 		}
 		if (cached.document() == null) {
 			return new Resolved(null, cached.problem());
@@ -158,14 +169,16 @@ public class CimdClients {
 		}
 		catch (IOException e) {
 			log.warn("프로그램 정보 문서를 읽지 못함: 호스트={} 이유={}", uri.getHost(), e.getMessage());
-			return new Cached(null, "프로그램 정보 문서(" + uri.getHost() + ")를 읽지 못했어요. 잠시 뒤에 다시 해 주세요.", now + BAD_LIFE);
+			return new Cached(null, "프로그램 정보 문서(" + uri.getHost() + ")를 읽지 못했어요. 잠시 뒤에 다시 해 주세요.", now + BAD_LIFE,
+					true);
 		}
 		try {
-			return new Cached(parse(url, text), null, now + GOOD_LIFE);
+			return new Cached(parse(url, text), null, now + GOOD_LIFE, false);
 		}
 		catch (OAuthError e) {
 			log.warn("프로그램 정보 문서가 틀림: 호스트={} 이유={}", uri.getHost(), e.getMessage());
-			return new Cached(null, "프로그램 정보 문서(" + uri.getHost() + ")가 틀렸어요. " + e.getMessage(), now + BAD_LIFE);
+			return new Cached(null, "프로그램 정보 문서(" + uri.getHost() + ")가 틀렸어요. " + e.getMessage(), now + BAD_LIFE,
+					false);
 		}
 	}
 
@@ -218,11 +231,25 @@ public class CimdClients {
 		return (found == null || found.until() <= now) ? null : found;
 	}
 
+	private synchronized Cached lastGood(String url, long now) {
+		Cached found = this.good.get(url);
+		return (found == null || found.until() + STALE_LIFE <= now) ? null : found;
+	}
+
 	private synchronized void store(String url, Cached cached) {
-		this.cache.remove(url);
-		this.cache.put(url, cached);
-		while (this.cache.size() > CACHE_MAX) {
-			this.cache.remove(this.cache.keySet().iterator().next());
+		keep(this.cache, url, cached);
+		if (cached.document() != null) {
+			keep(this.good, url, cached);
+		}
+		else if (!cached.unread()) {
+			this.good.remove(url);
+		}
+	}
+
+	private static void keep(Map<String, Cached> map, String url, Cached cached) {
+		map.put(url, cached);
+		while (map.size() > CACHE_MAX) {
+			map.remove(map.keySet().iterator().next());
 		}
 	}
 

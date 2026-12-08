@@ -64,9 +64,9 @@ public class TokenController {
 		String grant = single(request, "grant_type");
 		String clientId = single(request, "client_id");
 		String resource = single(request, "resource");
-		Optional<AgentClientDto> client = this.clients.known(clientId, this.clock.millis());
-		String counter = counter(request, client);
+		String counter = counter(request);
 		blocked(counter);
+		Optional<AgentClientDto> client = this.clients.known(clientId, this.clock.millis());
 		if (request.getParameter("client_secret") != null) {
 			throw OAuthError.invalidClient("이 서버는 비밀 값이 없는 프로그램만 받아요. client_secret을 보내지 말아 주세요.");
 		}
@@ -101,7 +101,7 @@ public class TokenController {
 			}
 		}
 		catch (OAuthError e) {
-			if ("invalid_grant".equals(e.error()) && !("refresh_token".equals(grant) && sharedSource(request))) {
+			if ("invalid_grant".equals(e.error())) {
 				throw counted(counter, e);
 			}
 			throw e;
@@ -120,7 +120,7 @@ public class TokenController {
 	public ResponseEntity<Map<String, Object>> revoke(HttpServletRequest request) {
 		form(request);
 		String clientId = single(request, "client_id");
-		blocked(counter(request, this.clients.known(clientId, this.clock.millis())));
+		blocked(counter(request));
 		String token = single(request, "token");
 		this.service.revokeByToken(token, (clientId == null) ? null : AgentClientService.storedId(clientId));
 		return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of());
@@ -160,18 +160,14 @@ public class TokenController {
 		}
 	}
 
-	private boolean sharedSource(HttpServletRequest request) {
-		return this.shared.shared(request.getRemoteAddr());
-	}
-
-	private String counter(HttpServletRequest request, Optional<AgentClientDto> client) {
-		if (!sharedSource(request)) {
-			return request.getRemoteAddr();
-		}
-		return client.map(c -> "client:" + c.clientId()).orElse("client:unknown");
+	private String counter(HttpServletRequest request) {
+		return this.shared.shared(request.getRemoteAddr()) ? null : request.getRemoteAddr();
 	}
 
 	private void blocked(String counter) {
+		if (counter == null) {
+			return;
+		}
 		long wait = this.attempts.blockedSeconds(counter);
 		if (wait > 0) {
 			throw new Blocked(wait);
@@ -179,6 +175,10 @@ public class TokenController {
 	}
 
 	private OAuthError counted(String counter, OAuthError error) {
+		if (counter == null) {
+			log.warn("토큰 주소에서 거절: 이유={} 같이 쓰는 주소라 세지 않음", error.error());
+			return error;
+		}
 		log.warn("토큰 주소에서 거절: 이유={} 세는 곳={}", error.error(), counter);
 		if (this.attempts.failed(counter)) {
 			log.warn("토큰 주소에서 여러 번 틀린 곳을 막기 시작: 세는 곳={}", counter);

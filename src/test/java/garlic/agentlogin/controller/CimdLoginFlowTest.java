@@ -199,26 +199,25 @@ class CimdLoginFlowTest {
 	}
 
 	@Test
-	void Claude_주소_범위에서는_틀린_토큰을_프로그램마다_세서_다른_프로그램은_막히지_않는다() throws Exception {
+	void Claude_주소_범위에서는_틀린_토큰을_세지_않아_같은_프로그램을_쓰는_사람이_막히지_않는다() throws Exception {
 		String good = "https://client.example/oauth/good.json";
 		this.documents.bodies.put(good, document(good, "멀쩡한 프로그램", List.of(REDIRECT)));
-		String bad = "https://client.example/oauth/bad.json";
-		this.documents.bodies.put(bad, document(bad, "틀리는 프로그램", List.of(REDIRECT)));
 		Browser boss = steps().boss("cimd3");
-		boss.get(steps().authorizeUrl(agent(bad), "cimd3", "mcp"));
 		AgentSteps.Agent agent = agent(good);
 		String redirectTo = steps().approve(boss, agent, "cimd3", "mcp");
 
-		for (int i = 0; i < 3; i++) {
+		for (int i = 0; i < 6; i++) {
 			HttpResponse<String> wrong = token(Map.of("grant_type", "authorization_code", "code", "wrong-code-" + i,
-					"redirect_uri", REDIRECT, "client_id", bad, "code_verifier", agent.verifier(), "resource",
+					"redirect_uri", REDIRECT, "client_id", good, "code_verifier", agent.verifier(), "resource",
 					steps().resource("cimd3")), i % 2 == 0 ? CLAUDE : OTHER_CLAUDE);
 			assertThat(steps().error(wrong, 400)).isEqualTo("invalid_grant");
 		}
-		HttpResponse<String> blocked = token(Map.of("grant_type", "authorization_code", "code", "wrong-code-x",
-				"redirect_uri", REDIRECT, "client_id", bad, "code_verifier", agent.verifier(), "resource",
-				steps().resource("cimd3")), CLAUDE);
-		assertThat(steps().error(blocked, 429)).isEqualTo("too_many_requests");
+		for (int i = 0; i < 6; i++) {
+			HttpResponse<String> unknown = token(Map.of("grant_type", "authorization_code", "code", "wrong-code-" + i,
+					"redirect_uri", REDIRECT, "client_id", "test-client-unknown-00000001", "code_verifier",
+					agent.verifier(), "resource", steps().resource("cimd3")), CLAUDE);
+			assertThat(steps().error(unknown, 401)).isEqualTo("invalid_client");
+		}
 
 		HttpResponse<String> got = token(Map.of("grant_type", "authorization_code", "code",
 				Browser.query(redirectTo).get("code"), "redirect_uri", REDIRECT, "client_id", good, "code_verifier",
