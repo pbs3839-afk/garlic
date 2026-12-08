@@ -104,7 +104,7 @@ public class ListSettingsTool {
 		if (!open.isEmpty()) {
 			text.append("\n골라 쓸 수 있는 선택 세팅 ").append(open.size())
 				.append("건. 팀원이 각자 골라 쓰는 후보라 아직 쓰지 않는다. 사람이 고르라고 할 때만 pick_setting으로 고른다.\n");
-			text.append(candidates(open, mine, view));
+			text.append(candidates(open, view));
 		}
 		if (!waiting.isEmpty()) {
 			text.append("\n승인 전 ").append(waiting.size()).append("건. 아직 쓰지 않는다. 사람이 승인하면 위 목록에 나온다.\n");
@@ -126,7 +126,7 @@ public class ListSettingsTool {
 	}
 
 	/** 아직 고르지 않은 선택 세팅을 묶음별로 제목과 요약만. 묶음 없는 것은 끝에 모은다. */
-	private static String candidates(List<SettingItemDto> open, List<SettingItemDto> mine, ChoiceView view) {
+	private static String candidates(List<SettingItemDto> open, ChoiceView view) {
 		Map<Long, List<SettingItemDto>> byGroup = new LinkedHashMap<>();
 		List<SettingItemDto> loose = new ArrayList<>();
 		for (SettingItemDto item : open) {
@@ -144,9 +144,10 @@ public class ListSettingsTool {
 			.forEach(entry -> {
 				SettingGroupDto group = view.groups().get(entry.getKey());
 				text.append("묶음: ").append(group.label()).append(group.one() ? " (하나만 고른다" : " (여러 개 고를 수 있다");
-				String picked = mine.stream()
-					.filter(item -> group.equals(view.groupOf(item.id())))
-					.map(item -> "#" + item.id())
+				String picked = view.mine().stream()
+					.filter(id -> group.equals(view.groupOf(id)))
+					.sorted()
+					.map(id -> "#" + id)
 					.collect(Collectors.joining(", "));
 				if (!picked.isEmpty()) {
 					text.append(". 내가 고른 것: ").append(picked);

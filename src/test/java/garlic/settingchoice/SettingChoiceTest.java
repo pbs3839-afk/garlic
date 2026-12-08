@@ -152,6 +152,11 @@ class SettingChoiceTest {
 		assertThat(released.text()).startsWith("풀었다: 세팅(#" + second + ")");
 		assertThat(picked("c2", "kim")).containsExactly(many1, many2);
 
+		long front = approved("c2", session, "화면 쪽 스킬", "출처: 7", "frontend");
+		optional("c2", front, one);
+		assertThat(pick("c2", session, front, true).isError()).isFalse();
+		assertThat(list("c2", session, "backend")).contains("묶음: 하나만 (하나만 고른다. 내가 고른 것: #" + front + ")\n");
+
 		assertThat(pick("c2", session, required, true).text()).startsWith("거절: 필수 세팅이다(#" + required + ").");
 		assertThat(pick("c2", session, waiting, true).text()).startsWith("거절: 승인되지 않았거나 폐기된 세팅이다");
 		assertThat(pick("c2", session, 999_999, true).text()).startsWith("거절: 이 프로젝트에 없는 세팅 번호다");
@@ -266,6 +271,39 @@ class SettingChoiceTest {
 		assertThat(pick("c3", session, mine, false).isError()).isFalse();
 		assertThat(this.mcp.callTool("c3", KIM, session, "brief", Map.of("role", "backend")).text())
 			.contains("세팅 새 버전 1건.");
+	}
+
+	@Test
+	void 화면의_새_버전_표시도_필수와_내가_고른_선택_세팅에만_붙는다() throws Exception {
+		TestTeam team = TestTeam.make(this.port, "cver");
+		long required = pinned(team, "cver", "화면 필수 스킬", "req");
+		long mine = pinned(team, "cver", "화면 고른 스킬", "mine");
+		long other = pinned(team, "cver", "화면 안 고른 스킬", "other");
+		approveOnScreen(team, "cver", required, Map.of("mode", "required"));
+		approveOnScreen(team, "cver", mine, Map.of("mode", "optional"));
+		approveOnScreen(team, "cver", other, Map.of("mode", "optional"));
+		ok(team.kim().post("/api/projects/cver/setting-choices/items/" + mine + "/pick", Map.of("picked", true)));
+		this.watch.refresh((owner, repo) -> new RemoteRelease("v0.7.0", NOTES));
+
+		assertThat(versionIds(team.kim())).containsExactlyInAnyOrder(required, mine);
+		assertThat(versionIds(team.han())).containsExactly(required);
+	}
+
+	private long pinned(TestTeam team, String project, String title, String repo) throws Exception {
+		Map<String, Object> body = new HashMap<>();
+		body.put("kind", "setting");
+		body.put("title", title);
+		body.put("summary", "새 버전을 보는 세팅.");
+		body.put("body", "출처: https://github.com/acme/" + repo + "\n버전: 0.6.0");
+		body.put("roles", List.of("common"));
+		return ok(team.kim().post("/api/projects/" + project + "/items", body)).get("id").asLong();
+	}
+
+	private List<Long> versionIds(Browser browser) throws Exception {
+		List<Long> found = new ArrayList<>();
+		ok(browser.get("/api/projects/cver/setting-versions")).get("items")
+			.forEach(node -> found.add(node.get("itemId").asLong()));
+		return found;
 	}
 
 	@Test
