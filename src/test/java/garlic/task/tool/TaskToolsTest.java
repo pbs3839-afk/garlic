@@ -229,6 +229,9 @@ class TaskToolsTest {
 				Map.of("agent_role", "planning", "title", "x", "role", "backend", "start_on", "내일")).text())
 			.startsWith("거절: 시작 날짜를 읽지 못했다");
 		assertThat(this.mcp.callTool("game", KIM, this.kim, "create_task",
+				Map.of("agent_role", "planning", "title", "x", "role", "backend", "due_on", "+10000-01-01")).text())
+			.startsWith("거절: 마감 날짜를 읽지 못했다");
+		assertThat(this.mcp.callTool("game", KIM, this.kim, "create_task",
 				Map.of("agent_role", "planning", "title", "x", "role", "backend", "start_on", "2026-12-09", "due_on", "2026-12-08"))
 			.text()).startsWith("거절: 시작일(2026-12-09)이 마감(2026-12-08)보다 늦다.");
 		assertThat(this.mcp.callTool("game", KIM, this.kim, "create_task",

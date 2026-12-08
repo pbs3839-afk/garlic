@@ -203,6 +203,10 @@ class TaskControllerTest {
 				Map.of("title", "x", "startOn", "2026-12-10", "dueOn", "2026-12-09")), 400)).isEqualTo("invalid");
 		assertThat(error(team.kim().post("/api/projects/tasks8/tasks", Map.of("title", "x", "startOn", "다음 주")), 400))
 			.isEqualTo("invalid");
+		assertThat(error(team.kim().post("/api/projects/tasks8/tasks", Map.of("title", "x", "startOn", "0999-12-31")), 400))
+			.isEqualTo("invalid");
+		assertThat(error(team.kim().post("/api/projects/tasks8/tasks", Map.of("title", "x", "dueOn", "+10000-01-01")), 400))
+			.isEqualTo("invalid");
 
 		assertThat(error(team.lee().post(path("tasks8", id, "dates"), dates(task, "2026-12-08", "2026-12-12")), 403))
 			.isEqualTo("not_yours");

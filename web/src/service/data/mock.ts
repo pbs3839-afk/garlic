@@ -221,9 +221,9 @@ function mask(email: string): string {
   return email[0] + '*'.repeat(Math.max(1, Math.min(at - 1, 8))) + email.slice(at);
 }
 
-/** 2026-02-30처럼 없는 날은 서버의 LocalDate.parse처럼 거절한다. */
+/** 2026-02-30처럼 없는 날과 1000~9999 밖의 연도는 서버의 TaskDates처럼 거절한다. */
 function realDay(text: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  if (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(text)) return false;
   const date = new Date(`${text}T00:00:00Z`);
   return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(text);
 }

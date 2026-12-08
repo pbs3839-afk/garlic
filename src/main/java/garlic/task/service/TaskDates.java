@@ -31,7 +31,7 @@ public record TaskDates(LocalDate startOn, LocalDate dueOn) {
 
 	}
 
-	/** "2026-12-01" 모양의 글을 읽는다. null이나 빈칸은 날짜 없음이다. */
+	/** "2026-12-01" 모양의 글을 읽는다. null이나 빈칸은 날짜 없음이다. 연도는 MySQL DATE가 담는 1000~9999만 받는다. */
 	public static TaskDates parse(String startText, String dueText) {
 		LocalDate start = date(startText, Problem.START_FORMAT);
 		LocalDate due = date(dueText, Problem.DUE_FORMAT);
@@ -45,12 +45,17 @@ public record TaskDates(LocalDate startOn, LocalDate dueOn) {
 		if (text == null || text.isBlank()) {
 			return null;
 		}
+		LocalDate date;
 		try {
-			return LocalDate.parse(text.trim());
+			date = LocalDate.parse(text.trim());
 		}
 		catch (DateTimeParseException e) {
 			throw new Invalid(problem);
 		}
+		if (date.getYear() < 1000 || date.getYear() > 9999) {
+			throw new Invalid(problem);
+		}
+		return date;
 	}
 
 }
