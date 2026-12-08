@@ -21,7 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class TaskRepository {
 
 	public static final String HISTORY = "INSERT INTO task_history(task_id, `change`, changed_by, snapshot, changed_at) "
-			+ "SELECT id, ?, updated_by, JSON_OBJECT('title', title, 'body', body, 'role', role, 'due_on', due_on, "
+			+ "SELECT id, ?, updated_by, JSON_OBJECT('title', title, 'body', body, 'role', role, 'start_on', start_on, 'due_on', due_on, "
 			+ "'status', status, 'assignee', assignee), updated_at FROM tasks WHERE id = ?";
 
 	private final TaskJpaRepository tasks;
@@ -48,12 +48,18 @@ public class TaskRepository {
 	}
 
 	@Transactional(readOnly = true)
-	public List<TaskDto> list(String project, List<String> statuses, int limit) {
+	public List<TaskDto> list(String project, List<String> statuses, TaskPeople people, int limit) {
 		List<String> wanted = statuses.isEmpty() ? List.of(TaskStatus.OPEN, TaskStatus.TAKEN) : statuses;
-		boolean closed = wanted.stream().allMatch(s -> TaskStatus.DONE.equals(s) || TaskStatus.DROPPED.equals(s));
-		List<TaskEntity> found = closed ? this.tasks.findClosedList(project, wanted, Limit.of(limit))
-				: this.tasks.findOpenList(project, wanted, Limit.of(limit));
-		return found.stream().map(TaskEntity::toTask).toList();
+		List<String> names = people.names().isEmpty() ? List.of("") : people.names();
+		return this.tasks.findList(project, wanted, people.anyone(), names, people.unassigned(), Limit.of(limit))
+			.stream()
+			.map(TaskEntity::toTask)
+			.toList();
+	}
+
+	@Transactional(readOnly = true)
+	public List<String> takenAssignees(String project) {
+		return this.tasks.findTakenAssignees(project);
 	}
 
 	@Transactional(readOnly = true)
@@ -77,9 +83,9 @@ public class TaskRepository {
 	}
 
 	@Transactional
-	public long insert(String project, String title, String body, String role, LocalDate dueOn, String by, String via,
-			String tool, long now) {
-		long id = this.tasks.saveAndFlush(new TaskEntity(project, title, body, role, dueOn, by, via, tool, now)).id();
+	public long insert(String project, String title, String body, String role, LocalDate startOn, LocalDate dueOn, String by,
+			String via, String tool, long now) {
+		long id = this.tasks.saveAndFlush(new TaskEntity(project, title, body, role, startOn, dueOn, by, via, tool, now)).id();
 		history(id, "create");
 		return id;
 	}
@@ -92,6 +98,11 @@ public class TaskRepository {
 	@Transactional
 	public int release(String project, long id, String by, long readAt, long now) {
 		return written(this.tasks.release(project, id, by, readAt, Math.max(now, readAt + 1)), id, "release");
+	}
+
+	@Transactional
+	public int dates(String project, long id, LocalDate startOn, LocalDate dueOn, String by, long readAt, long now) {
+		return written(this.tasks.dates(project, id, startOn, dueOn, by, readAt, Math.max(now, readAt + 1)), id, "edit");
 	}
 
 	@Transactional

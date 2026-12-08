@@ -307,35 +307,39 @@ describe('승인, 팀 지식, 작업 기록', () => {
 });
 
 describe('할 일(FT-25)', () => {
-  test('목록은 상태를 쉼표로 묶어 묻고, 바꾸는 요청은 읽었을 때의 updatedAt을 CSRF와 같이 보낸다', async () => {
+  test('목록은 상태를 쉼표로 묶고 담당자를 하나씩 묻고, 바꾸는 요청은 읽었을 때의 updatedAt을 CSRF와 같이 보낸다', async () => {
     const task = { id: 3, title: '검색', updatedAt: 10 };
     const calls = stubServer({
       'GET /api/me': () => answer(200, ME),
-      'GET /api/projects/game/tasks?status=done,dropped': () => answer(200, { me: 'kim', canManage: true, tasks: [] }),
-      'GET /api/projects/game/tasks': () => answer(200, { me: 'kim', canManage: true, tasks: [] }),
+      'GET /api/projects/game/tasks?status=done,dropped&assignee=%EA%B9%80&assignee=lee&unassigned=true': () =>
+        answer(200, { me: 'kim', canManage: true, people: [], tasks: [] }),
+      'GET /api/projects/game/tasks': () => answer(200, { me: 'kim', canManage: true, people: [], tasks: [] }),
       'POST /api/projects/game/tasks': () => answer(200, task),
       'POST /api/projects/game/tasks/3/take': () => answer(200, task),
       'POST /api/projects/game/tasks/3/release': () => answer(200, task),
       'POST /api/projects/game/tasks/3/done': () => answer(200, task),
       'POST /api/projects/game/tasks/3/drop': () => answer(200, task),
+      'POST /api/projects/game/tasks/3/dates': () => answer(200, task),
     });
     const api = createHttpServiceApi();
     await api.account();
 
-    await api.tasks('game', ['done', 'dropped']);
+    await api.tasks('game', { status: ['done', 'dropped'], assignees: ['김', 'lee'], unassigned: true });
     await api.tasks('game');
-    await api.createTask('game', { title: '검색', body: '', role: null, dueOn: '2026-12-01' });
+    await api.createTask('game', { title: '검색', body: '', role: null, startOn: null, dueOn: '2026-12-01' });
     await api.takeTask('game', 3, 10);
     await api.releaseTask('game', 3, 11);
     await api.finishTask('game', 3, 12);
     await api.dropTask('game', 3, 13);
+    await api.changeTaskDates('game', 3, { startOn: '2026-12-08', dueOn: null }, 14);
 
-    expect(JSON.parse(String(calls[3].init.body))).toEqual({ title: '검색', body: '', role: null, dueOn: '2026-12-01' });
+    expect(JSON.parse(String(calls[3].init.body))).toEqual({ title: '검색', body: '', role: null, startOn: null, dueOn: '2026-12-01' });
     expect(calls.slice(4).map((c) => JSON.parse(String(c.init.body)))).toEqual([
       { updatedAt: 10 },
       { updatedAt: 11 },
       { updatedAt: 12 },
       { updatedAt: 13 },
+      { startOn: '2026-12-08', dueOn: null, updatedAt: 14 },
     ]);
     for (const call of calls.slice(3)) expect(headersOf(call)['X-Garlic-Csrf']).toBe(CSRF);
   });
