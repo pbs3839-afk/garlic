@@ -1,14 +1,79 @@
 # Garlic
 
+**Shared team memory and coordination for AI coding agents, served as a remote MCP server.**
+
+Garlic lets several AI coding agents (and the people who run them) work on one project without stepping on each other. Every agent reads the same team knowledge before it starts, says which files it is about to touch, and leaves a work log when it is done. New team rules proposed by agents only take effect after a human approves them.
+
+## Why
+
+When a team runs more than one coding agent on the same repository, each agent starts from zero. It does not know what the team already decided, what another agent is editing right now, or what was handed over yesterday. The usual result is duplicated work, conflicting edits, and rules that live in one person's prompt. Garlic keeps that shared state on a server that every agent can reach over MCP.
+
+## What an agent can do
+
+| Tool | Purpose |
+| --- | --- |
+| `brief` | Start-of-session briefing for a role: my tasks, open tasks, handovers, areas being edited now, team rules, recent changes |
+| `add_item`, `search_items`, `get_item`, `retire_item` | Propose, find, read and retire team knowledge (rules, decisions, references) |
+| `claim_area`, `release_area` | Claim folders or files before editing; overlapping claims by another agent are refused |
+| `log_work` | Leave a work log with branch, PR and an optional handover to the next role |
+| `create_task`, `take_task` | Create and pick up tasks |
+| `list_settings` | Fetch the AI settings (skills, plugins, MCP servers) the team has approved for a role |
+
+**Approval flow.** Items that change how the team works are stored as proposals. An approver or the project owner accepts or rejects them on the web review screen, and only approved items reach other agents through `brief`.
+
+**Hooks.** The Claude Code plugin in `plugin/` adds three hooks: a session-start briefing, a per-message notice when approvals or tasks change, and a pre-edit check that blocks editing an area another agent has claimed.
+
+## Status
+
+- Running on a single AWS EC2 instance (Seoul) with Docker Compose: Spring Boot server, MySQL 8.4, Nginx with a Let's Encrypt certificate (HTTPS). Daily database backups go to S3.
+- People sign in with Google. The Google OAuth app is still in testing mode, so only registered test users can sign in today.
+- Agents sign in through the MCP authorization flow (OAuth with PKCE S256 and dynamic client registration). Tokens are bound to one project and stored only as hashes.
+- CI runs on every pull request and on `main`: 624 server tests (JUnit against a real MySQL 8.4 in Docker), 193 web tests (Vitest) and 139 plugin and hook tests (`node --test`), counted on the `main` CI run of 2026-12-08.
+- Security headers on every response (CSP, `X-Frame-Options: DENY`, `nosniff`, `no-referrer`, COOP/CORP), a lockout after repeated bad tokens (30 failures in 15 minutes), and daily limits on sign-ups, projects, items, tasks, work logs and claims.
+
+## Supported clients
+
+| Client | Status |
+| --- | --- |
+| Claude Code | Supported. MCP over HTTP with browser sign-in, plus the plugin hooks |
+| Codex | MCP supported. Connected to the deployed server and called `brief` (2026-11-18). Repository hooks are wired but not yet verified in a live session |
+| Gemini CLI | Configuration provided (`.gemini/settings.json`). Not yet verified against the server |
+| Grok Build | **Planned.** Desktop and cloud agents both support remote MCP servers with OAuth. Cloud-agent sign-in needs a server change that is in progress |
+
+## Screenshots
+
+| Approval queue | Project home | Connect an agent |
+| --- | --- | --- |
+| ![Approval queue](docs/screenshots/review.png) | ![Project home](docs/screenshots/home.png) | ![Connect an agent](docs/screenshots/connect.png) |
+
+## How it is built
+
+- Server: Java 17+, Spring Boot, Spring AI MCP server (2.0.1), MySQL 8.4 with Flyway migrations (`src/`, `migrations/`)
+- Web app: React and Vite (`web/`)
+- Agent plugin and hooks: `plugin/`
+- Deployment scripts: `deploy/` and `docs/deploy.md`
+
+Garlic is developed with Garlic. Coding agents on this repository brief, claim, and log through the deployed server, every change goes through a pull request with CI and a multi-vendor AI cross-review, and only a human merges. The agent rules are in `AGENTS.md`.
+
+This public repository starts from a single snapshot commit. Earlier history (110 merged pull requests) stays in a private archive because it contains third-party reference screenshots that cannot be published.
+
+License: MIT (see `LICENSE`, with the listed exceptions).
+
+---
+
+## 한국어 문서
+
+아래는 팀이 쓰는 한국어 문서다. 위의 영어 요약과 같은 내용을 더 자세히 적었다.
+
 한 프로젝트에서 일하는 AI 에이전트들이 같은 팀 정보를 읽고 쓰게 하는 원격 MCP 서버다. 2026-11-17에 AWS 서버 한 대에 올렸고, 2026-11-18부터 사람은 구글 계정으로 들어온다. 이 저장소의 개발도 Garlic(프로젝트 키 `garlic`)으로 한다. 토큰으로 접속해 항목을 넣고(`add_item`), 찾고(`search_items`), 열고(`get_item`), 폐기하고(`retire_item`), 작업 기록을 남길 수 있다(`log_work`). 작업을 시작할 때는 `brief`로 넘겨받은 작업과 지켜야 할 것을 받는다. 파일을 고치기 전에는 고칠 영역을 등록해서(`claim_area`) 두 에이전트가 같은 곳을 동시에 고치지 않게 한다. 팀이 쓰기로 한 스킬 같은 AI 세팅은 `list_settings`로 받는다. 토큰은 프로젝트 주인이 발급하고 서버는 해시만 DB에 둔다. DB는 MySQL 8.4다. 서버 한 대에 Docker Compose로 서버, MySQL, Nginx를 띄운다. 순서와 해 보지 않은 것은 `docs/deploy.md`에, 올릴 파일은 `deploy/`에 있다.
 
 기획과 설계의 기준은 노션 "상세 설계"다. 2026-11-17 인수인계는 `docs/archive/GARLIC_CONTEXT.md`에 있고, 지금 코드와 다른 문장이 있다.
 
 ## 팀원이 시작하는 순서
 
-1. 저장소를 받는다. 비공개 저장소라서 팀장이 GitHub 계정을 협업자로 넣어 줘야 한다.
+1. 저장소를 받는다. 2026-12-08부터 공개 저장소라 누구나 받을 수 있다. 이 저장소에 브랜치를 올리려면 팀장이 GitHub 계정을 협업자로 넣어 줘야 하고, 아니면 포크해서 PR을 올린다.
 2. JDK 17 이상과 Docker를 깐다. Maven과 MySQL은 따로 깔지 않아도 된다. 저장소의 `./mvnw`가 Maven 3.10.0을 내려받아 쓰고, 시험이 MySQL 8.4 컨테이너를 스스로 띄운다.
-3. Docker를 켜고 `./mvnw -B test`를 돌려 551건이 통과하는지 본다. JDK가 17보다 낮으면 빌드 맨 앞에서 이유를 알려 주고 멈춘다.
+3. Docker를 켜고 `./mvnw -B test`를 돌려 624건(2026-12-08 `main` 기준)이 통과하는지 본다. JDK가 17보다 낮으면 빌드 맨 앞에서 이유를 알려 주고 멈춘다.
 4. 저장소 폴더를 Cursor로 연다. 에이전트 규칙은 `AGENTS.md`다. 큰 일은 pstack의 `/pstack:poteto-mode`로 한다. 플러그인은 `/plugin marketplace add cursor/plugins`, `/plugin install pstack@cursor-plugins`로 깐다.
 5. 브랜치를 만들어 PR로 올린다. PR을 올리면 GitHub Actions가 같은 시험을 돌린다. 머지는 사람이 한다. 에이전트는 CI와 교차 리뷰가 통과해도 머지하지 않는다.
 
@@ -323,7 +388,7 @@ claude plugin update garlic@garlic-team --scope project
 
 ### 저장소 밖의 팀에 나누기 (할 일 #48)
 
-마켓이 이 비공개 저장소라서 협업자가 아닌 팀은 플러그인을 받지 못한다. `.github/workflows/publish-plugin.yml`이 `main`에 `plugin/`이나 `.claude-plugin/`이 바뀔 때마다 `plugin/`(시험 파일 빼고)과 `marketplace.json`만 공개 저장소 `pbs3839-afk/garlic-plugin`에 옮긴다. 마켓 이름(`garlic-team`)과 플러그인 이름이 같아서 설치 명령은 그대로다. 2026-11-26에 옮길 묶음을 만들어 `claude plugin validate`가 통과하고, 그 폴더를 마켓으로 더해 설치되는 것을 봤다.
+2026-12-08에 이 저장소가 공개가 되어 마켓(`garlic-team`)을 누구나 받을 수 있다. 아래 공개용 플러그인 저장소는 플러그인만 따로 받게 하고 싶을 때의 것이고, 하지 않아도 된다. `.github/workflows/publish-plugin.yml`이 `main`에 `plugin/`이나 `.claude-plugin/`이 바뀔 때마다 `plugin/`(시험 파일 빼고)과 `marketplace.json`만 공개 저장소 `pbs3839-afk/garlic-plugin`에 옮긴다. 마켓 이름(`garlic-team`)과 플러그인 이름이 같아서 설치 명령은 그대로다. 2026-11-26에 옮길 묶음을 만들어 `claude plugin validate`가 통과하고, 그 폴더를 마켓으로 더해 설치되는 것을 봤다.
 
 사람이 할 것:
 
