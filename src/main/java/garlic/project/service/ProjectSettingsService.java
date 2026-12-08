@@ -1,6 +1,7 @@
 package garlic.project.service;
 
 import java.time.Clock;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -8,6 +9,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import garlic.common.ApiError;
 import garlic.common.Inputs;
@@ -17,10 +19,12 @@ import garlic.member.dto.SeatDto;
 import garlic.member.repository.SeatRepository;
 import garlic.project.dto.KindDto;
 import garlic.project.dto.KindEditRequest;
+import garlic.project.dto.PartPathDto;
 import garlic.project.dto.ProjectChangeResponse;
 import garlic.project.dto.ProjectDetailResponse;
 import garlic.project.dto.ProjectDto;
 import garlic.project.dto.ProjectEditRequest;
+import garlic.project.dto.ProjectPathsDto;
 import garlic.project.dto.RoleDto;
 import garlic.project.dto.RoleEditRequest;
 import garlic.project.repository.ProjectRepository;
@@ -38,6 +42,14 @@ public class ProjectSettingsService {
 	static final int LABEL_MAX = 200;
 
 	private static final Pattern LIST_KEY = Pattern.compile("^[a-z][a-z0-9_]{0,39}$");
+
+	private static final Pattern PATH = Pattern.compile("^\\S{1,200}$");
+
+	private static final Pattern USER_INFO = Pattern.compile("^[A-Za-z][A-Za-z0-9+.-]*://[^/]*@");
+
+	static final int REPOS_MAX = 10;
+
+	static final int PART_PATHS_MAX = 50;
 
 	private static final String CHANGED = "그 사이에 다른 사람이 설정을 바꿨어요. 다시 불러와서 고쳐 주세요.";
 
@@ -64,6 +76,9 @@ public class ProjectSettingsService {
 		String label = label(request.label(), "프로젝트 이름");
 		Map<String, RoleDto> roles = roles(request.roles());
 		Map<String, KindDto> kinds = kinds(request.kinds());
+		List<String> repos = (request.repos() == null) ? null : repos(request.repos());
+		List<PartPathDto> partPaths = (request.partPaths() == null) ? null
+				: partPaths(request.partPaths(), roles.values().stream().filter(RoleDto::active).map(RoleDto::key).collect(Collectors.toSet()));
 
 		this.transaction.executeWithoutResult(tx -> {
 			this.people.lockProject(key);
@@ -74,6 +89,14 @@ public class ProjectSettingsService {
 			}
 			long now = Math.max(this.clock.millis(), updatedAt + 1);
 			apply(key, label, roles, kinds, owner.name(), now);
+			if (repos != null || partPaths != null) {
+				ProjectPathsDto saved = this.projects.paths(key);
+				ProjectPathsDto paths = new ProjectPathsDto(repos == null ? saved.repos() : repos,
+						partPaths == null ? saved.partPaths() : partPaths);
+				if (!paths.equals(saved)) {
+					this.projects.setPaths(key, paths, owner.name(), now);
+				}
+			}
 		});
 		log.info("설정 바꿈: 프로젝트={} 바꾼 사람={}", key, me.userId());
 		return ProjectService.detail(key, this.people.requireSeat(key, me), this.projects);
@@ -141,6 +164,54 @@ public class ProjectSettingsService {
 			throw ApiError.invalid("켜 둔 분류가 하나도 없어요. 분류를 하나 이상 켜 주세요.");
 		}
 		return kinds;
+	}
+
+	private static List<String> repos(List<String> given) {
+		if (given.size() > REPOS_MAX) {
+			throw ApiError.invalid("저장소는 " + REPOS_MAX + "개까지 적어요.");
+		}
+		List<String> repos = new ArrayList<>();
+		for (String row : given) {
+			String repo = path(row, "저장소");
+			if (repos.contains(repo)) {
+				throw ApiError.invalid("저장소 " + repo + "가 두 번 있어요. 하나를 지워 주세요.");
+			}
+			repos.add(repo);
+		}
+		return List.copyOf(repos);
+	}
+
+	private static List<PartPathDto> partPaths(List<PartPathDto> given, Set<String> roleKeys) {
+		if (given.size() > PART_PATHS_MAX) {
+			throw ApiError.invalid("파트 경로는 " + PART_PATHS_MAX + "줄까지 적어요.");
+		}
+		List<PartPathDto> paths = new ArrayList<>();
+		for (PartPathDto row : given) {
+			if (row == null) {
+				throw ApiError.invalid("파트 경로 목록에 빈 줄이 있어요. 설정을 다시 불러온 뒤 저장해 주세요.");
+			}
+			String path = path(row.path(), "파트 경로");
+			String role = Inputs.text(row.role());
+			if (!roleKeys.contains(role)) {
+				throw ApiError.invalid("파트 경로 " + path + "의 파트(" + (role.isEmpty() ? "빈 값" : role) + ")가 이 프로젝트에 없거나 꺼져 있어요. 켜 둔 파트를 골라 주세요.");
+			}
+			if (paths.stream().anyMatch(p -> p.path().equals(path))) {
+				throw ApiError.invalid("파트 경로 " + path + "가 두 번 있어요. 하나를 지워 주세요.");
+			}
+			paths.add(new PartPathDto(path, role));
+		}
+		return List.copyOf(paths);
+	}
+
+	private static String path(String given, String what) {
+		String path = Inputs.text(given);
+		if (!PATH.matcher(path).matches()) {
+			throw ApiError.invalid(what + "(" + (path.isEmpty() ? "빈 값" : path) + ")는 띄어쓰기 없이 200자까지 적어 주세요. 예: github.com/team/game, web/");
+		}
+		if (Secrets.looksLikeSecret(path) || USER_INFO.matcher(path).find()) {
+			throw ApiError.invalid(what + "에 비밀 값이나 계정이 들어 있는 것 같아요. github.com/team/game처럼 주소만 적어 주세요.");
+		}
+		return path;
 	}
 
 	private static <T> List<T> rows(List<T> given, String what) {

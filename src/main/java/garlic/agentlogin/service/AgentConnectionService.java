@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.util.List;
 
 import garlic.agentlogin.dto.AgentConnectionResponse;
+import garlic.agentlogin.dto.HostedStartResponse;
 import garlic.agentlogin.repository.AgentLoginRepository;
 import garlic.common.ApiError;
 import garlic.login.dto.SignedIn;
@@ -23,11 +24,15 @@ public class AgentConnectionService {
 
 	private final SeatRepository people;
 
+	private final HostedStarts hostedStarts;
+
 	private final Clock clock;
 
-	public AgentConnectionService(AgentLoginRepository logins, SeatRepository people, Clock clock) {
+	public AgentConnectionService(AgentLoginRepository logins, SeatRepository people, HostedStarts hostedStarts,
+			Clock clock) {
 		this.logins = logins;
 		this.people = people;
+		this.hostedStarts = hostedStarts;
 		this.clock = clock;
 	}
 
@@ -38,6 +43,15 @@ public class AgentConnectionService {
 			.map(row -> new AgentConnectionResponse(row.id(), row.person(), row.userId() == me.userId(), row.clientName(),
 					row.scope(), row.createdAt(), row.lastUsedAt(), row.endsAt()))
 			.toList();
+	}
+
+	public HostedStartResponse startHosted(SignedIn me, String key, String serviceKey) {
+		this.people.requireSeat(key, me);
+		HostedService service = HostedService.ofKey(serviceKey)
+			.orElseThrow(() -> ApiError.notFound("모르는 서비스예요. claude나 cursor로 시작해 주세요."));
+		long endsAt = this.hostedStarts.start(me.userId(), key, service);
+		log.info("바깥 서비스 연결 시작: 서비스={} 프로젝트={} 사람={}", service.key(), key, me.userId());
+		return new HostedStartResponse(service.key(), endsAt);
 	}
 
 	public void revoke(SignedIn me, String key, long id) {

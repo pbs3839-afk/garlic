@@ -11,10 +11,14 @@ import {
   type AgentLoginRequest,
   type AgentLoginScope,
   type AgentToken,
+  HOSTED_LABEL,
+  HOSTED_PLACE,
+  type HostedService,
   type Connection,
   type Invitation,
   type Invited,
   type KindDef,
+  type PartPath,
   type Me,
   type MissingFeature,
   type NewItem,
@@ -30,16 +34,30 @@ import {
   type ServiceApi,
   type Space,
   type Task,
+  type TaskDates,
+  type TaskFilter,
   type TaskLog,
-  type TaskStatus,
   type Template,
+  type GroupPick,
+  type SettingChoices,
+  type SettingGroup,
+  type SettingOption,
+  type SettingUse,
   type SettingVersion,
   type Weekly,
 } from './api';
+import { hostedServiceOf } from '../connect/agentLogin';
 import { notifyLoginRequired } from './changes';
 import { createAgentWork, type AgentWork } from './mockAgentWork';
 
 export type Scenario = 'new' | 'owner' | 'member' | 'invited' | 'stranger';
+
+interface ChoiceStore {
+  groups: SettingGroup[];
+  options: Map<number, SettingOption>;
+  picks: { itemId: number; person: string; picked: boolean; at: number }[];
+  nextGroup: number;
+}
 
 export interface MockControls {
   failNext: boolean;
@@ -150,6 +168,8 @@ interface StoredProject {
   kinds: KindDef[];
   createdAt: number;
   updatedAt: number;
+  repos?: string[];
+  partPaths?: PartPath[];
   people: Person[];
   invites: StoredInvite[];
 }
@@ -220,6 +240,36 @@ function mask(email: string): string {
   return email[0] + '*'.repeat(Math.max(1, Math.min(at - 1, 8))) + email.slice(at);
 }
 
+/** 2026-02-30처럼 없는 날과 1000~9999 밖의 연도는 서버의 TaskDates처럼 거절한다. */
+function realDay(text: string): boolean {
+  if (!/^[1-9]\d{3}-\d{2}-\d{2}$/.test(text)) return false;
+  const date = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().startsWith(text);
+}
+
+/** 서버의 TaskDates와 같은 검사. 날짜 모양과 시작일이 마감보다 늦지 않은지 본다. */
+function checkDates({ startOn, dueOn }: TaskDates) {
+  if (startOn !== null && !realDay(startOn)) throw new ApiError(400, 'invalid', '시작일은 2026-12-01 같은 날짜로 적어 주세요.');
+  if (dueOn !== null && !realDay(dueOn)) throw new ApiError(400, 'invalid', '마감은 2026-12-01 같은 날짜로 적어 주세요.');
+  if (startOn !== null && dueOn !== null && startOn > dueOn) {
+    throw new ApiError(400, 'invalid', '시작일이 마감보다 늦어요. 두 날짜를 다시 골라 주세요.');
+  }
+}
+
+/** 서버의 목록 차례. 열린 일과 맡은 일은 마감이 가까운 것부터(마감 없으면 뒤), 닫힌 일은 그 뒤에 최근에 닫은 것부터. */
+function byDue(a: Pick<Task, 'id' | 'dueOn' | 'closedAt'>, b: Pick<Task, 'id' | 'dueOn' | 'closedAt'>): number {
+  const closedA = a.closedAt !== null ? 1 : 0;
+  const closedB = b.closedAt !== null ? 1 : 0;
+  if (closedA !== closedB) return closedA - closedB;
+  if (closedA === 1) return (b.closedAt ?? 0) - (a.closedAt ?? 0) || a.id - b.id;
+  if (a.dueOn !== b.dueOn) {
+    if (a.dueOn === null) return 1;
+    if (b.dueOn === null) return -1;
+    return a.dueOn < b.dueOn ? -1 : 1;
+  }
+  return a.id - b.id;
+}
+
 export function createServiceMock(options: {
   scenario?: Scenario;
   delayMs?: number;
@@ -233,6 +283,7 @@ export function createServiceMock(options: {
   const controls: MockControls = { failNext: false, slow: false };
   const start = Date.now();
   const work = new Map<string, AgentWork>();
+  const choiceStore = new Map<string, ChoiceStore>();
 
   const lee: Me = { name: 'lee', email: 'lee@example.com' };
   const kim: Me = { name: 'kim', email: 'kim@example.com' };
@@ -255,7 +306,10 @@ export function createServiceMock(options: {
     { id: 'mock-request', clientName: 'Claude Code', redirectUri: 'http://localhost:53682/callback', project: 'game', scope: 'mcp', state: 'mock-state-1', expiresAt: start + 10 * MIN },
     { id: 'mock-hook', clientName: 'Garlic 훅', redirectUri: 'http://127.0.0.1:47123/callback', project: 'game', scope: 'claims', state: 'mock-state-2', expiresAt: start + 10 * MIN },
     { id: 'mock-other', clientName: 'Claude Code', redirectUri: 'http://localhost:53682/callback', project: 'shop', scope: 'mcp', state: 'mock-state-3', expiresAt: start + 10 * MIN },
+    { id: 'mock-cursor', clientName: 'Cursor', redirectUri: 'https://www.cursor.com/agents/mcp/oauth/callback', project: 'game', scope: 'mcp', state: 'mock-state-4', expiresAt: start + 10 * MIN },
+    { id: 'mock-claude', clientName: 'Claude', redirectUri: 'https://claude.ai/api/mcp/auth_callback', project: 'game', scope: 'mcp', state: 'mock-state-5', expiresAt: start + 10 * MIN },
   ];
+  const hostedStarts = new Map<string, number>();
   let held: { project: string; inviteId: number } | null = null;
 
   function ensureSpace(person: Me): Space[] {
@@ -335,6 +389,7 @@ export function createServiceMock(options: {
         project: 'game',
         body: '',
         role: null,
+        startOn: null,
         dueOn: null,
         status: 'open',
         assignee: null,
@@ -356,6 +411,7 @@ export function createServiceMock(options: {
       title: 'HUD 그림을 새 글꼴로 바꾸기',
       body: '체력 막대와 점수 글자를 새 글꼴(hud.ttf)로 바꾼다.',
       role: 'design',
+      startOn: date(start - 1 * DAY),
       dueOn: date(start + 3 * DAY),
       status: 'taken',
       assignee: 'choi',
@@ -472,6 +528,80 @@ export function createServiceMock(options: {
     return seatOf(project)?.name ?? me().name;
   }
 
+  function choicesOf(project: StoredProject): ChoiceStore {
+    let found = choiceStore.get(project.key);
+    if (!found) {
+      found = { groups: [], options: new Map(), picks: [], nextGroup: 1 };
+      choiceStore.set(project.key, found);
+    }
+    return found;
+  }
+
+  function liveOptional(project: StoredProject, store: ChoiceStore, itemId: number) {
+    const option = store.options.get(itemId);
+    if (!option || option.mode !== 'optional') return false;
+    return workOf(project)
+      .items({ kind: 'setting', status: 'valid', limit: 1000 })
+      .items.some((x) => x.id === itemId && x.approvedBy);
+  }
+
+  function setPick(store: ChoiceStore, itemId: number, person: string, picked: boolean) {
+    const at = Date.now() + store.picks.length;
+    const found = store.picks.find((x) => x.itemId === itemId && x.person === person);
+    if (found) Object.assign(found, { picked, at });
+    else store.picks.push({ itemId, person, picked, at });
+  }
+
+  /** 택1 묶음에서 한 사람이 둘 이상 골랐으면 가장 최근 것만 남긴다. 서버의 keepOne과 같다. */
+  function keepOne(store: ChoiceStore, groupId: number) {
+    const group = store.groups.find((g) => g.id === groupId);
+    if (!group || group.pick !== 'one') return;
+    const kept = new Set<string>();
+    const inGroup = store.picks
+      .filter((x) => x.picked && store.options.get(x.itemId)?.groupId === groupId)
+      .sort((a, b) => b.at - a.at);
+    for (const pick of inGroup) {
+      if (kept.has(pick.person)) pick.picked = false;
+      else kept.add(pick.person);
+    }
+  }
+
+  function applyUse(store: ChoiceStore, itemId: number, use: SettingUse) {
+    if (use.mode === 'required' && use.groupId !== null) {
+      throw new ApiError(400, 'invalid', '필수 세팅은 묶음에 넣지 않아요. 묶음을 비우거나 선택 세팅으로 바꿔 주세요.');
+    }
+    if (use.groupId !== null && !store.groups.some((g) => g.id === use.groupId)) {
+      throw new ApiError(404, 'not_found', `이 프로젝트에 없는 묶음이에요(#${use.groupId}).`);
+    }
+    store.options.set(itemId, { itemId, mode: use.mode, groupId: use.mode === 'optional' ? use.groupId : null });
+    if (use.groupId !== null) keepOne(store, use.groupId);
+  }
+
+  function choicesView(project: StoredProject): SettingChoices {
+    const store = choicesOf(project);
+    const name = nameIn(project);
+    const manage = myRole(project) !== 'member';
+    const live = store.picks.filter((x) => x.picked && liveOptional(project, store, x.itemId));
+    return clone({
+      groups: [...store.groups].sort((a, b) => a.label.localeCompare(b.label)),
+      options: [...store.options.values()].sort((a, b) => a.itemId - b.itemId),
+      mine: live.filter((x) => x.person === name).map((x) => x.itemId).sort((a, b) => a - b),
+      picks: manage
+        ? live.map((x) => ({ itemId: x.itemId, person: x.person })).sort((a, b) => a.itemId - b.itemId || a.person.localeCompare(b.person))
+        : [],
+      canManage: manage,
+    });
+  }
+
+  function groupLabel(store: ChoiceStore, label: string, except?: number) {
+    const trimmed = label.trim();
+    if (!trimmed) throw new ApiError(400, 'invalid', '묶음 이름을 적어 주세요.');
+    if (store.groups.some((g) => g.label === trimmed && g.id !== except)) {
+      throw new ApiError(409, 'label_taken', '이름이 같은 묶음이 이미 있어요. 다른 이름을 적어 주세요.');
+    }
+    return trimmed;
+  }
+
   function taskView(task: StoredTask): Task {
     const project = projects.find((x) => x.key === task.project)!;
     const live = task.claimIds.length > 0 ? workOf(project).claims() : [];
@@ -508,14 +638,19 @@ export function createServiceMock(options: {
     const project = find(key);
     const name = seatOf(project)?.name ?? me().name;
     const task = changingTask(project, id);
-    if (task.assignee !== name && task.createdBy !== name && myRole(project) === 'member') {
-      throw new ApiError(403, 'not_yours', '끝내기와 취소는 담당자, 만든 사람, 주인과 승인자만 해요. 담당자나 만든 사람에게 말해 주세요.');
-    }
+    mineOrManager(project, task, '끝내기와 취소');
     sameRead(task, updatedAt);
     task.status = status;
     task.closedBy = name;
     task.closedAt = touched(task);
     return taskView(task);
+  }
+
+  function mineOrManager(project: StoredProject, task: StoredTask, what: string) {
+    const name = seatOf(project)?.name ?? me().name;
+    if (task.assignee !== name && task.createdBy !== name && myRole(project) === 'member') {
+      throw new ApiError(403, 'not_yours', `${what}는 담당자, 만든 사람, 주인과 승인자만 할 수 있어요. 담당자나 만든 사람에게 말해 주세요.`);
+    }
   }
 
   function myTaskCount(project: StoredProject): number {
@@ -557,6 +692,8 @@ export function createServiceMock(options: {
       kinds: clone(project.kinds),
       createdAt: project.createdAt,
       updatedAt: project.updatedAt,
+      repos: clone(project.repos ?? []),
+      partPaths: clone(project.partPaths ?? []),
     };
   }
 
@@ -613,6 +750,25 @@ export function createServiceMock(options: {
     if (!kinds.some((k) => k.active)) throw new ApiError(400, 'invalid', '켜 둔 분류가 하나도 없어요. 분류를 하나 이상 켜 주세요.');
   }
 
+  function checkPaths(repos: string[], partPaths: PartPath[], roles: RoleDef[]) {
+    if (repos.length > 10) throw new ApiError(400, 'invalid', '저장소는 10개까지 적어요.');
+    if (partPaths.length > 50) throw new ApiError(400, 'invalid', '파트 경로는 50줄까지 적어요.');
+    for (const path of [...repos, ...partPaths.map((p) => p.path)]) {
+      if (!/^\S{1,200}$/.test(path)) {
+        throw new ApiError(400, 'invalid', `경로(${path || '빈 값'})는 띄어쓰기 없이 200자까지 적어 주세요. 예: github.com/team/game, web/`);
+      }
+    }
+    if (new Set(repos).size !== repos.length) throw new ApiError(400, 'invalid', '같은 저장소가 두 번 있어요. 하나를 지워 주세요.');
+    if (new Set(partPaths.map((p) => p.path)).size !== partPaths.length) {
+      throw new ApiError(400, 'invalid', '같은 파트 경로가 두 번 있어요. 하나를 지워 주세요.');
+    }
+    for (const row of partPaths) {
+      if (!roles.some((r) => r.key === row.role && r.active)) {
+        throw new ApiError(400, 'invalid', `파트 경로 ${row.path}의 파트(${row.role || '빈 값'})가 이 프로젝트에 없거나 꺼져 있어요. 켜 둔 파트를 골라 주세요.`);
+      }
+    }
+  }
+
   function heldInvite(): { project: StoredProject; invite: StoredInvite } {
     needSignIn();
     const project = held && projects.find((x) => x.key === held!.project);
@@ -644,6 +800,17 @@ export function createServiceMock(options: {
       );
     }
     return { project, seat };
+  }
+
+  function startKey(project: string, service: HostedService): string {
+    return `${me().email}/${project}/${service}`;
+  }
+
+  function needsStart(request: StoredLoginRequest): boolean {
+    const service = hostedServiceOf(request.redirectUri);
+    if (service === null) return false;
+    const startedAt = hostedStarts.get(startKey(request.project, service));
+    return startedAt === undefined || startedAt > request.expiresAt - 10 * MIN || startedAt + 10 * MIN <= Date.now();
   }
 
   function liveLogins(key: string, now = Date.now()): StoredLogin[] {
@@ -989,11 +1156,76 @@ export function createServiceMock(options: {
       return workOf(find(key)).item(id);
     },
 
-    async approveItem(key: string, id: number, updatedAt: number) {
+    async approveItem(key: string, id: number, updatedAt: number, setting?: SettingUse) {
       await wait();
       const project = find(key);
       approverOnly(project);
+      const store = choicesOf(project);
+      const replaces = workOf(project).item(id).replaces?.id ?? null;
       workOf(project).approve(nameIn(project), id, updatedAt);
+      if (workOf(project).item(id).kind !== 'setting') return;
+      const old = replaces === null ? undefined : store.options.get(replaces);
+      if (setting) applyUse(store, id, setting);
+      else if (old) store.options.set(id, { ...old, itemId: id });
+      if (store.options.get(id)?.mode === 'optional' && old?.mode === 'optional') {
+        for (const pick of store.picks.filter((x) => x.itemId === replaces && x.picked)) setPick(store, id, pick.person, true);
+      }
+      const group = store.options.get(id)?.groupId;
+      if (group) keepOne(store, group);
+    },
+
+    async settingChoices(key: string) {
+      await wait();
+      return choicesView(find(key));
+    },
+
+    async pickSetting(key: string, itemId: number, picked: boolean) {
+      await wait();
+      const project = find(key);
+      const store = choicesOf(project);
+      if (!liveOptional(project, store, itemId)) {
+        throw new ApiError(409, 'required', '필수 세팅이라 모두가 써요. 고르거나 풀 수 없어요.');
+      }
+      const person = nameIn(project);
+      const group = store.groups.find((g) => g.id === store.options.get(itemId)?.groupId);
+      if (picked && group?.pick === 'one') {
+        for (const other of store.picks) {
+          if (other.person === person && other.itemId !== itemId && store.options.get(other.itemId)?.groupId === group.id) {
+            other.picked = false;
+          }
+        }
+      }
+      setPick(store, itemId, person, picked);
+      return choicesView(project);
+    },
+
+    async setSettingUse(key: string, itemId: number, use: SettingUse) {
+      await wait();
+      const project = find(key);
+      approverOnly(project);
+      applyUse(choicesOf(project), itemId, use);
+      return choicesView(project);
+    },
+
+    async createSettingGroup(key: string, label: string, pick: GroupPick) {
+      await wait();
+      const project = find(key);
+      approverOnly(project);
+      const store = choicesOf(project);
+      store.groups.push({ id: store.nextGroup++, label: groupLabel(store, label), pick });
+      return choicesView(project);
+    },
+
+    async updateSettingGroup(key: string, groupId: number, label: string, pick: GroupPick) {
+      await wait();
+      const project = find(key);
+      approverOnly(project);
+      const store = choicesOf(project);
+      const group = store.groups.find((g) => g.id === groupId);
+      if (!group) throw new ApiError(404, 'not_found', `이 프로젝트에 없는 묶음이에요(#${groupId}).`);
+      Object.assign(group, { label: groupLabel(store, label, groupId), pick });
+      keepOne(store, groupId);
+      return choicesView(project);
     },
 
     async rejectItem(key: string, id: number, updatedAt: number) {
@@ -1043,6 +1275,8 @@ export function createServiceMock(options: {
         logins: liveLogins(project.key).filter((l) => l.personId === seat.id).length,
         loginLimit: LOGIN_LIMIT,
         expiresAt: request.expiresAt,
+        hostedService: hostedServiceOf(request.redirectUri),
+        needsStart: needsStart(request),
       };
     },
 
@@ -1050,6 +1284,15 @@ export function createServiceMock(options: {
       await wait();
       const request = pendingLogin(id);
       const { project, seat } = loginSeat(request);
+      const service = hostedServiceOf(request.redirectUri);
+      if (service && needsStart(request)) {
+        const label = HOSTED_LABEL[service];
+        throw new ApiError(
+          403,
+          'hosted_not_started',
+          `${label} 연결은 에이전트 연결 화면에서 '${label} 연결 시작'을 누른 뒤 10분 안에 ${label}에서 시작한 로그인만 붙일 수 있어요. 직접 시작했다면 이 화면은 거절하고, '${label} 연결 시작'을 누른 다음 ${HOSTED_PLACE[service]}에서 다시 연결해 주세요. 받은 링크를 다시 열지 마세요.`,
+        );
+      }
       if (liveLogins(project.key).filter((l) => l.personId === seat.id).length >= LOGIN_LIMIT) {
         throw new ApiError(
           409,
@@ -1058,6 +1301,7 @@ export function createServiceMock(options: {
         );
       }
       loginRequests.splice(loginRequests.indexOf(request), 1);
+      if (service) hostedStarts.delete(startKey(project.key, service));
       const now = Date.now();
       logins.push({
         id: nextId++,
@@ -1112,19 +1356,35 @@ export function createServiceMock(options: {
       login.revoked = true;
     },
 
-    async tasks(key: string, status?: TaskStatus[]) {
+    async startHostedLogin(key: string, service: HostedService) {
+      await wait();
+      find(key);
+      const now = Date.now();
+      hostedStarts.set(startKey(key, service), now);
+      return { service, expiresAt: now + 10 * MIN };
+    },
+
+    async tasks(key: string, filter?: TaskFilter) {
       await wait();
       const project = find(key);
       const seat = seatOf(project);
-      const wanted: TaskStatus[] = status && status.length > 0 ? status : ['open', 'taken'];
-      const closedOnly = wanted.every((x) => x === 'done' || x === 'dropped');
+      const wanted = filter && filter.status.length > 0 ? filter.status : ['open', 'taken'];
+      const names = filter?.assignees ?? [];
+      const anyone = names.length === 0 && !filter?.unassigned;
       const chosen = tasks
         .filter((t) => t.project === key && wanted.includes(t.status))
-        .sort((a, b) => (closedOnly ? (b.closedAt ?? 0) - (a.closedAt ?? 0) : a.id - b.id))
+        .filter((t) => anyone || (t.assignee === null ? Boolean(filter?.unassigned) : names.includes(t.assignee)))
+        .sort(byDue)
         .slice(0, 100);
       return {
         me: seat?.name ?? me().name,
         canManage: myRole(project) !== 'member',
+        people: [
+          ...new Set([
+            ...project.people.filter((p) => p.status === 'active').map((p) => p.name),
+            ...tasks.filter((t) => t.project === key && t.status === 'taken' && t.assignee !== null).map((t) => t.assignee as string),
+          ]),
+        ],
         tasks: chosen.map(taskView),
       };
     },
@@ -1141,9 +1401,7 @@ export function createServiceMock(options: {
       if (input.role !== null && !project.roles.some((r) => r.key === input.role && r.active)) {
         throw new ApiError(400, 'invalid', `이 프로젝트에 없거나 꺼 둔 파트예요(${input.role}). 파트를 다시 골라 주세요.`);
       }
-      if (input.dueOn !== null && !/^\d{4}-\d{2}-\d{2}$/.test(input.dueOn)) {
-        throw new ApiError(400, 'invalid', '마감은 2026-12-01 같은 날짜로 적어 주세요.');
-      }
+      checkDates(input);
       if (/garlic_[a-z]_|password\s*=/i.test(`${title}\n${body}`)) {
         throw new ApiError(400, 'secret', '비밀 값처럼 보이는 것이 있어요. 토큰과 비밀번호는 적지 말고 지운 뒤 다시 해 주세요.');
       }
@@ -1154,6 +1412,7 @@ export function createServiceMock(options: {
         title,
         body,
         role: input.role,
+        startOn: input.startOn,
         dueOn: input.dueOn,
         status: 'open',
         assignee: null,
@@ -1215,6 +1474,19 @@ export function createServiceMock(options: {
       return closeTask(key, id, updatedAt, 'dropped');
     },
 
+    async changeTaskDates(key: string, id: number, dates: TaskDates, updatedAt: number) {
+      await wait();
+      const project = find(key);
+      checkDates(dates);
+      const task = changingTask(project, id);
+      mineOrManager(project, task, '날짜 고치기');
+      sameRead(task, updatedAt);
+      task.startOn = dates.startOn;
+      task.dueOn = dates.dueOn;
+      touched(task);
+      return taskView(task);
+    },
+
     async saveProject(key: string, edit: ProjectEdit) {
       await wait();
       const project = find(key);
@@ -1233,14 +1505,22 @@ export function createServiceMock(options: {
       for (const old of project.kinds) {
         if (!edit.kinds.some((k) => k.key === old.key)) throw new ApiError(400, 'invalid', `분류 ${old.key}를 지울 수 없어요. 끄기만 해요.`);
       }
+      const repos = edit.repos === undefined ? project.repos ?? [] : edit.repos.map((r) => r.trim());
+      const partPaths = edit.partPaths === undefined ? project.partPaths ?? [] : edit.partPaths.map((p) => ({ path: p.path.trim(), role: p.role }));
+      checkPaths(repos, partPaths, edit.roles);
       const changes: string[] = [];
       if (project.label !== label) changes.push(`이름을 "${label}"(으)로 바꿨어요`);
+      if (JSON.stringify(project.repos ?? []) !== JSON.stringify(repos) || JSON.stringify(project.partPaths ?? []) !== JSON.stringify(partPaths)) {
+        changes.push('저장소와 파트 경로를 바꿨어요');
+      }
       if (JSON.stringify(project.roles) !== JSON.stringify(edit.roles)) changes.push('파트를 바꿨어요');
       if (JSON.stringify(project.kinds) !== JSON.stringify(edit.kinds)) changes.push('분류를 바꿨어요');
       if (changes.length) note(project, changes.join(', '));
       project.label = label;
       project.roles = clone(edit.roles);
       project.kinds = clone(edit.kinds);
+      project.repos = repos;
+      project.partPaths = partPaths;
       project.updatedAt = Math.max(Date.now(), project.updatedAt + 1);
       return detail(project);
     },

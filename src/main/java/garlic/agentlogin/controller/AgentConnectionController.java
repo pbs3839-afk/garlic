@@ -3,6 +3,7 @@ package garlic.agentlogin.controller;
 import java.util.List;
 
 import garlic.agentlogin.dto.AgentConnectionResponse;
+import garlic.agentlogin.dto.HostedStartResponse;
 import garlic.agentlogin.service.AgentConnectionService;
 import garlic.common.ApiErrors;
 import garlic.login.dto.SignedIn;
@@ -28,6 +29,13 @@ public class AgentConnectionController {
 	@GetMapping("/api/projects/{key}/agent-logins")
 	public List<AgentConnectionResponse> list(@RequestAttribute(SignedIn.KEY) SignedIn me, @PathVariable String key) {
 		return this.service.list(me, key);
+	}
+
+	// 바깥 서비스(Claude, Cursor 클라우드)로 돌아가는 로그인은 이 표시를 남긴 뒤 10분 안에만 붙인다.
+	@PostMapping("/api/projects/{key}/agent-logins/hosted-start/{service}")
+	public HostedStartResponse startHosted(@RequestAttribute(SignedIn.KEY) SignedIn me, @PathVariable String key,
+			@PathVariable String service) {
+		return this.service.startHosted(me, key, service);
 	}
 
 	// 에이전트 연결 하나를 끊는다.

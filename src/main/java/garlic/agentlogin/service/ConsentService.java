@@ -5,6 +5,7 @@ import java.security.MessageDigest;
 import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Optional;
 
 import garlic.agentlogin.dto.ConsentRedirectResponse;
 import garlic.agentlogin.dto.ConsentViewResponse;
@@ -35,14 +36,20 @@ public class ConsentService {
 
 	private final SeatRepository people;
 
+	private final HostedStarts hostedStarts;
+
+	private final CimdClients cimd;
+
 	private final Clock clock;
 
 	public ConsentService(PendingRequests pending, IssuedCodes codes, AgentLoginRepository logins, SeatRepository people,
-			Clock clock) {
+			HostedStarts hostedStarts, CimdClients cimd, Clock clock) {
 		this.pending = pending;
 		this.codes = codes;
 		this.logins = logins;
 		this.people = people;
+		this.hostedStarts = hostedStarts;
+		this.cimd = cimd;
 		this.clock = clock;
 	}
 
@@ -54,7 +61,8 @@ public class ConsentService {
 				request.project(),
 				this.logins.projectLabel(request.project()).orElse(request.project()), request.scope(), seat.name(),
 				seat.role(), this.logins.liveCount(request.project(), me.userId(), now), OAuthRules.MAX_LOGINS,
-				request.expiresAt());
+				request.expiresAt(), HostedService.ofRedirect(request.redirectUri()).map(HostedService::key).orElse(null),
+				needsStart(request, me));
 	}
 
 	public ConsentRedirectResponse approve(SignedIn me, String id, String browser, String remoteAddr, String issuer) {
@@ -65,7 +73,12 @@ public class ConsentService {
 			throw ApiError.conflict("too_many_logins", "이 프로젝트에 붙인 에이전트가 " + OAuthRules.MAX_LOGINS
 					+ "개라서 더 붙일 수 없어요. 에이전트 연결 화면에서 안 쓰는 연결을 끊고 다시 해 주세요.");
 		}
+		Optional<HostedService> hosted = HostedService.ofRedirect(request.redirectUri());
+		if (hosted.isPresent() && !this.hostedStarts.take(me.userId(), request.project(), hosted.get(), request.createdAt())) {
+			throw notStarted(hosted.get());
+		}
 		request = this.pending.take(id).orElseThrow(ConsentService::gone);
+		this.cimd.remember(request.clientId(), request.clientName(), request.redirectUri(), now);
 		String code = Tokens.random();
 		IssuedCodeDto bound = new IssuedCodeDto(request.clientId(), request.redirectUri(), request.codeChallenge(),
 				request.project(), me.userId(), request.scope(), now + IssuedCodes.LIFE);
@@ -89,6 +102,19 @@ public class ConsentService {
 		params.put("state", request.state());
 		params.put("iss", issuer);
 		return new ConsentRedirectResponse(OAuthRules.withParams(request.redirectUri(), params));
+	}
+
+	private boolean needsStart(PendingRequestDto request, SignedIn me) {
+		return HostedService.ofRedirect(request.redirectUri())
+			.filter(service -> !this.hostedStarts.ready(me.userId(), request.project(), service, request.createdAt()))
+			.isPresent();
+	}
+
+	private static ApiError notStarted(HostedService service) {
+		String label = service.label();
+		return ApiError.forbidden("hosted_not_started", label + " 연결은 에이전트 연결 화면에서 '" + label + " 연결 시작'을 누른 뒤 10분 안에 "
+				+ label + "에서 시작한 로그인만 붙일 수 있어요. 직접 시작했다면 이 화면은 거절하고, '" + label + " 연결 시작'을 누른 다음 "
+				+ service.place() + "에서 다시 연결해 주세요. 받은 링크를 다시 열지 마세요.");
 	}
 
 	private PendingRequestDto find(String id, String browser, String remoteAddr) {

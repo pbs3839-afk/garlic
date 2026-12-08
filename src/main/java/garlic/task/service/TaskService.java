@@ -2,7 +2,6 @@ package garlic.task.service;
 
 import java.time.Clock;
 import java.time.LocalDate;
-import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -14,6 +13,7 @@ import garlic.common.Inputs;
 import garlic.common.Secrets;
 import garlic.item.service.ItemRules;
 import garlic.login.dto.SignedIn;
+import garlic.member.dto.PersonDto;
 import garlic.member.dto.SeatDto;
 import garlic.member.repository.SeatRepository;
 import garlic.project.repository.ProjectRepository;
@@ -21,12 +21,14 @@ import garlic.task.dto.TaskChangeRequest;
 import garlic.task.dto.TaskClaimDto;
 import garlic.task.dto.TaskClaimResponse;
 import garlic.task.dto.TaskCreateRequest;
+import garlic.task.dto.TaskDatesRequest;
 import garlic.task.dto.TaskDto;
 import garlic.task.dto.TaskListResponse;
 import garlic.task.dto.TaskLogDto;
 import garlic.task.dto.TaskLogResponse;
 import garlic.task.dto.TaskResponse;
 import garlic.task.entity.TaskStatus;
+import garlic.task.repository.TaskPeople;
 import garlic.task.repository.TaskRepository;
 
 import org.slf4j.Logger;
@@ -45,6 +47,8 @@ public class TaskService {
 	static final int LIST_MAX = 100;
 
 	static final int LOGS_PER_TASK = 3;
+
+	static final int PEOPLE_MAX = 50;
 
 	private static final List<String> STATUSES = List.of(TaskStatus.OPEN, TaskStatus.TAKEN, TaskStatus.DONE, TaskStatus.DROPPED);
 
@@ -69,7 +73,7 @@ public class TaskService {
 		this.clock = clock;
 	}
 
-	public TaskListResponse list(SignedIn me, String key, String status) {
+	public TaskListResponse list(SignedIn me, String key, String status, List<String> assignees, boolean unassigned) {
 		SeatDto seat = seat(key, me);
 		List<String> statuses = new ArrayList<>();
 		if (status != null && !status.isBlank()) {
@@ -83,7 +87,20 @@ public class TaskService {
 				}
 			}
 		}
-		return new TaskListResponse(seat.name(), seat.approves(), views(key, this.tasks.list(key, statuses, LIST_MAX)));
+		List<String> names = new ArrayList<>();
+		for (String name : assignees == null ? List.<String>of() : assignees) {
+			String n = Inputs.text(name);
+			if (!n.isEmpty() && !names.contains(n)) {
+				names.add(n);
+			}
+		}
+		if (names.size() > PEOPLE_MAX) {
+			throw ApiError.invalid("담당자는 한 번에 " + PEOPLE_MAX + "명까지 골라 주세요.");
+		}
+		List<String> people = new ArrayList<>(this.people.active(key).stream().map(PersonDto::name).toList());
+		this.tasks.takenAssignees(key).stream().filter(name -> !people.contains(name)).forEach(people::add);
+		List<TaskDto> found = this.tasks.list(key, statuses, new TaskPeople(names, unassigned), LIST_MAX);
+		return new TaskListResponse(seat.name(), seat.approves(), people, views(key, found));
 	}
 
 	public TaskResponse create(SignedIn me, String key, TaskCreateRequest request) {
@@ -91,7 +108,7 @@ public class TaskService {
 		String title = Inputs.text(request.title());
 		String body = Inputs.text(request.body());
 		String role = Inputs.optional(request.role());
-		String dueText = Inputs.optional(request.dueOn());
+		TaskDates dates = dates(request.startOn(), request.dueOn());
 		if (title.isEmpty() || Inputs.length(title) > ItemRules.TITLE_MAX) {
 			throw ApiError.invalid("제목은 1~" + ItemRules.TITLE_MAX + "자예요. 무엇을 할지 한 줄로 적어 주세요.");
 		}
@@ -101,20 +118,11 @@ public class TaskService {
 		if (role != null && !this.settings.roleKeys(key).contains(role)) {
 			throw ApiError.invalid("이 프로젝트에 없거나 꺼 둔 파트예요(" + role + "). 파트를 다시 골라 주세요.");
 		}
-		LocalDate dueOn = null;
-		if (dueText != null) {
-			try {
-				dueOn = LocalDate.parse(dueText);
-			}
-			catch (DateTimeParseException e) {
-				throw ApiError.invalid("마감은 2026-12-01 같은 날짜로 적어 주세요.");
-			}
-		}
 		if (Secrets.looksLikeSecret(title, body)) {
 			throw new ApiError(HttpStatus.BAD_REQUEST, "secret", "비밀 값처럼 보이는 것이 있어요. 토큰과 비밀번호는 적지 말고 지운 뒤 다시 해 주세요.");
 		}
 		this.limits.forPerson(DailyLimits.Kind.TASKS, since -> this.tasks.countCreatedSince(key, since));
-		long id = this.tasks.insert(key, title, body, role, dueOn, seat.name(), "human", null, this.clock.millis());
+		long id = this.tasks.insert(key, title, body, role, dates.startOn(), dates.dueOn(), seat.name(), "human", null, this.clock.millis());
 		log.info("할 일 만듦: 프로젝트={} 할 일={} 사람={}", key, id, me.userId());
 		return view(key, id);
 	}
@@ -157,6 +165,22 @@ public class TaskService {
 		return view(key, id);
 	}
 
+	public TaskResponse dates(SignedIn me, String key, long id, TaskDatesRequest request) {
+		long readAt = readAt(request.updatedAt());
+		TaskDates dates = dates(request.startOn(), request.dueOn());
+		this.transaction.executeWithoutResult(tx -> {
+			SeatDto seat = seat(key, me);
+			TaskDto task = task(key, id);
+			requireOpen(task);
+			requireMineOrManager(seat, task, "날짜 고치기");
+			requireSame(task, readAt);
+			if (this.tasks.dates(key, id, dates.startOn(), dates.dueOn(), seat.name(), readAt, this.clock.millis()) == 0) {
+				throw changed();
+			}
+		});
+		return view(key, id);
+	}
+
 	public TaskResponse done(SignedIn me, String key, long id, TaskChangeRequest request) {
 		return close(me, key, id, request, TaskStatus.DONE);
 	}
@@ -171,10 +195,7 @@ public class TaskService {
 			SeatDto seat = seat(key, me);
 			TaskDto task = task(key, id);
 			requireOpen(task);
-			boolean mine = seat.name().equals(task.assignee()) || seat.name().equals(task.createdBy());
-			if (!mine && !seat.approves()) {
-				throw ApiError.forbidden("not_yours", "끝내기와 취소는 담당자, 만든 사람, 주인과 승인자만 할 수 있어요. 담당자나 만든 사람에게 말해 주세요.");
-			}
+			requireMineOrManager(seat, task, "끝내기와 취소");
 			requireSame(task, readAt);
 			if (this.tasks.close(key, id, status, seat.name(), readAt, this.clock.millis()) == 0) {
 				throw changed();
@@ -201,10 +222,14 @@ public class TaskService {
 				.add(new TaskLogResponse(l.id(), l.author(), l.agentRole(), l.tool(), l.summary(), l.createdAt()));
 		}
 		return list.stream()
-			.map(t -> new TaskResponse(t.id(), t.title(), t.body(), t.role(), t.dueOn() == null ? null : t.dueOn().toString(),
+			.map(t -> new TaskResponse(t.id(), t.title(), t.body(), t.role(), text(t.startOn()), text(t.dueOn()),
 					t.status(), t.assignee(), t.takenAt(), t.takenTool(), t.createdBy(), t.createdVia(), t.createdTool(),
 					t.createdAt(), t.updatedAt(), t.closedBy(), t.closedAt(), claims.getOrDefault(t.id(), List.of()), logs.getOrDefault(t.id(), List.of())))
 			.toList();
+	}
+
+	private static String text(LocalDate date) {
+		return date == null ? null : date.toString();
 	}
 
 	private TaskDto task(String key, long id) {
@@ -218,16 +243,40 @@ public class TaskService {
 	}
 
 	private static long readAt(TaskChangeRequest request) {
-		if (request.updatedAt() == null) {
+		return readAt(request.updatedAt());
+	}
+
+	private static long readAt(Long updatedAt) {
+		if (updatedAt == null) {
 			throw ApiError.invalid("updatedAt이 없어요. 목록을 다시 불러온 뒤에 해 주세요.");
 		}
-		return request.updatedAt();
+		return updatedAt;
 	}
 
 	private static void requireOpen(TaskDto task) {
 		if (task.closed()) {
 			String what = TaskStatus.DONE.equals(task.status()) ? "끝낸" : "취소한";
 			throw ApiError.conflict("closed", "이미 " + what + " 일이에요(" + task.closedBy() + "). 다시 할 일이면 새로 만들어 주세요.");
+		}
+	}
+
+	private static void requireMineOrManager(SeatDto seat, TaskDto task, String what) {
+		boolean mine = seat.name().equals(task.assignee()) || seat.name().equals(task.createdBy());
+		if (!mine && !seat.approves()) {
+			throw ApiError.forbidden("not_yours", what + "는 담당자, 만든 사람, 주인과 승인자만 할 수 있어요. 담당자나 만든 사람에게 말해 주세요.");
+		}
+	}
+
+	private static TaskDates dates(String startText, String dueText) {
+		try {
+			return TaskDates.parse(startText, dueText);
+		}
+		catch (TaskDates.Invalid e) {
+			throw ApiError.invalid(switch (e.problem()) {
+				case START_FORMAT -> "시작일은 2026-12-01 같은 날짜로 적어 주세요.";
+				case DUE_FORMAT -> "마감은 2026-12-01 같은 날짜로 적어 주세요.";
+				case ORDER -> "시작일이 마감보다 늦어요. 두 날짜를 다시 골라 주세요.";
+			});
 		}
 	}
 

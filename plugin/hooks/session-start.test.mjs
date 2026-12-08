@@ -51,7 +51,8 @@ test('Garlic을 쓰는 저장소면 자기 역할로 brief를 부르라는 문�
   assert.match(text, /팀 MCP 서버 Garlic을 쓴다\(프로젝트: game\)/);
   assert.match(text, /brief 도구를 네 역할로 부른다/);
   assert.match(text, /지침 파일이 역할을 고르는 방법을 정해 두었으면 그대로 고른다/);
-  assert.match(text, /둘 다 없을 때만 짐작하지 말고 사람에게 묻는다/);
+  assert.match(text, /둘 다 없으면 role 없이 brief를 불러 프로젝트의 파트 경로를 보고/);
+  assert.match(text, /그래도 정하지 못할 때만 짐작하지 말고 사람에게 묻는다/);
   assert.doesNotMatch(text, /다시 부른다/);
   assert.equal(output.systemMessage, undefined);
 });

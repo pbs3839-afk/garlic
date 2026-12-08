@@ -34,6 +34,11 @@ public class SettingWatchRepository {
 	private static final String ROLE = " AND EXISTS (SELECT 1 FROM item_roles r JOIN roles o ON o.project = r.project "
 			+ "AND o.`key` = r.role WHERE r.item_id = i.id AND (r.role = :role OR o.for_all = 1))";
 
+	/** 필수 세팅이거나 그 사람이 고른 선택 세팅만 남긴다(0032). */
+	private static final String USED_BY = " AND (NOT EXISTS (SELECT 1 FROM setting_options so WHERE so.item_id = i.id "
+			+ "AND so.mode = 'optional') OR EXISTS (SELECT 1 FROM setting_picks sp WHERE sp.item_id = i.id "
+			+ "AND sp.person = :person AND sp.picked = 1))";
+
 	private final EntityManager entities;
 
 	SettingWatchRepository(EntityManager entities) {
@@ -103,9 +108,9 @@ public class SettingWatchRepository {
 
 	@Transactional(readOnly = true)
 	@SuppressWarnings("unchecked")
-	public List<VersionNotice> newer(String project, String role) {
-		String sql = NEWER + (role == null ? "" : ROLE) + " ORDER BY w.item_id";
-		var query = this.entities.createNativeQuery(sql).setParameter("project", project);
+	public List<VersionNotice> newer(String project, String role, String person) {
+		String sql = NEWER + (role == null ? "" : ROLE) + USED_BY + " ORDER BY w.item_id";
+		var query = this.entities.createNativeQuery(sql).setParameter("project", project).setParameter("person", person);
 		if (role != null) {
 			query.setParameter("role", role);
 		}

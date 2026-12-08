@@ -1,7 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { ago } from '../../common/format';
 import { labelsOf, Skeleton } from '../../common/labels';
-import { messageOf, type ItemRow, type ProjectDetail, type SettingVersion } from '../data/api';
+import {
+  messageOf,
+  type ItemRow,
+  type ProjectDetail,
+  type SettingChoices,
+  type SettingGroup,
+  type SettingUse,
+  type SettingVersion,
+} from '../data/api';
 import { useService } from '../data/context';
 import { Card } from '../parts/Card';
 import { Chip, Kind } from '../parts/Chips';
@@ -9,7 +17,9 @@ import { CodeBlock } from '../parts/Copy';
 import { Callout, EmptyState, ErrorText, LoadError } from '../parts/Feedback';
 import { PageTitle, useDocumentTitle } from '../parts/Page';
 import { Tabs } from '../parts/Tabs';
+import { Switch } from '../parts/Switch';
 import { Undecided } from '../parts/Undecided';
+import { NewGroup, PICK_LABEL, SettingUseField } from './SettingUseField';
 import { Link, projectPath } from '../app/router';
 
 const SETTING_KIND = 'setting';
@@ -32,7 +42,7 @@ export function Skills({ project }: { project: ProjectDetail }) {
   useDocumentTitle(`세팅·스킬 · ${project.label}`);
   return (
     <main className="page skills">
-      <PageTitle sub="에이전트가 일을 시작할 때 받는 세팅이에요. 사람이 승인한 것만 받아요.">세팅·스킬</PageTitle>
+      <PageTitle sub="에이전트가 일을 시작할 때 받는 세팅이에요. 사람이 승인한 것만 받아요. 선택 세팅은 내가 고른 것만 받아요.">세팅·스킬</PageTitle>
       <div className="skills-grid">
         <div>
           <SettingList project={project} />
@@ -72,6 +82,9 @@ function SettingList({ project }: { project: ProjectDetail }) {
   const [review, setReview] = useState<ItemRow[]>([]);
   const [versions, setVersions] = useState<Map<number, SettingVersion>>(new Map());
   const [versionError, setVersionError] = useState('');
+  const [choices, setChoices] = useState<SettingChoices | null>(null);
+  const [choiceError, setChoiceError] = useState('');
+  const [busy, setBusy] = useState<number | 'group' | null>(null);
   const [error, setError] = useState('');
   const [role, setRole] = useState('');
   const now = Date.now();
@@ -79,6 +92,7 @@ function SettingList({ project }: { project: ProjectDetail }) {
   async function load() {
     setError('');
     setVersionError('');
+    setChoiceError('');
     try {
       const [a, b] = await Promise.all([
         api.items(project.key, { kind: SETTING_KIND, status: 'valid', limit: 100 }),
@@ -90,27 +104,112 @@ function SettingList({ project }: { project: ProjectDetail }) {
       setError(messageOf(problem));
       return;
     }
-    try {
-      const page = await api.settingVersions(project.key);
-      setVersions(new Map(page.items.map((item) => [item.itemId, item])));
-    } catch (problem) {
-      setVersionError(messageOf(problem));
-    }
+    await Promise.all([
+      api.settingVersions(project.key).then(
+        (page) => setVersions(new Map(page.items.map((item) => [item.itemId, item]))),
+        (problem) => setVersionError(messageOf(problem)),
+      ),
+      api.settingChoices(project.key).then(setChoices, (problem) => setChoiceError(messageOf(problem))),
+    ]);
   }
 
   useEffect(() => {
     void load();
   }, [api, project.key]);
 
+  async function change(target: number | 'group', run: () => Promise<SettingChoices>) {
+    setBusy(target);
+    setChoiceError('');
+    try {
+      setChoices(await run());
+      return true;
+    } catch (problem) {
+      setChoiceError(messageOf(problem));
+      return false;
+    } finally {
+      setBusy(null);
+    }
+  }
+
   if (error) return <LoadError message={error} onRetry={() => void load()} />;
   if (!valid) return <Skeleton />;
 
   const forAll = new Set(project.roles.filter((r) => r.forAll).map((r) => r.key));
   const shown = valid.filter((x) => role === '' || x.roles.includes(role) || x.roles.some((r) => forAll.has(r)));
+  const optionOf = new Map((choices?.options ?? []).map((o) => [o.itemId, o]));
+  const useOf = (x: ItemRow): SettingUse => {
+    const option = optionOf.get(x.id);
+    return option ? { mode: option.mode, groupId: option.groupId } : { mode: 'required', groupId: null };
+  };
+  const required = shown.filter((x) => useOf(x).mode === 'required');
+  const optional = shown.filter((x) => useOf(x).mode === 'optional');
+  const mine = new Set(choices?.mine ?? []);
+  const canManage = choices?.canManage ?? false;
+  const groups = choices?.groups ?? [];
+  const sections = [
+    ...groups.map((g) => ({ group: g as SettingGroup | null, items: optional.filter((x) => useOf(x).groupId === g.id) })),
+    { group: null, items: optional.filter((x) => useOf(x).groupId === null) },
+  ].filter((section) => section.items.length > 0);
+
+  function card(x: ItemRow, extra: ReactNode) {
+    const update = versions.get(x.id);
+    return (
+      <li key={x.id} className="sheet setting-card">
+        <div className="setting-top">
+          <Kind kind={SETTING_KIND}>{labels.kind(SETTING_KIND)}</Kind>
+          <span className="row-meta">항목(#{x.id})</span>
+        </div>
+        <h3>{x.title}</h3>
+        <p>{x.summary}</p>
+        {update && (
+          <p className="setting-update">
+            새 버전 있음: {update.pinned} → {update.latest}
+            {update.notesUrl && (
+              <a href={update.notesUrl} target="_blank" rel="noreferrer">
+                릴리스 노트
+              </a>
+            )}
+          </p>
+        )}
+        {extra}
+        <div className="setting-foot">
+          <span className="chips">
+            {x.roles.map((r) => (
+              <Chip key={r}>{labels.role(r)}</Chip>
+            ))}
+          </span>
+          <span className="row-meta">
+            {x.approvedBy ? `${x.approvedBy} 승인` : ''} · {ago(now, x.updatedAt)}
+          </span>
+        </div>
+        {canManage && (
+          <details className="setting-manage">
+            <summary>필수·선택 바꾸기</summary>
+            <SettingUseField
+              groups={groups}
+              value={useOf(x)}
+              busy={busy === x.id}
+              onChange={(use) => void change(x.id, () => api.setSettingUse(project.key, x.id, use))}
+            />
+          </details>
+        )}
+        <Link className="card-link" to={`${projectPath(project.key, 'items')}?q=${encodeURIComponent(x.title)}`}>
+          팀 지식에서 이력 보기
+        </Link>
+      </li>
+    );
+  }
+
+  function pickers(x: ItemRow) {
+    if (!canManage) return null;
+    const people = (choices?.picks ?? []).filter((p) => p.itemId === x.id).map((p) => p.person);
+    return <p className="setting-pickers">{people.length ? `고른 사람: ${people.join(', ')}` : '아직 고른 사람이 없어요'}</p>;
+  }
 
   return (
     <>
       {versionError && <ErrorText message={versionError} />}
+      {choiceError && <ErrorText message={choiceError} />}
       {review.length > 0 && (
         <Callout tone="warn" className="between-line">
           <span>
@@ -139,45 +238,71 @@ function SettingList({ project }: { project: ProjectDetail }) {
           title="이 파트의 세팅이 없어요"
           text="이 파트의 에이전트는 공통 세팅만 받아요. 세팅이 필요하면 에이전트가 제안하고 승인해요."
         />
+      ) : !choices ? (
+        <ul className="setting-grid">{shown.map((x) => card(x, null))}</ul>
       ) : (
-        <ul className="setting-grid">
-          {shown.map((x) => {
-            const update = versions.get(x.id);
-            return (
-              <li key={x.id} className="sheet setting-card">
-                <div className="setting-top">
-                  <Kind kind={SETTING_KIND}>{labels.kind(SETTING_KIND)}</Kind>
-                  <span className="row-meta">항목(#{x.id})</span>
-                </div>
-                <h3>{x.title}</h3>
-                <p>{x.summary}</p>
-                {update && (
-                  <p className="setting-update">
-                    새 버전 있음: {update.pinned} → {update.latest}
-                    {update.notesUrl && (
-                      <a href={update.notesUrl} target="_blank" rel="noreferrer">
-                        릴리스 노트
-                      </a>
+        <>
+          <section className="setting-section" aria-labelledby="required-title">
+            <h2 id="required-title" className="section-title">
+              필수 세팅 {required.length}
+            </h2>
+            <p className="muted small">받는 파트의 에이전트가 모두 써요.</p>
+            {required.length === 0 ? (
+              <p className="muted small">필수 세팅이 없어요.</p>
+            ) : (
+              <ul className="setting-grid">{required.map((x) => card(x, null))}</ul>
+            )}
+          </section>
+          {(optional.length > 0 || canManage) && (
+            <section className="setting-section" aria-labelledby="optional-title">
+              <h2 id="optional-title" className="section-title">
+                선택 세팅 {optional.length}
+              </h2>
+              <p className="muted small">팀원이 각자 골라 써요. 내가 켠 세팅만 내 에이전트가 받아요.</p>
+              {canManage && (
+                <NewGroup
+                  busy={busy === 'group'}
+                  onCreate={(label, pick) => change('group', () => api.createSettingGroup(project.key, label, pick))}
+                />
+              )}
+              {sections.map(({ group, items }) => (
+                <section key={group?.id ?? 'none'} className="setting-group" aria-label={group ? `묶음 ${group.label}` : '묶음 없음'}>
+                  <div className="setting-group-head">
+                    <h3>{group ? group.label : '묶음 없음'}</h3>
+                    {group && <Chip>{PICK_LABEL[group.pick]}</Chip>}
+                    {group && canManage && (
+                      <Switch
+                        label="하나만 고르게 하기"
+                        checked={group.pick === 'one'}
+                        busy={busy === 'group'}
+                        onChange={(one) =>
+                          void change('group', () => api.updateSettingGroup(project.key, group.id, group.label, one ? 'one' : 'many'))
+                        }
+                      />
                     )}
-                  </p>
-                )}
-                <div className="setting-foot">
-                  <span className="chips">
-                    {x.roles.map((r) => (
-                      <Chip key={r}>{labels.role(r)}</Chip>
-                    ))}
-                  </span>
-                  <span className="row-meta">
-                    {x.approvedBy ? `${x.approvedBy} 승인` : ''} · {ago(now, x.updatedAt)}
-                  </span>
-                </div>
-                <Link className="card-link" to={`${projectPath(project.key, 'items')}?q=${encodeURIComponent(x.title)}`}>
-                  팀 지식에서 이력 보기
-                </Link>
-              </li>
-            );
-          })}
-        </ul>
+                  </div>
+                  {group?.pick === 'one' && <p className="muted small">하나만 쓸 수 있어요. 다른 것을 켜면 앞에 켠 것은 꺼져요.</p>}
+                  <ul className="setting-grid">
+                    {items.map((x) =>
+                      card(
+                        x,
+                        <>
+                          <Switch
+                            label="내가 쓰기"
+                            checked={mine.has(x.id)}
+                            busy={busy === x.id}
+                            onChange={(picked) => void change(x.id, () => api.pickSetting(project.key, x.id, picked))}
+                          />
+                          {pickers(x)}
+                        </>,
+                      ),
+                    )}
+                  </ul>
+                </section>
+              ))}
+            </section>
+          )}
+        </>
       )}
     </>
   );

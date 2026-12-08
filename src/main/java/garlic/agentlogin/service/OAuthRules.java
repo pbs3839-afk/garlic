@@ -44,6 +44,11 @@ public final class OAuthRules {
 
 	private static final Set<String> LOOPBACK = Set.of("localhost", "127.0.0.1", "[::1]");
 
+	public static final Map<String, HostedService> HOSTED_REDIRECTS = Map.of(
+			"https://claude.ai/api/mcp/auth_callback", HostedService.CLAUDE,
+			"https://claude.com/api/mcp/auth_callback", HostedService.CLAUDE,
+			"https://www.cursor.com/agents/mcp/oauth/callback", HostedService.CURSOR);
+
 	private OAuthRules() {
 	}
 
@@ -66,6 +71,14 @@ public final class OAuthRules {
 
 	public static boolean projectKey(String key) {
 		return key != null && PROJECT_KEY.matcher(key).matches();
+	}
+
+	public static boolean allowedRedirect(String uri) {
+		return hostedRedirect(uri) || loopbackRedirect(uri);
+	}
+
+	public static boolean hostedRedirect(String uri) {
+		return uri != null && HOSTED_REDIRECTS.containsKey(uri);
 	}
 
 	public static boolean loopbackRedirect(String uri) {

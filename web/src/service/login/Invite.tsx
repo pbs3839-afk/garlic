@@ -77,7 +77,7 @@ function Offer({ invitation }: { invitation: Invitation }) {
     try {
       const joined = await api.acceptInvite();
       await refreshAccount();
-      navigate(projectPath(joined.key), { replace: true });
+      navigate(`${projectPath(joined.key, 'connect')}?joined=1`, { replace: true });
     } catch (problem) {
       setError(problem instanceof ApiError ? problem : new ApiError(0, 'unknown', messageOf(problem)));
       setBusy(false);

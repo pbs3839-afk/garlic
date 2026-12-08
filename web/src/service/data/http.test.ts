@@ -307,43 +307,47 @@ describe('승인, 팀 지식, 작업 기록', () => {
 });
 
 describe('할 일(FT-25)', () => {
-  test('목록은 상태를 쉼표로 묶어 묻고, 바꾸는 요청은 읽었을 때의 updatedAt을 CSRF와 같이 보낸다', async () => {
+  test('목록은 상태를 쉼표로 묶고 담당자를 하나씩 묻고, 바꾸는 요청은 읽었을 때의 updatedAt을 CSRF와 같이 보낸다', async () => {
     const task = { id: 3, title: '검색', updatedAt: 10 };
     const calls = stubServer({
       'GET /api/me': () => answer(200, ME),
-      'GET /api/projects/game/tasks?status=done,dropped': () => answer(200, { me: 'kim', canManage: true, tasks: [] }),
-      'GET /api/projects/game/tasks': () => answer(200, { me: 'kim', canManage: true, tasks: [] }),
+      'GET /api/projects/game/tasks?status=done,dropped&assignee=%EA%B9%80&assignee=lee&unassigned=true': () =>
+        answer(200, { me: 'kim', canManage: true, people: [], tasks: [] }),
+      'GET /api/projects/game/tasks': () => answer(200, { me: 'kim', canManage: true, people: [], tasks: [] }),
       'POST /api/projects/game/tasks': () => answer(200, task),
       'POST /api/projects/game/tasks/3/take': () => answer(200, task),
       'POST /api/projects/game/tasks/3/release': () => answer(200, task),
       'POST /api/projects/game/tasks/3/done': () => answer(200, task),
       'POST /api/projects/game/tasks/3/drop': () => answer(200, task),
+      'POST /api/projects/game/tasks/3/dates': () => answer(200, task),
     });
     const api = createHttpServiceApi();
     await api.account();
 
-    await api.tasks('game', ['done', 'dropped']);
+    await api.tasks('game', { status: ['done', 'dropped'], assignees: ['김', 'lee'], unassigned: true });
     await api.tasks('game');
-    await api.createTask('game', { title: '검색', body: '', role: null, dueOn: '2026-12-01' });
+    await api.createTask('game', { title: '검색', body: '', role: null, startOn: null, dueOn: '2026-12-01' });
     await api.takeTask('game', 3, 10);
     await api.releaseTask('game', 3, 11);
     await api.finishTask('game', 3, 12);
     await api.dropTask('game', 3, 13);
+    await api.changeTaskDates('game', 3, { startOn: '2026-12-08', dueOn: null }, 14);
 
-    expect(JSON.parse(String(calls[3].init.body))).toEqual({ title: '검색', body: '', role: null, dueOn: '2026-12-01' });
+    expect(JSON.parse(String(calls[3].init.body))).toEqual({ title: '검색', body: '', role: null, startOn: null, dueOn: '2026-12-01' });
     expect(calls.slice(4).map((c) => JSON.parse(String(c.init.body)))).toEqual([
       { updatedAt: 10 },
       { updatedAt: 11 },
       { updatedAt: 12 },
       { updatedAt: 13 },
+      { startOn: '2026-12-08', dueOn: null, updatedAt: 14 },
     ]);
     for (const call of calls.slice(3)) expect(headersOf(call)['X-Garlic-Csrf']).toBe(CSRF);
   });
 });
 
 describe('에이전트 로그인', () => {
-  test('동의 요청, 붙이기, 거절, 연결 목록, 끊기를 서버의 주소로 보내고 바꾸는 요청에만 CSRF를 넣는다', async () => {
-    const view = { clientName: 'Claude Code', redirectHost: 'localhost', redirectUri: 'http://localhost:1/callback', project: 'game', projectLabel: '게임', scope: 'mcp', name: 'kim', role: 'owner', logins: 0, loginLimit: 10, expiresAt: 1 };
+  test('동의 요청, 붙이기, 거절, 연결 목록, 끊기, 바깥 서비스 연결 시작을 서버의 주소로 보내고 바꾸는 요청에만 CSRF를 넣는다', async () => {
+    const view = { clientName: 'Claude Code', redirectHost: 'localhost', redirectUri: 'http://localhost:1/callback', project: 'game', projectLabel: '게임', scope: 'mcp', name: 'kim', role: 'owner', logins: 0, loginLimit: 10, expiresAt: 1, hostedService: null, needsStart: false };
     const calls = stubServer({
       'GET /api/me': () => answer(200, ME),
       'GET /api/agent-login/requests/test%2Frequest': () => answer(200, view),
@@ -351,6 +355,7 @@ describe('에이전트 로그인', () => {
       'POST /api/agent-login/requests/test-request/deny': () => answer(200, { redirectTo: 'http://localhost:1/callback?error=access_denied' }),
       'GET /api/projects/game/agent-logins': () => answer(200, []),
       'POST /api/projects/game/agent-logins/7/revoke': () => answer(204),
+      'POST /api/projects/game/agent-logins/hosted-start/claude': () => answer(200, { service: 'claude', expiresAt: 5 }),
     });
     const api = createHttpServiceApi();
     await api.account();
@@ -360,6 +365,7 @@ describe('에이전트 로그인', () => {
     expect(await api.denyAgentLogin('test-request')).toEqual({ redirectTo: 'http://localhost:1/callback?error=access_denied' });
     expect(await api.agentLogins('game')).toEqual([]);
     await api.revokeAgentLogin('game', 7);
+    expect(await api.startHostedLogin('game', 'claude')).toEqual({ service: 'claude', expiresAt: 5 });
 
     for (const call of calls.slice(1)) {
       expect(call.init.credentials).toBe('same-origin');

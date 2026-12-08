@@ -12,6 +12,7 @@ import garlic.project.dto.KindDto;
 import garlic.project.dto.KindRuleDto;
 import garlic.project.dto.ProjectDto;
 import garlic.project.dto.ProjectHistoryDto;
+import garlic.project.dto.ProjectPathsDto;
 import garlic.project.dto.RoleDto;
 import garlic.project.entity.KindEntity;
 import garlic.project.entity.ProjectEntity;
@@ -184,6 +185,18 @@ public class ProjectRepository {
 		this.projects.rename(project, label, by, now);
 		long at = this.projects.findById(project).orElseThrow().updatedAt();
 		write(ProjectSql.LABEL_HISTORY, project, project, by, label, before, at);
+	}
+
+	@Transactional(readOnly = true)
+	public ProjectPathsDto paths(String project) {
+		return this.projects.findById(project).map(ProjectEntity::toPaths).orElse(ProjectPathsDto.EMPTY);
+	}
+
+	@Transactional
+	public void setPaths(String project, ProjectPathsDto paths, String by, long now) {
+		this.projects.setPaths(project, paths.reposText(), paths.partPathsText(), by, now);
+		long at = this.projects.findById(project).orElseThrow().updatedAt();
+		write(ProjectSql.PATHS_HISTORY, project, by, paths.reposText(), paths.partPathsText(), at);
 	}
 
 	@Transactional

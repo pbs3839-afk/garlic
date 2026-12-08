@@ -92,6 +92,40 @@ describe('로그인으로 붙기', () => {
     expect(login.compareDocumentPosition(token) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  test('맨 위의 Claude에 연결은 시작 단추, 커넥터 주소, claude.ai에서 할 일, Claude Code 명령을 순서대로 보인다', async () => {
+    openAt('/p/game/connect', 'owner');
+    const claude = await screen.findByRole('region', { name: 'Claude에 연결' });
+    const login = screen.getByRole('region', { name: '로그인으로 붙기' });
+    expect(claude.compareDocumentPosition(login) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const steps = within(claude).getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(steps).toEqual(['연결 시작', '커넥터 주소 복사', 'claude.ai에 더하기']);
+    expect(within(claude).getByText(`${window.location.origin}/p/game/mcp`)).toBeInTheDocument();
+    expect(within(claude).getByRole('button', { name: '커넥터 주소 복사' })).toBeInTheDocument();
+    expect(claude).toHaveTextContent('설정 → 커넥터에서 "사용자 지정 커넥터 추가"를 눌러요');
+    expect(claude).toHaveTextContent(`claude mcp add --transport http garlic ${window.location.origin}/p/game/mcp`);
+    expect(claude).toHaveTextContent('플러그인이나 저장소 파일은 없어도 돼요');
+    expect(screen.queryByText(/초대를 수락했어요/)).not.toBeInTheDocument();
+  });
+
+  test('바깥 서비스마다 연결 시작을 누르면 10분 뒤의 시각까지 그 서비스에서 연결하라고 알린다', async () => {
+    const api = createServiceMock({ scenario: 'owner', delayMs: 0 });
+    const user = openWith('/p/game/connect', api);
+    const login = await screen.findByRole('region', { name: '로그인으로 붙기' });
+    expect(within(login).getByRole('heading', { level: 3, name: 'Cursor 클라우드 에이전트에서 붙기' })).toBeInTheDocument();
+    const claude = within(screen.getByRole('region', { name: 'Claude에 연결' })).getByRole('group', { name: 'Claude(claude.ai)' });
+    const cursor = within(login).getByRole('group', { name: 'Cursor(Grok Build) 클라우드' });
+
+    await user.click(within(claude).getByRole('button', { name: 'Claude 연결 시작' }));
+
+    expect(await within(claude).findByRole('status')).toHaveTextContent(/^\d{2}:\d{2}까지 claude\.ai 설정의 커넥터에서 연결하고 동의 화면에서 붙여 주세요\.$/);
+    expect(within(claude).getByRole('button', { name: 'Claude 다시 시작' })).toBeInTheDocument();
+    expect(within(cursor).queryByRole('status')).not.toBeInTheDocument();
+
+    await user.click(within(cursor).getByRole('button', { name: 'Cursor 연결 시작' }));
+
+    expect(await within(cursor).findByRole('status')).toHaveTextContent(/^\d{2}:\d{2}까지 cursor\.com\/agents에서 연결하고 동의 화면에서 붙여 주세요\.$/);
+  });
+
   test('주인은 팀원의 연결도 보고, 확인 창에서 끊으면 목록에서 빠진다', async () => {
     const { api, user } = openAt('/p/game/connect', 'owner');
     const section = await screen.findByRole('region', { name: '로그인으로 붙은 에이전트' });
