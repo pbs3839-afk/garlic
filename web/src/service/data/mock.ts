@@ -30,8 +30,9 @@ import {
   type ServiceApi,
   type Space,
   type Task,
+  type TaskDates,
+  type TaskFilter,
   type TaskLog,
-  type TaskStatus,
   type Template,
   type SettingVersion,
   type Weekly,
@@ -220,6 +221,30 @@ function mask(email: string): string {
   return email[0] + '*'.repeat(Math.max(1, Math.min(at - 1, 8))) + email.slice(at);
 }
 
+/** 서버의 TaskDates와 같은 검사. 날짜 모양과 시작일이 마감보다 늦지 않은지 본다. */
+function checkDates({ startOn, dueOn }: TaskDates) {
+  const day = /^\d{4}-\d{2}-\d{2}$/;
+  if (startOn !== null && !day.test(startOn)) throw new ApiError(400, 'invalid', '시작일은 2026-12-01 같은 날짜로 적어 주세요.');
+  if (dueOn !== null && !day.test(dueOn)) throw new ApiError(400, 'invalid', '마감은 2026-12-01 같은 날짜로 적어 주세요.');
+  if (startOn !== null && dueOn !== null && startOn > dueOn) {
+    throw new ApiError(400, 'invalid', '시작일이 마감보다 늦어요. 두 날짜를 다시 골라 주세요.');
+  }
+}
+
+/** 서버의 목록 차례. 열린 일과 맡은 일은 마감이 가까운 것부터(마감 없으면 뒤), 닫힌 일은 그 뒤에 최근에 닫은 것부터. */
+function byDue(a: Pick<Task, 'id' | 'dueOn' | 'closedAt'>, b: Pick<Task, 'id' | 'dueOn' | 'closedAt'>): number {
+  const closedA = a.closedAt !== null ? 1 : 0;
+  const closedB = b.closedAt !== null ? 1 : 0;
+  if (closedA !== closedB) return closedA - closedB;
+  if (closedA === 1) return (b.closedAt ?? 0) - (a.closedAt ?? 0) || a.id - b.id;
+  if (a.dueOn !== b.dueOn) {
+    if (a.dueOn === null) return 1;
+    if (b.dueOn === null) return -1;
+    return a.dueOn < b.dueOn ? -1 : 1;
+  }
+  return a.id - b.id;
+}
+
 export function createServiceMock(options: {
   scenario?: Scenario;
   delayMs?: number;
@@ -335,6 +360,7 @@ export function createServiceMock(options: {
         project: 'game',
         body: '',
         role: null,
+        startOn: null,
         dueOn: null,
         status: 'open',
         assignee: null,
@@ -356,6 +382,7 @@ export function createServiceMock(options: {
       title: 'HUD 그림을 새 글꼴로 바꾸기',
       body: '체력 막대와 점수 글자를 새 글꼴(hud.ttf)로 바꾼다.',
       role: 'design',
+      startOn: date(start - 1 * DAY),
       dueOn: date(start + 3 * DAY),
       status: 'taken',
       assignee: 'choi',
@@ -508,14 +535,19 @@ export function createServiceMock(options: {
     const project = find(key);
     const name = seatOf(project)?.name ?? me().name;
     const task = changingTask(project, id);
-    if (task.assignee !== name && task.createdBy !== name && myRole(project) === 'member') {
-      throw new ApiError(403, 'not_yours', '끝내기와 취소는 담당자, 만든 사람, 주인과 승인자만 해요. 담당자나 만든 사람에게 말해 주세요.');
-    }
+    mineOrManager(project, task, '끝내기와 취소');
     sameRead(task, updatedAt);
     task.status = status;
     task.closedBy = name;
     task.closedAt = touched(task);
     return taskView(task);
+  }
+
+  function mineOrManager(project: StoredProject, task: StoredTask, what: string) {
+    const name = seatOf(project)?.name ?? me().name;
+    if (task.assignee !== name && task.createdBy !== name && myRole(project) === 'member') {
+      throw new ApiError(403, 'not_yours', `${what}는 담당자, 만든 사람, 주인과 승인자만 할 수 있어요. 담당자나 만든 사람에게 말해 주세요.`);
+    }
   }
 
   function myTaskCount(project: StoredProject): number {
@@ -1112,19 +1144,22 @@ export function createServiceMock(options: {
       login.revoked = true;
     },
 
-    async tasks(key: string, status?: TaskStatus[]) {
+    async tasks(key: string, filter?: TaskFilter) {
       await wait();
       const project = find(key);
       const seat = seatOf(project);
-      const wanted: TaskStatus[] = status && status.length > 0 ? status : ['open', 'taken'];
-      const closedOnly = wanted.every((x) => x === 'done' || x === 'dropped');
+      const wanted = filter && filter.status.length > 0 ? filter.status : ['open', 'taken'];
+      const names = filter?.assignees ?? [];
+      const anyone = names.length === 0 && !filter?.unassigned;
       const chosen = tasks
         .filter((t) => t.project === key && wanted.includes(t.status))
-        .sort((a, b) => (closedOnly ? (b.closedAt ?? 0) - (a.closedAt ?? 0) : a.id - b.id))
+        .filter((t) => anyone || (t.assignee === null ? Boolean(filter?.unassigned) : names.includes(t.assignee)))
+        .sort(byDue)
         .slice(0, 100);
       return {
         me: seat?.name ?? me().name,
         canManage: myRole(project) !== 'member',
+        people: project.people.filter((p) => p.status === 'active').map((p) => p.name),
         tasks: chosen.map(taskView),
       };
     },
@@ -1141,9 +1176,7 @@ export function createServiceMock(options: {
       if (input.role !== null && !project.roles.some((r) => r.key === input.role && r.active)) {
         throw new ApiError(400, 'invalid', `이 프로젝트에 없거나 꺼 둔 파트예요(${input.role}). 파트를 다시 골라 주세요.`);
       }
-      if (input.dueOn !== null && !/^\d{4}-\d{2}-\d{2}$/.test(input.dueOn)) {
-        throw new ApiError(400, 'invalid', '마감은 2026-12-01 같은 날짜로 적어 주세요.');
-      }
+      checkDates(input);
       if (/garlic_[a-z]_|password\s*=/i.test(`${title}\n${body}`)) {
         throw new ApiError(400, 'secret', '비밀 값처럼 보이는 것이 있어요. 토큰과 비밀번호는 적지 말고 지운 뒤 다시 해 주세요.');
       }
@@ -1154,6 +1187,7 @@ export function createServiceMock(options: {
         title,
         body,
         role: input.role,
+        startOn: input.startOn,
         dueOn: input.dueOn,
         status: 'open',
         assignee: null,
@@ -1213,6 +1247,19 @@ export function createServiceMock(options: {
 
     async dropTask(key: string, id: number, updatedAt: number) {
       return closeTask(key, id, updatedAt, 'dropped');
+    },
+
+    async changeTaskDates(key: string, id: number, dates: TaskDates, updatedAt: number) {
+      await wait();
+      const project = find(key);
+      checkDates(dates);
+      const task = changingTask(project, id);
+      mineOrManager(project, task, '날짜 고치기');
+      sameRead(task, updatedAt);
+      task.startOn = dates.startOn;
+      task.dueOn = dates.dueOn;
+      touched(task);
+      return taskView(task);
     },
 
     async saveProject(key: string, edit: ProjectEdit) {

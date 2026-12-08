@@ -1,11 +1,14 @@
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
 import { openAt, sideMenuLink } from '../app/testing';
 
 // 할 일 화면(FT-25)의 시험. 가져가기, 내려놓기, 끝내기, 만들기, 409, 에이전트가 할 일 번호로 건 표시가 이어 보이는지 본다.
-// 가짜 game의 할 일: #1 HUD(choi가 맡음, choi의 표시 #5가 이어짐), #2 주문 목록(열림), #3 로그인 화면(park이 맡음, 마감 지남), #4 배포 문서(끝남).
+// 가짜 game의 할 일: #1 HUD(choi가 맡음, 시작일과 마감이 있음, choi의 표시 #5가 이어짐), #2 주문 목록(열림, 마감 7일 뒤),
+// #3 로그인 화면(park이 맡음, 마감 지남), #4 배포 문서(끝남). 가짜의 주인은 lee, 팀원은 park이다.
 
 const row = (title: string) => screen.getByRole('listitem', { name: title });
+const shownTitles = () =>
+  [...screen.getByRole('list', { name: /^할 일 \d+건$/ }).querySelectorAll(':scope > li .task-title')].map((h) => h.textContent);
 
 describe('도구 · 역할(결정 #8)', () => {
   test('에이전트가 가져간 담당, 이은 표시, 붙은 기록에 "도구 · 파트"가 붙는다', async () => {
@@ -42,13 +45,18 @@ describe('목록', () => {
     expect(screen.queryByRole('listitem', { name: '배포 문서 쓰기' })).not.toBeInTheDocument();
   });
 
-  test('파트별로 묶고, 묶음은 설정의 파트 순서를 따른다', async () => {
+  test('파트로 묶지 않고 마감이 가까운 일부터 한 목록으로 보인다', async () => {
     openAt('/p/game/tasks');
     await screen.findByRole('listitem', { name: 'HUD 그림을 새 글꼴로 바꾸기' });
-    const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent?.replace(/\s*\d+$/, ''));
-    expect(headings).toEqual(['디자인', '프론트', '백엔드']);
-    expect(within(screen.getByRole('list', { name: '디자인 할 일' })).getByRole('listitem', { name: 'HUD 그림을 새 글꼴로 바꾸기' })).toBeInTheDocument();
-    expect(within(screen.getByRole('list', { name: '백엔드 할 일' })).getAllByRole('listitem')).toHaveLength(1);
+    expect(shownTitles()).toEqual(['로그인 화면 다듬기', 'HUD 그림을 새 글꼴로 바꾸기', '주문 목록을 한 번에 50건씩 보이기']);
+    expect(screen.queryByRole('heading', { level: 2 })).not.toBeInTheDocument();
+  });
+
+  test('시작일과 마감이 있으면 기간으로, 마감만 있으면 마감으로 보인다', async () => {
+    openAt('/p/game/tasks');
+    const hud = await screen.findByRole('listitem', { name: 'HUD 그림을 새 글꼴로 바꾸기' });
+    expect(within(hud).getByText(/^\d{4}-\d{2}-\d{2} ~ 마감 \d{4}-\d{2}-\d{2}$/)).not.toHaveClass('late');
+    expect(within(row('주문 목록을 한 번에 50건씩 보이기')).getByText(/^마감 \d{4}-\d{2}-\d{2}$/)).toBeInTheDocument();
   });
 
   test('줄마다 만든 쪽이 보이고, 에이전트가 만든 일은 "에이전트가 만듦"과 만든 도구다', async () => {
@@ -67,11 +75,18 @@ describe('목록', () => {
     expect(sideMenuLink('할 일')).toHaveAttribute('aria-current', 'page');
   });
 
-  test('끝남·취소를 고르면 끝낸 일만 나오고 단추가 없다', async () => {
+  test('상태 칩은 처음에 열림과 맡음이 켜져 있고, 끝남만 고르면 끝낸 일만 나오고 단추가 없다', async () => {
     const { user } = openAt('/p/game/tasks');
     await screen.findByRole('listitem', { name: 'HUD 그림을 새 글꼴로 바꾸기' });
-    await user.click(screen.getByRole('tab', { name: '끝남·취소' }));
+    const status = screen.getByRole('group', { name: '상태' });
+    expect(within(status).getByRole('button', { name: '열림' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(status).getByRole('button', { name: '맡음' })).toHaveAttribute('aria-pressed', 'true');
+    expect(within(status).getByRole('button', { name: '끝남' })).toHaveAttribute('aria-pressed', 'false');
+    await user.click(within(status).getByRole('button', { name: '열림' }));
+    await user.click(within(status).getByRole('button', { name: '맡음' }));
+    await user.click(within(status).getByRole('button', { name: '끝남' }));
     const done = await screen.findByRole('listitem', { name: '배포 문서 쓰기' });
+    expect(screen.queryByRole('listitem', { name: 'HUD 그림을 새 글꼴로 바꾸기' })).not.toBeInTheDocument();
     expect(within(done).getByText('끝남')).toBeInTheDocument();
     expect(within(done).queryByRole('button')).not.toBeInTheDocument();
   });
@@ -125,12 +140,67 @@ describe('가져가기와 끝내기', () => {
     expect(await within(row('주문 목록을 한 번에 50건씩 보이기')).findByRole('button', { name: '내려놓기' })).toBeEnabled();
   });
 
-  test('내가 맡은 일만 고른다', async () => {
+  test('사람 칩에서 나를 고르면 내가 맡은 일만, 다른 사람을 더하면 그 사람 일도 같이 보인다', async () => {
     const { user } = openAt('/p/game/tasks', 'member');
     await screen.findByRole('listitem', { name: 'HUD 그림을 새 글꼴로 바꾸기' });
-    await user.click(screen.getByRole('tab', { name: '내가 맡은 일' }));
-    expect(await screen.findByRole('listitem', { name: '로그인 화면 다듬기' })).toBeInTheDocument();
-    expect(screen.queryByRole('listitem', { name: 'HUD 그림을 새 글꼴로 바꾸기' })).not.toBeInTheDocument();
+    const people = screen.getByRole('group', { name: '사람' });
+    expect(within(people).getAllByRole('button')[0]).toHaveTextContent('나(park)');
+    await user.click(within(people).getByRole('button', { name: '나(park)' }));
+    expect(await screen.findByRole('button', { name: '처음 조건으로' })).toBeInTheDocument();
+    await screen.findByRole('list', { name: '할 일 1건' });
+    expect(shownTitles()).toEqual(['로그인 화면 다듬기']);
+
+    await user.click(within(people).getByRole('button', { name: 'choi' }));
+    await screen.findByRole('list', { name: '할 일 2건' });
+    expect(shownTitles()).toEqual(['로그인 화면 다듬기', 'HUD 그림을 새 글꼴로 바꾸기']);
+
+    await user.click(screen.getByRole('button', { name: '처음 조건으로' }));
+    await screen.findByRole('list', { name: '할 일 3건' });
+    expect(within(people).getByRole('button', { name: 'choi' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  test('담당 없음 칩은 아무도 맡지 않은 일을 보인다', async () => {
+    const { user } = openAt('/p/game/tasks');
+    await screen.findByRole('listitem', { name: 'HUD 그림을 새 글꼴로 바꾸기' });
+    await user.click(within(screen.getByRole('group', { name: '사람' })).getByRole('button', { name: '담당 없음' }));
+    await screen.findByRole('list', { name: '할 일 1건' });
+    expect(shownTitles()).toEqual(['주문 목록을 한 번에 50건씩 보이기']);
+  });
+
+  test('고른 조건에 맞는 일이 없으면 그렇게 알린다', async () => {
+    const { user } = openAt('/p/game/tasks');
+    await screen.findByRole('listitem', { name: 'HUD 그림을 새 글꼴로 바꾸기' });
+    await user.click(within(screen.getByRole('group', { name: '상태' })).getByRole('button', { name: '열림' }));
+    await user.click(within(screen.getByRole('group', { name: '사람' })).getByRole('button', { name: '담당 없음' }));
+    expect(await screen.findByText('고른 조건에 맞는 할 일이 없어요')).toBeInTheDocument();
+  });
+});
+
+describe('날짜 고치기', () => {
+  test('주인은 남이 만든 일의 날짜를 고치고, 시작일이 마감보다 늦으면 창에서 서버 문장을 보인다', async () => {
+    const { user } = openAt('/p/game/tasks');
+    const order = await screen.findByRole('listitem', { name: '주문 목록을 한 번에 50건씩 보이기' });
+    await user.click(within(order).getByRole('button', { name: '날짜 고치기' }));
+    const dialog = screen.getByRole('dialog', { name: '날짜 고치기' });
+    expect(within(dialog).getByLabelText('시작일')).toHaveValue('');
+
+    fireEvent.change(within(dialog).getByLabelText('시작일'), { target: { value: '2999-01-01' } });
+    await user.click(within(dialog).getByRole('button', { name: '고치기' }));
+    expect(await within(dialog).findByText('시작일이 마감보다 늦어요. 두 날짜를 다시 골라 주세요.')).toHaveAttribute('role', 'alert');
+
+    fireEvent.change(within(dialog).getByLabelText('시작일'), { target: { value: '2026-12-08' } });
+    fireEvent.change(within(dialog).getByLabelText('마감'), { target: { value: '' } });
+    await user.click(within(dialog).getByRole('button', { name: '고치기' }));
+    expect(await screen.findByText('할 일(#2)의 날짜를 고쳤어요.')).toBeInTheDocument();
+    expect(await within(row('주문 목록을 한 번에 50건씩 보이기')).findByText('2026-12-08부터')).toBeInTheDocument();
+    expect(shownTitles().at(-1)).toBe('주문 목록을 한 번에 50건씩 보이기');
+  });
+
+  test('팀원은 남이 만들고 남이 맡은 일의 날짜를 고치지 못하고, 내가 맡은 일은 고친다', async () => {
+    openAt('/p/game/tasks', 'member');
+    const hud = await screen.findByRole('listitem', { name: 'HUD 그림을 새 글꼴로 바꾸기' });
+    expect(within(hud).queryByRole('button', { name: '날짜 고치기' })).not.toBeInTheDocument();
+    expect(within(row('로그인 화면 다듬기')).getByRole('button', { name: '날짜 고치기' })).toBeEnabled();
   });
 });
 

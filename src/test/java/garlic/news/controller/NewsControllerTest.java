@@ -78,7 +78,7 @@ class NewsControllerTest {
 
 	@Test
 	void 처음_부르면_지난_일은_주지_않고_지금_시각만_준다() throws Exception {
-		this.tasks.insert("news", "옛 할 일", "", "backend", null, "kim", "human", null, System.currentTimeMillis() - 1000);
+		this.tasks.insert("news", "옛 할 일", "", "backend", null, null, "kim", "human", null, System.currentTimeMillis() - 1000);
 		JsonNode first = news("news", KIM, null);
 		assertThat(lines(first)).isEmpty();
 		assertThat(first.get("now").asLong()).isPositive();
@@ -93,7 +93,7 @@ class NewsControllerTest {
 		long since = news("news", KIM, null).get("now").asLong();
 		Thread.sleep(5);
 		long now = System.currentTimeMillis();
-		long task = this.tasks.insert("news", "로그인 화면", "", "frontend", null, "kim", "human", null, now);
+		long task = this.tasks.insert("news", "로그인 화면", "", "frontend", null, null, "kim", "human", null, now);
 		assertThat(this.tasks.take("news", task, "kim", null, now, now + 1)).isEqualTo(1);
 		long approved = this.items.insert(new NewItemDto("news", "목록은 20건씩", "contract", "review", "요약", "", null,
 				"kim", null, List.of("backend"), now + 2));
@@ -117,7 +117,7 @@ class NewsControllerTest {
 		Thread.sleep(5);
 		long now = System.currentTimeMillis();
 		for (int i = 0; i < NewsService.MAX + 3; i++) {
-			this.tasks.insert("news2", "할 일 " + i, "", null, null, "kim", "human", null, now + i);
+			this.tasks.insert("news2", "할 일 " + i, "", null, null, null, "kim", "human", null, now + i);
 		}
 		Thread.sleep(30);
 		JsonNode news = news("news2", KIM, since);

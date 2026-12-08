@@ -202,9 +202,10 @@ class TaskToolsTest {
 	@Test
 	void 주인과_승인자의_에이전트만_할_일을_만들고_파트를_꼭_정한다() throws Exception {
 		ToolResult made = this.mcp.callTool("game", KIM, this.kim, "create_task",
-				Map.of("agent_role", "planning", "title", "결제 API 만들기", "role", "backend", "due_on", "2026-12-05"));
+				Map.of("agent_role", "planning", "title", "결제 API 만들기", "role", "backend", "start_on", "2026-12-02",
+						"due_on", "2026-12-05"));
 		assertThat(made.isError()).as(made.text()).isFalse();
-		assertThat(made.text()).startsWith("만든 할 일: #").contains("파트 backend에 맡겼다");
+		assertThat(made.text()).startsWith("만든 할 일: #").contains("파트 backend에 맡겼다").contains("- 시작: 2026-12-02\n- 마감: 2026-12-05");
 		long id = claimed(made);
 		Map<String, Object> row = this.jdbc.queryForMap("SELECT * FROM tasks WHERE id = ?", id);
 		assertThat(row).containsEntry("created_by", "kim")
@@ -212,6 +213,8 @@ class TaskToolsTest {
 			.containsEntry("role", "backend")
 			.containsEntry("status", "open");
 		assertThat(row.get("assignee")).isNull();
+		assertThat(row.get("start_on")).hasToString("2026-12-02");
+		assertThat(row.get("due_on")).hasToString("2026-12-05");
 
 		ToolResult member = this.mcp.callTool("game", LEE, this.lee, "create_task",
 				Map.of("agent_role", "backend", "title", "팀원이 만든 일", "role", "backend"));
@@ -221,6 +224,12 @@ class TaskToolsTest {
 		assertThat(this.mcp.callTool("game", KIM, this.kim, "create_task",
 				Map.of("agent_role", "planning", "title", "x", "role", "backend", "due_on", "다음 주")).text())
 			.startsWith("거절: 마감 날짜를 읽지 못했다");
+		assertThat(this.mcp.callTool("game", KIM, this.kim, "create_task",
+				Map.of("agent_role", "planning", "title", "x", "role", "backend", "start_on", "내일")).text())
+			.startsWith("거절: 시작 날짜를 읽지 못했다");
+		assertThat(this.mcp.callTool("game", KIM, this.kim, "create_task",
+				Map.of("agent_role", "planning", "title", "x", "role", "backend", "start_on", "2026-12-09", "due_on", "2026-12-08"))
+			.text()).startsWith("거절: 시작일(2026-12-09)이 마감(2026-12-08)보다 늦다.");
 		assertThat(this.mcp.callTool("game", KIM, this.kim, "create_task",
 				Map.of("agent_role", "planning", "title", "x", "role", "backend", "body",
 						"garlic_m_abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG")).text()).startsWith("거절: ");
@@ -285,7 +294,7 @@ class TaskToolsTest {
 			tools.put(tool.get("name").asString(), tool);
 		}
 		assertThat(tools.get("create_task").get("inputSchema").get("properties").propertyNames())
-			.containsExactlyInAnyOrder("agent_role", "title", "role", "body", "due_on");
+			.containsExactlyInAnyOrder("agent_role", "title", "role", "body", "start_on", "due_on");
 		assertThat(tools.get("create_task").get("inputSchema").get("required")).hasSize(3);
 		assertThat(tools.get("take_task").get("inputSchema").get("properties").propertyNames())
 			.containsExactlyInAnyOrder("agent_role", "task_id");

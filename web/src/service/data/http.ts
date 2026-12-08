@@ -7,6 +7,7 @@ import {
   type ProjectDetail,
   type ProjectSummary,
   type ServiceApi,
+  type TaskFilter,
 } from './api';
 import { notifyLoginRequired } from './changes';
 
@@ -22,6 +23,16 @@ function queryString(values: object): string {
   }
   const text = params.toString();
   return text === '' ? '' : `?${text}`;
+}
+
+/** 할 일 목록의 조건. 담당자는 이름마다 assignee를 한 번씩 적는다(이름에 쉼표가 들어가도 되게). */
+function taskQuery(filter?: TaskFilter): string {
+  if (!filter) return '';
+  const parts: string[] = [];
+  if (filter.status.length > 0) parts.push(`status=${filter.status.join(',')}`);
+  for (const name of filter.assignees) parts.push(`assignee=${encodeURIComponent(name)}`);
+  if (filter.unassigned) parts.push('unassigned=true');
+  return parts.length === 0 ? '' : `?${parts.join('&')}`;
 }
 
 function isErrorBody(data: unknown): data is { error: string; message: string } {
@@ -202,13 +213,13 @@ export function createHttpServiceApi(): ServiceApi {
     },
     logs: (key, query) => send('GET', `${project(key)}/logs${queryString(query)}`),
 
-    tasks: (key, status) =>
-      send('GET', `${project(key)}/tasks${status && status.length > 0 ? `?status=${status.join(',')}` : ''}`),
+    tasks: (key, filter) => send('GET', `${project(key)}/tasks${taskQuery(filter)}`),
     createTask: (key, input) => send('POST', `${project(key)}/tasks`, input),
     takeTask: (key, id, updatedAt) => send('POST', `${project(key)}/tasks/${id}/take`, { updatedAt }),
     releaseTask: (key, id, updatedAt) => send('POST', `${project(key)}/tasks/${id}/release`, { updatedAt }),
     finishTask: (key, id, updatedAt) => send('POST', `${project(key)}/tasks/${id}/done`, { updatedAt }),
     dropTask: (key, id, updatedAt) => send('POST', `${project(key)}/tasks/${id}/drop`, { updatedAt }),
+    changeTaskDates: (key, id, dates, updatedAt) => send('POST', `${project(key)}/tasks/${id}/dates`, { ...dates, updatedAt }),
 
     saveProject: (key, edit) => send<ProjectDetail>('PATCH', project(key), edit),
     closeProject: async (key, typedKey) => {
