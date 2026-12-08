@@ -245,6 +245,8 @@ class TaskControllerTest {
 		ok(team.lee().post(path("tasks9", soon.get("id").asLong(), "take"), at(soon)));
 		JsonNode kims = ok(team.kim().post(path("tasks9", none.get("id").asLong(), "take"), at(none)));
 		ok(team.kim().post(path("tasks9", closed.get("id").asLong(), "drop"), at(closed)));
+		JsonNode later = ok(team.kim().post("/api/projects/tasks9/tasks", Map.of("title", "나중에 끝낸 일", "dueOn", "2026-11-01")));
+		ok(team.kim().post(path("tasks9", later.get("id").asLong(), "done"), at(later)));
 
 		JsonNode all = ok(team.kim().get("/api/projects/tasks9/tasks"));
 		assertThat(titles(all)).containsExactly("가까운 마감", "늦은 마감", "마감 없음");
@@ -258,7 +260,7 @@ class TaskControllerTest {
 		assertThat(titles(ok(team.kim().get("/api/projects/tasks9/tasks?assignee=kim&unassigned=true"))))
 			.containsExactly("늦은 마감", "마감 없음");
 		assertThat(titles(ok(team.kim().get("/api/projects/tasks9/tasks?status=open,taken,done,dropped"))))
-			.containsExactly("가까운 마감", "늦은 마감", "마감 없음", "끝낸 일");
+			.containsExactly("가까운 마감", "늦은 마감", "마감 없음", "나중에 끝낸 일", "끝낸 일");
 		assertThat(titles(ok(team.kim().get("/api/projects/tasks9/tasks?status=dropped&unassigned=true")))).containsExactly("끝낸 일");
 		assertThat(titles(ok(team.kim().get("/api/projects/tasks9/tasks?assignee=nobody")))).isEmpty();
 		String many = java.util.stream.IntStream.rangeClosed(1, 51).mapToObj(i -> "assignee=p" + i)

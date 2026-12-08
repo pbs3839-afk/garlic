@@ -196,6 +196,21 @@ describe('날짜 고치기', () => {
     expect(shownTitles().at(-1)).toBe('주문 목록을 한 번에 50건씩 보이기');
   });
 
+  test('창을 연 사이 다른 사람이 바꿨으면 창을 닫고 서버 문장을 보인 뒤 목록을 다시 받는다', async () => {
+    const { api, user } = openAt('/p/game/tasks');
+    const order = await screen.findByRole('listitem', { name: '주문 목록을 한 번에 50건씩 보이기' });
+    await user.click(within(order).getByRole('button', { name: '날짜 고치기' }));
+    const dialog = screen.getByRole('dialog', { name: '날짜 고치기' });
+    const stale = (await api.tasks('game')).tasks.find((t) => t.id === 2)!;
+    await api.changeTaskDates('game', 2, { startOn: null, dueOn: '2026-12-31' }, stale.updatedAt);
+
+    fireEvent.change(within(dialog).getByLabelText('시작일'), { target: { value: '2026-12-08' } });
+    await user.click(within(dialog).getByRole('button', { name: '고치기' }));
+    expect(await screen.findByText(/^그 사이 다른 사람이 이 할 일을 바꿨어요/)).toHaveAttribute('role', 'alert');
+    expect(screen.queryByRole('dialog', { name: '날짜 고치기' })).not.toBeInTheDocument();
+    expect(await within(row('주문 목록을 한 번에 50건씩 보이기')).findByText('마감 2026-12-31')).toBeInTheDocument();
+  });
+
   test('팀원은 남이 만들고 남이 맡은 일의 날짜를 고치지 못하고, 내가 맡은 일은 고친다', async () => {
     openAt('/p/game/tasks', 'member');
     const hud = await screen.findByRole('listitem', { name: 'HUD 그림을 새 글꼴로 바꾸기' });
