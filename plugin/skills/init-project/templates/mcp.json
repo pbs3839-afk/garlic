@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "garlic": {
+      "type": "http",
+      "url": "[서버 주소]/p/[프로젝트 키]/mcp"
+    }
+  }
+}

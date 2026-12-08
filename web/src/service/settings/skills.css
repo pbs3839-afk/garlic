@@ -1,0 +1,15 @@
+/* 세팅·스킬(screens/Skills.tsx). 왼쪽 파트별 세팅 카드, 오른쪽 공통 세팅(플러그인). */
+.skills-grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--space-8); align-items: start; }
+.skills .pill-tabs { padding: 0 0 var(--space-6); }
+.between-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-3) var(--space-6); }
+.setting-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-6); }
+.setting-card { display: flex; flex-direction: column; gap: var(--space-3); }
+.setting-card h3 { font-size: var(--text-lg); margin: var(--space-2) 0 0; overflow-wrap: anywhere; }
+.setting-card p { margin: 0; color: var(--ink-2); font-size: var(--text-md); flex: 1; }
+.setting-card .setting-update { flex: none; color: var(--ink); }
+.setting-update a { margin-left: var(--space-3); }
+.setting-top, .setting-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--space-3); }
+.plugin-card { position: sticky; top: 84px; }
+
+@media (max-width: 1100px) { .skills-grid { grid-template-columns: minmax(0, 1fr); } .plugin-card { position: static; } }
+@media (max-width: 860px) { .skills .pill-tabs { flex-wrap: nowrap; overflow-x: auto; } .skills .pill-tabs button { flex: none; } }

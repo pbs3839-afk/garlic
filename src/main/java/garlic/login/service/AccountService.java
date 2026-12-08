@@ -1,0 +1,132 @@
+package garlic.login.service;
+
+import java.text.Normalizer;
+import java.time.Clock;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+
+import garlic.common.ApiError;
+import garlic.common.DailyLimits;
+import garlic.login.dto.IdentityDto;
+import garlic.login.dto.SignedIn;
+import garlic.login.dto.UserDto;
+import garlic.login.repository.LoginSessionRepository;
+import garlic.login.repository.UserRepository;
+import garlic.member.dto.MyProjectDto;
+import garlic.member.dto.SeatDto;
+import garlic.member.entity.SeatRole;
+import garlic.member.repository.SeatRepository;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@Service
+public class AccountService {
+
+	private static final Logger log = LoggerFactory.getLogger(AccountService.class);
+
+	private final UserRepository users;
+
+	private final SeatRepository people;
+
+	private final LoginSessionRepository sessions;
+
+	private final TransactionTemplate transaction;
+
+	private final Clock clock;
+
+	private final DailyLimits limits;
+
+	public AccountService(UserRepository users, SeatRepository people, LoginSessionRepository sessions,
+			TransactionTemplate transaction, Clock clock, DailyLimits limits) {
+		this.limits = limits;
+		this.users = users;
+		this.people = people;
+		this.sessions = sessions;
+		this.transaction = transaction;
+		this.clock = clock;
+	}
+
+	public void leave(SignedIn me) {
+		this.transaction.executeWithoutResult(tx -> {
+			this.users.lock(me.userId());
+			this.people.activeSeatsOf(me.userId()).forEach(seat -> this.people.lockProject(seat.project()));
+			List<String> owned = this.people.projectsOf(me.userId())
+				.stream()
+				.filter(p -> SeatRole.OWNER.equals(p.role()) && !p.closed())
+				.map(MyProjectDto::key)
+				.toList();
+			if (!owned.isEmpty()) {
+				throw ApiError.conflict("owner_of_projects", "주인인 프로젝트(" + String.join(", ", owned)
+						+ ")가 있어서 탈퇴할 수 없어요. 먼저 다른 사람에게 주인을 넘기거나 프로젝트를 닫아 주세요.");
+			}
+			long now = this.clock.millis();
+			for (SeatDto seat : this.people.activeSeatsOf(me.userId())) {
+				this.people.leave(seat.project(), seat.id(), seat.name(), now);
+			}
+			this.sessions.endAllOf(me.userId(), now);
+			if (!this.users.erase(me.userId(), now)) {
+				throw ApiError.conflict("left_already", "이미 탈퇴한 계정이에요. 다시 로그인해 주세요.");
+			}
+		});
+		log.info("탈퇴: 사람={}", me.userId());
+	}
+
+	public long signIn(IdentityDto identity) {
+		String name = displayName(identity);
+		try {
+			return this.transaction.execute(tx -> {
+				long now = this.clock.millis();
+				Optional<UserDto> known = this.users.bySub(identity.subject());
+				Optional<UserDto> sameEmail = this.users.byEmail(identity.email());
+				if (sameEmail.isPresent() && (known.isEmpty() || sameEmail.get().id() != known.get().id())) {
+					throw ApiError.forbidden("email_taken", "이 메일은 다른 구글 계정에 이어져 있어요. 서버를 맡은 사람에게 알려 주세요.");
+				}
+				if (known.isPresent()) {
+					this.users.refresh(known.get().id(), identity.email(), name, now);
+					return known.get().id();
+				}
+				this.limits.forPerson(DailyLimits.Kind.SIGNUPS, this.users::countCreatedSince);
+				long id = this.users.insert(identity.subject(), identity.email(), name, now);
+				this.users.insertPersonalSpace(id, "개인 공간", now);
+				return id;
+			});
+		}
+		catch (DuplicateKeyException e) {
+			throw ApiError.conflict("busy", "같은 계정으로 동시에 로그인했어요. 다시 로그인해 주세요.");
+		}
+	}
+
+	private static String displayName(IdentityDto identity) {
+		String name = identity.name();
+		if (name != null) {
+			name = Normalizer.normalize(name, Normalizer.Form.NFC).strip().replaceAll("\\p{Cntrl}", "");
+		}
+		if (name == null || name.isEmpty()) {
+			name = identity.email().substring(0, identity.email().indexOf('@'));
+		}
+		return (name.length() > 100) ? name.substring(0, 100) : name;
+	}
+
+	public String nameFor(String project, String email) {
+		String local = Normalizer.normalize(email.substring(0, email.indexOf('@')), Normalizer.Form.NFC);
+		String base = local.replaceAll("[^\\p{L}\\p{N}._-]", "").replaceAll("^[^\\p{L}\\p{N}]+", "");
+		if (base.length() > 30) {
+			base = base.substring(0, 30);
+		}
+		String lower = base.toLowerCase(Locale.ROOT);
+		if (base.isEmpty() || lower.equals("server") || lower.equals("system")) {
+			base = "user";
+		}
+		String candidate = base;
+		for (int i = 2; this.people.nameTaken(project, candidate); i++) {
+			candidate = base + "-" + i;
+		}
+		return candidate;
+	}
+
+}

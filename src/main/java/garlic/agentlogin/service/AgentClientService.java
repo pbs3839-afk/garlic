@@ -1,0 +1,119 @@
+package garlic.agentlogin.service;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+import garlic.agentlogin.dto.AgentClientDto;
+import garlic.agentlogin.repository.AgentClientRepository;
+import garlic.auth.Tokens;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Service;
+
+@Service
+public class AgentClientService {
+
+	static final int MAX_CLIENTS = 10_000;
+
+	private static final long HOUR = 3600_000L;
+
+	private static final int NAME_MAX = 100;
+
+	private final AgentClientRepository clients;
+
+	private final int perSourcePerHour;
+
+	private final Map<String, Deque<Long>> recent = new HashMap<>();
+
+	public AgentClientService(AgentClientRepository clients,
+			@Value("${garlic.agent-login.register-per-hour:10}") int perSourcePerHour) {
+		this.clients = clients;
+		this.perSourcePerHour = perSourcePerHour;
+	}
+
+	public Optional<AgentClientDto> find(String clientId) {
+		return this.clients.find(clientId);
+	}
+
+	public void touch(String clientId, long now) {
+		this.clients.touch(clientId, now);
+	}
+
+	public boolean overSourceLimit(String source, long now) {
+		return !allow(source, now) || this.clients.countFrom(source, now - HOUR) >= this.perSourcePerHour;
+	}
+
+	public boolean full(long now) {
+		return this.clients.countUsedSince(now - OAuthRules.CLIENT_IDLE) >= MAX_CLIENTS;
+	}
+
+	public String register(String name, List<String> redirects, String source, long now) {
+		String clientId = Tokens.random();
+		this.clients.insert(clientId, name, redirects, source, now);
+		return clientId;
+	}
+
+	public static List<String> redirects(Object value) {
+		if (!(value instanceof List<?> list) || list.isEmpty() || list.size() > 5) {
+			throw OAuthError.invalidRedirectUri("redirect_uris는 1개에서 5개까지의 주소 목록으로 보내 주세요.");
+		}
+		List<String> out = new ArrayList<>();
+		for (Object item : list) {
+			if (!(item instanceof String uri) || !OAuthRules.loopbackRedirect(uri)) {
+				throw OAuthError.invalidRedirectUri("돌아갈 주소는 이 컴퓨터의 http 주소만 받아요. 예: http://localhost:53682/callback");
+			}
+			if (!out.contains(uri)) {
+				out.add(uri);
+			}
+		}
+		return out;
+	}
+
+	public static String name(Object value) {
+		String name = (value instanceof String text) ? OAuthRules.cleanName(text) : null;
+		if (name == null) {
+			return "이름 없는 프로그램";
+		}
+		if (name.length() > NAME_MAX) {
+			throw OAuthError.invalidClientMetadata("client_name은 " + NAME_MAX + "자까지 쓸 수 있어요.");
+		}
+		return name;
+	}
+
+	public static void checkTypes(Map<String, Object> body) {
+		checkSubset(body, "grant_types", List.of("authorization_code", "refresh_token"),
+				"grant_types에는 authorization_code와 refresh_token만 쓸 수 있어요.");
+		checkSubset(body, "response_types", List.of("code"), "response_types에는 code만 쓸 수 있어요.");
+	}
+
+	private static void checkSubset(Map<String, Object> body, String key, List<String> allowed, String message) {
+		Object value = body.get(key);
+		if (value == null) {
+			return;
+		}
+		if (!(value instanceof List<?> list) || !allowed.containsAll(list)) {
+			throw OAuthError.invalidClientMetadata(message);
+		}
+	}
+
+	private synchronized boolean allow(String source, long now) {
+		this.recent.values().removeIf(times -> {
+			while (!times.isEmpty() && times.peekFirst() <= now - HOUR) {
+				times.pollFirst();
+			}
+			return times.isEmpty();
+		});
+		Deque<Long> times = this.recent.computeIfAbsent(source, s -> new ArrayDeque<>());
+		if (times.size() >= this.perSourcePerHour) {
+			return false;
+		}
+		times.addLast(now);
+		return true;
+	}
+
+}

@@ -1,0 +1,88 @@
+package garlic.task.repository;
+
+import java.util.List;
+import java.util.Optional;
+
+import garlic.task.entity.TaskEntity;
+
+import jakarta.persistence.LockModeType;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+interface TaskJpaRepository extends JpaRepository<TaskEntity, Long> {
+
+	Optional<TaskEntity> findByProjectAndId(String project, long id);
+
+	@Lock(LockModeType.PESSIMISTIC_READ)
+	@Query("select t from TaskEntity t where t.project = :project and t.id = :id")
+	Optional<TaskEntity> findForShare(@Param("project") String project, @Param("id") long id);
+
+	@Query("select t from TaskEntity t where t.project = :project and t.status in :statuses order by t.id")
+	List<TaskEntity> findOpenList(@Param("project") String project, @Param("statuses") List<String> statuses,
+			org.springframework.data.domain.Limit limit);
+
+	@Query("select t from TaskEntity t where t.project = :project and t.status in :statuses "
+			+ "order by t.closedAt desc, t.id desc")
+	List<TaskEntity> findClosedList(@Param("project") String project, @Param("statuses") List<String> statuses,
+			org.springframework.data.domain.Limit limit);
+
+	List<TaskEntity> findByProjectAndAssigneeAndStatusOrderByTakenAtDescIdDesc(String project, String assignee,
+			String status);
+
+	List<TaskEntity> findByProjectAndRoleAndStatusOrderById(String project, String role, String status,
+			org.springframework.data.domain.Limit limit);
+
+	long countByProjectAndRoleAndStatus(String project, String role, String status);
+
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("update TaskEntity t set t.status = 'taken', t.assignee = :assignee, t.takenAt = :now, t.takenTool = :tool, "
+			+ "t.updatedBy = :assignee, t.updatedAt = :at where t.project = :project and t.id = :id and t.status = 'open' "
+			+ "and t.updatedAt = :readAt")
+	int take(@Param("project") String project, @Param("id") long id, @Param("assignee") String assignee,
+			@Param("tool") String tool, @Param("readAt") long readAt, @Param("now") long now, @Param("at") long at);
+
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("update TaskEntity t set t.status = 'open', t.assignee = null, t.takenAt = null, t.takenTool = null, "
+			+ "t.updatedBy = :by, t.updatedAt = :at where t.project = :project and t.id = :id and t.status = 'taken' "
+			+ "and t.updatedAt = :readAt")
+	int release(@Param("project") String project, @Param("id") long id, @Param("by") String by,
+			@Param("readAt") long readAt, @Param("at") long at);
+
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("update TaskEntity t set t.status = :status, t.closedBy = :by, t.closedAt = :at, t.updatedBy = :by, "
+			+ "t.updatedAt = :at where t.project = :project and t.id = :id and t.status in :from and t.updatedAt = :readAt")
+	int close(@Param("project") String project, @Param("id") long id, @Param("status") String status,
+			@Param("from") List<String> from, @Param("by") String by, @Param("readAt") long readAt, @Param("at") long at);
+
+	@Query(nativeQuery = true, value = """
+			SELECT t.id, t.updated_at, l.pr FROM tasks t JOIN work_logs l ON l.project = t.project AND l.task_id = t.id
+			WHERE t.project = :project AND t.status = 'taken' AND l.author = t.assignee AND l.pr IS NOT NULL ORDER BY t.id, l.id
+			""")
+	List<Object[]> findTakenWithPrs(@Param("project") String project);
+
+	@Query(nativeQuery = true, value = """
+			SELECT c.id, c.task_id, c.author, c.agent_role, c.tool, c.branch, c.expires_at FROM work_claims c
+			WHERE c.project = :project AND c.task_id IS NOT NULL AND c.status = 'active' AND c.expires_at > :now
+			ORDER BY c.created_at, c.id
+			""")
+	List<Object[]> findLiveClaims(@Param("project") String project, @Param("now") long now);
+
+	@Query(nativeQuery = true, value = "SELECT path FROM work_claim_areas WHERE claim_id = :claimId ORDER BY path")
+	List<String> findClaimAreas(@Param("claimId") long claimId);
+
+	@Query(nativeQuery = true, value = """
+			SELECT id, task_id, author, agent_role, tool, summary, created_at FROM (
+			SELECT l.*, ROW_NUMBER() OVER (PARTITION BY l.task_id ORDER BY l.created_at DESC, l.id DESC) AS n
+			FROM work_logs l WHERE l.project = :project AND l.task_id IN (:taskIds)) x WHERE n <= :limit
+			ORDER BY task_id, created_at DESC, id DESC
+			""")
+	List<Object[]> findLogs(@Param("project") String project, @Param("taskIds") List<Long> taskIds,
+			@Param("limit") int limit);
+
+	long countByProjectAndCreatedAtGreaterThanEqual(String project, long since);
+
+}

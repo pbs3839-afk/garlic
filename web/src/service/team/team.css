@@ -1,0 +1,43 @@
+/* 팀원(screens/Team.tsx, TeamInvite.tsx) */
+.tm-invite { margin-bottom: var(--space-8); }
+.tm-invite .card-head { margin-bottom: var(--space-5); }
+.tm-invite-fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-6); }
+.tm-field { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.tm-field:first-child { flex: 1 1 260px; }
+.tm-field label { font-size: var(--text-xs); font-weight: 700; color: var(--muted); }
+.tm-field select { min-width: 140px; }
+/* 자리 설명. 고른 자리는 연두색이다. */
+.tm-roles { display: flex; flex-wrap: wrap; gap: var(--space-4); margin: var(--space-7) 0 0; }
+.tm-roles > div { flex: 1 1 240px; background: var(--soft); border-radius: var(--radius-xl); padding: var(--space-5) var(--space-7); min-width: 0; }
+.tm-roles > div.on { background: var(--lime-soft); }
+.tm-roles dt { font-weight: 700; font-size: var(--text-md); }
+.tm-roles dd { margin: var(--space-1) 0 0; font-size: var(--text-sm); color: var(--muted); }
+.tm-invited { margin-top: var(--space-8); }
+
+.tm-who { display: flex; align-items: center; gap: var(--space-5); min-width: 0; }
+.tm-who-text { display: flex; flex-direction: column; min-width: 0; }
+.tm-me { font-weight: 500; color: var(--muted); }
+.tm-email, .tm-email-main { overflow-wrap: anywhere; word-break: break-all; }
+.tm-last { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.team-table td select { height: 38px; border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 0 var(--space-5); background: var(--panel); color: var(--text); }
+.team-table .tm-end { text-align: right; white-space: nowrap; }
+.team-table tr.tm-detail td { background: var(--soft); padding: var(--space-2) var(--space-8) var(--space-6); }
+.team-table tbody tr.tm-detail:hover td { background: var(--soft); }
+.tm-token-list { list-style: none; margin: 0; padding: 0; }
+.tm-token-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); padding: var(--space-5) 0; }
+.tm-token-list li + li { border-top: 1px solid var(--line); }
+.tm-token-text { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
+
+/* 좁은 화면: 표의 줄을 카드처럼 쌓고, 칸 이름을 칸 앞에 적는다. */
+@media (max-width: 860px) {
+  .data-table.team-table thead { display: none; }
+  .data-table.team-table tr { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-6); padding: var(--space-7) var(--space-8); }
+  .data-table.team-table td { display: flex; align-items: center; gap: var(--space-4); min-width: 0; padding: 0; }
+  .data-table.team-table td:first-child { flex: 1 1 100%; }
+  .data-table.team-table td[data-label]:not(:first-child)::before { content: attr(data-label); font-size: var(--text-xs); font-weight: 700; color: var(--muted); }
+  .data-table.team-table td.tm-end { margin-left: auto; }
+  .data-table.team-table tr.tm-detail { display: block; padding: 0; }
+  .data-table.team-table tr.tm-detail td { display: block; padding: var(--space-2) var(--space-8) var(--space-6); }
+  .tm-invite-fields > button { flex: 1 1 100%; }
+  .tm-field { flex: 1 1 100%; }
+}

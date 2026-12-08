@@ -1,0 +1,275 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { hoursBetween, waited } from '../../common/format';
+import { labelsOf, Skeleton } from '../../common/labels';
+import { ApiError, messageOf, type ItemDetail, type ProjectDetail, type ReviewItem, type Reviews } from '../data/api';
+import { notifyProjectChanged } from '../data/changes';
+import { useService } from '../data/context';
+import { Kind } from '../parts/Chips';
+import { EmptyState, LoadError, Notice } from '../parts/Feedback';
+import { MiniStats } from '../parts/MiniStats';
+import { PageHead, PageTitle, useDocumentTitle } from '../parts/Page';
+import { Tabs } from '../parts/Tabs';
+import { projectPath } from '../app/router';
+import { replacedAlready, ReviewDetail, type Mode } from './ReviewDetail';
+
+type Filter = 'all' | 'conflict';
+
+function typing(target: EventTarget | null) {
+  return target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
+}
+
+export function Review({ project }: { project: ProjectDetail }) {
+  useDocumentTitle(`승인 · ${project.label}`);
+  const { api } = useService();
+  const labels = labelsOf(project);
+  const [data, setData] = useState<Reviews | null>(null);
+  const [loadError, setLoadError] = useState('');
+  const [selected, setSelected] = useState<number | null>(null);
+  const [open, setOpen] = useState(false);
+  const [filter, setFilter] = useState<Filter>('all');
+  const [mode, setMode] = useState<Mode>('view');
+  const [edit, setEdit] = useState({ title: '', summary: '' });
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const [detail, setDetail] = useState<ItemDetail | null>(null);
+  const [done, setDone] = useState({ approved: 0, rejected: 0 });
+  const detailRef = useRef<HTMLElement>(null);
+  const now = Date.now();
+  const canDecide = project.myRole !== 'member';
+
+  const load = useCallback(
+    async (keepIndex?: number) => {
+      try {
+        const value = await api.reviews(project.key);
+        setData(value);
+        setLoadError('');
+        setSelected((current) => {
+          if (value.items.length === 0) return null;
+          if (keepIndex !== undefined) return value.items[Math.min(keepIndex, value.items.length - 1)].id;
+          if (current !== null && value.items.some((x) => x.id === current)) return current;
+          return value.items[0].id;
+        });
+      } catch (problem) {
+        setLoadError(messageOf(problem));
+      }
+    },
+    [api, project.key],
+  );
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const conflicts = useMemo(() => {
+    const count = new Map<number, number>();
+    for (const item of data?.items ?? []) if (item.replaces) count.set(item.replaces.id, (count.get(item.replaces.id) ?? 0) + 1);
+    return count;
+  }, [data]);
+  const inConflict = (item: ReviewItem) => item.replaces !== null && (conflicts.get(item.replaces.id) ?? 0) > 1;
+  const list = (data?.items ?? []).filter((x) => filter === 'all' || inConflict(x));
+  const index = list.findIndex((x) => x.id === selected);
+  const item = index >= 0 ? list[index] : null;
+
+  useEffect(() => {
+    setDetail(null);
+    setMode('view');
+    setError('');
+    if (!item) return;
+    let live = true;
+    api.item(project.key, item.id).then(
+      (value) => live && setDetail(value),
+      () => live && setDetail(null),
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, project.key, item?.id]);
+
+  const move = useCallback(
+    (step: number) => {
+      if (list.length === 0) return;
+      const next = list[Math.max(0, Math.min(list.length - 1, (index < 0 ? 0 : index) + step))];
+      setSelected(next.id);
+    },
+    [list, index],
+  );
+
+  async function act(kind: 'approve' | 'reject') {
+    if (!item) return;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    const at = index;
+    try {
+      if (kind === 'approve') await api.approveItem(project.key, item.id, item.updatedAt);
+      else await api.rejectItem(project.key, item.id, item.updatedAt);
+      setDone((d) => ({ approved: d.approved + (kind === 'approve' ? 1 : 0), rejected: d.rejected + (kind === 'reject' ? 1 : 0) }));
+      setNotice(`${kind === 'approve' ? '승인했어요' : '반려했어요'}: ${item.title}. 다음 제안을 열어요.`);
+      await load(at);
+      notifyProjectChanged();
+    } catch (problem) {
+      if (problem instanceof ApiError && problem.status === 409) {
+        setNotice(problem.message);
+        await load();
+      } else {
+        setError(messageOf(problem));
+      }
+    } finally {
+      setBusy(false);
+      setMode('view');
+    }
+  }
+
+  async function saveEdit() {
+    if (!item) return;
+    setBusy(true);
+    setError('');
+    try {
+      await api.editItem(project.key, item.id, { title: edit.title, summary: edit.summary, roles: item.roles, updatedAt: item.updatedAt });
+      setNotice('고쳤어요. 내용을 보고 승인해 주세요.');
+      setMode('view');
+      await load();
+    } catch (problem) {
+      setError(messageOf(problem));
+      if (problem instanceof ApiError && problem.status === 409) await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function startEdit() {
+    if (!item) return;
+    setEdit({ title: item.title, summary: item.summary });
+    setMode('edit');
+  }
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.metaKey || event.ctrlKey || event.altKey || typing(event.target) || busy) return;
+      const key = event.key.toLowerCase();
+      if (!canDecide && ['a', 'r', 'e'].includes(key)) return;
+      if (key === 'j') move(1);
+      else if (key === 'k') move(-1);
+      else if (key === 'a' && item && mode === 'view' && !replacedAlready(item)) void act('approve');
+      else if (key === 'r' && item && mode === 'view') setMode('reject');
+      else if (key === 'e' && item && mode === 'view') startEdit();
+      else return;
+      event.preventDefault();
+    }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  if (!data) {
+    return (
+      <main className="page">
+        <PageTitle>승인</PageTitle>
+        {loadError ? <LoadError message={loadError} onRetry={() => void load()} /> : <Skeleton />}
+      </main>
+    );
+  }
+
+  const oldest = data.waiting.oldestCreatedAt;
+
+  return (
+    <main className={`page review${open ? ' open' : ''}`}>
+      <PageHead title="승인" sub="승인한 것만 팀의 모든 에이전트가 따라요. 한 건씩 확정해요.">
+        <MiniStats label="승인 요약">
+          <li>
+            <b>{data.waiting.count}</b>건 기다림
+          </li>
+          {oldest !== null && (
+            <li>
+              가장 오래 <b>{waited(hoursBetween(oldest, now))}</b>
+            </li>
+          )}
+          {(done.approved > 0 || done.rejected > 0) && (
+            <li>
+              방금 승인 <b>{done.approved}</b> · 반려 <b>{done.rejected}</b>
+            </li>
+          )}
+        </MiniStats>
+      </PageHead>
+
+      <Notice message={notice} />
+
+      {data.items.length === 0 ? (
+        <EmptyState
+          icon="check"
+          done
+          title="기다리는 제안을 다 처리했어요"
+          text="에이전트가 새로 제안하면 여기에 떠요. 승인한 것은 팀 지식에서 봐요."
+          action={{ label: '팀 지식 보기', to: projectPath(project.key, 'items') }}
+        />
+      ) : (
+        <div className="review-grid">
+          <section className="sheet review-list" aria-label="기다리는 제안">
+            <Tabs
+              label="거르기"
+              value={filter}
+              onChange={setFilter}
+              options={[
+                { value: 'all', label: `전부 ${data.items.length}` },
+                { value: 'conflict', label: `같은 것을 바꾸는 제안 ${data.items.filter(inConflict).length}` },
+              ]}
+            />
+            <ul className="queue">
+              {list.map((x) => (
+                <li key={x.id}>
+                  <button
+                    type="button"
+                    className="queue-row"
+                    aria-current={x.id === selected ? 'true' : undefined}
+                    onClick={() => {
+                      setSelected(x.id);
+                      setOpen(true);
+                      requestAnimationFrame(() => detailRef.current?.focus({ preventScroll: true }));
+                    }}
+                  >
+                    <span className="queue-top">
+                      <Kind kind={x.kind}>{labels.kind(x.kind)}</Kind>
+                      {inConflict(x) && <span className="flag">항목(#{x.replaces!.id})을 같이 바꿈</span>}
+                      <span className="row-meta">{waited(hoursBetween(x.createdAt, now))}</span>
+                    </span>
+                    <span className="queue-title">{x.title}</span>
+                    <span className="queue-sub">
+                      {x.author}의 {x.via === 'agent' ? '에이전트' : '손'} · {x.roles.map(labels.role).join(', ')}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+            <p className="keys" hidden={!canDecide}>
+              <span className="kbd">J</span>
+              <span className="kbd">K</span> 다음, 이전 · <span className="kbd">A</span> 승인 · <span className="kbd">R</span> 반려 ·{' '}
+              <span className="kbd">E</span> 고치기
+            </p>
+          </section>
+
+          {item && (
+            <ReviewDetail
+              ref={detailRef}
+              item={item}
+              detail={detail}
+              labels={labels}
+              conflictCount={item.replaces ? (conflicts.get(item.replaces.id) ?? 0) : 0}
+              mode={mode}
+              edit={edit}
+              busy={busy}
+              error={error}
+              canDecide={canDecide}
+              onBack={() => setOpen(false)}
+              onMode={setMode}
+              onEdit={setEdit}
+              onStartEdit={startEdit}
+              onApprove={() => void act('approve')}
+              onReject={() => void act('reject')}
+              onSaveEdit={() => void saveEdit()}
+            />
+          )}
+        </div>
+      )}
+    </main>
+  );
+}

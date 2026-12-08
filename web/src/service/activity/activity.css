@@ -1,0 +1,27 @@
+/* 작업 기록(screens/Activity.tsx). 날짜별로 묶은 기록 카드. */
+.activity { max-width: 980px; }
+.activity-tools { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-5); margin-bottom: var(--space-4); }
+.activity-tools .pill-tabs { padding: 0; }
+.activity-tools .searchbox { width: min(340px, 100%); }
+.day-title { font-size: var(--text-md); color: var(--muted); margin: var(--space-9) 0 var(--space-5); font-weight: 700; }
+.log-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-5); position: relative; }
+.log-card { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: var(--space-7); padding: var(--space-8) var(--space-9); }
+/* 고른 파트가 넘겨받은 일 */
+.log-card.handed { box-shadow: var(--shadow), inset 4px 0 0 var(--lime-ink); }
+.log-head { display: flex; justify-content: space-between; gap: var(--space-4); font-size: var(--text-sm); color: var(--muted); }
+.log-head b { color: var(--text); }
+.log-title { font-size: var(--text-lg); margin: var(--space-2) 0 var(--space-2); }
+.log-changed { margin: 0; color: var(--ink-2); font-size: var(--text-md); overflow-wrap: anywhere; }
+/* 넘긴 일. 바탕 모양은 app.css의 .handoff다. */
+.handoff { margin-top: var(--space-5); background: var(--lime-soft); border-radius: var(--radius-xl); padding: var(--space-5) var(--space-6); }
+.handoff-to { display: inline-flex; align-items: center; gap: var(--space-3); font-weight: 800; font-size: var(--text-sm); color: var(--lime-ink); }
+.handoff p { margin: var(--space-2) 0 0; font-size: var(--text-md); }
+.log-tags { display: flex; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-5); }
+.log-tags code { font-size: var(--text-xs); background: var(--soft); border: 1px solid var(--line); border-radius: var(--radius-sm); padding: var(--space-0) var(--space-3); }
+
+@media (max-width: 860px) {
+  .activity-tools .pill-tabs { flex-wrap: nowrap; overflow-x: auto; width: 100%; }
+  .activity-tools .pill-tabs button { flex: none; }
+  .log-card { grid-template-columns: minmax(0, 1fr); padding: var(--space-7) var(--space-8); }
+  .log-card > .avatar { display: none; }
+}

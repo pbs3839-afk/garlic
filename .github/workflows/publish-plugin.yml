@@ -1,0 +1,63 @@
+name: publish-plugin
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'plugin/**'
+      - '.claude-plugin/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-plugin
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      PLUGIN_REPO: pbs3839-afk/garlic-plugin
+      PLUGIN_REPO_TOKEN: ${{ secrets.PLUGIN_REPO_TOKEN }}
+    steps:
+      - name: 토큰이 없으면 건너뜀
+        id: ready
+        run: |
+          if [ -z "$PLUGIN_REPO_TOKEN" ]; then
+            echo "PLUGIN_REPO_TOKEN이 없어 공개 저장소로 옮기지 않는다."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v7
+        if: steps.ready.outputs.go == 'true'
+        with:
+          path: source
+      - uses: actions/checkout@v7
+        if: steps.ready.outputs.go == 'true'
+        with:
+          repository: ${{ env.PLUGIN_REPO }}
+          token: ${{ secrets.PLUGIN_REPO_TOKEN }}
+          path: target
+      - name: plugin/과 마켓 파일만 옮김
+        if: steps.ready.outputs.go == 'true'
+        run: |
+          find target -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          mkdir -p target/.claude-plugin
+          cp source/.claude-plugin/marketplace.json target/.claude-plugin/
+          cp -R source/plugin target/plugin
+          find target/plugin -name '*.test.mjs' -delete
+          cp source/LICENSE target/ 2>/dev/null || true
+          cd target
+          git config user.name "garlic-publish"
+          git config user.email "garlic-publish@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "바뀐 것이 없다."
+            exit 0
+          fi
+          git commit -m "garlic ${GITHUB_SHA::7}의 plugin/을 옮김"
+          git push origin HEAD

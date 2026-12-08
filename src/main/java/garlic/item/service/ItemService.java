@@ -1,0 +1,198 @@
+package garlic.item.service;
+
+import java.time.Clock;
+import java.util.List;
+import java.util.Map;
+
+import garlic.common.ApiError;
+import garlic.common.DailyLimits;
+import garlic.common.Inputs;
+import garlic.common.Pages;
+import garlic.common.Secrets;
+import garlic.item.dto.ItemCreateRequest;
+import garlic.item.dto.ItemCreateResponse;
+import garlic.item.dto.ItemDetailResponse;
+import garlic.item.dto.ItemDto;
+import garlic.item.dto.ItemListResponse;
+import garlic.item.dto.ItemPageDto;
+import garlic.item.dto.ItemRefResponse;
+import garlic.item.dto.ItemRetireRequest;
+import garlic.item.dto.NewItemDto;
+import garlic.item.entity.ItemStatus;
+import garlic.item.repository.ItemRepository;
+import garlic.login.dto.SignedIn;
+import garlic.member.dto.SeatDto;
+import garlic.member.repository.SeatRepository;
+import garlic.project.dto.KindRuleDto;
+import garlic.project.repository.ProjectRepository;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@Service
+public class ItemService {
+
+	private static final Logger log = LoggerFactory.getLogger(ItemService.class);
+
+	private static final String CHANGED = "그 사이 다른 사람이 이 항목을 바꿨어요. 목록을 다시 불러온 뒤에 해 주세요.";
+
+	private static final List<String> STATUSES = List.of(ItemStatus.VALID, ItemStatus.REVIEW, ItemStatus.RETIRED);
+
+	private final SeatRepository people;
+
+	private final ItemRepository items;
+
+	private final ProjectRepository settings;
+
+	private final TransactionTemplate transaction;
+
+	private final Clock clock;
+
+	private final DailyLimits limits;
+
+	public ItemService(SeatRepository people, ItemRepository items, ProjectRepository settings, TransactionTemplate transaction,
+			Clock clock, DailyLimits limits) {
+		this.limits = limits;
+		this.people = people;
+		this.items = items;
+		this.settings = settings;
+		this.transaction = transaction;
+		this.clock = clock;
+	}
+
+	public ItemListResponse items(SignedIn me, String project, String status, String kind, String role, String q,
+			Integer offset, Integer limit) {
+		this.people.requireSeat(project, me);
+		String wantedStatus = Inputs.optional(status);
+		if (wantedStatus != null && !STATUSES.contains(wantedStatus)) {
+			throw ApiError.invalid("없는 상태예요(" + wantedStatus + "). " + ItemStatus.VALID + ", " + ItemStatus.REVIEW + ", "
+					+ ItemStatus.RETIRED + " 가운데 하나를 골라 주세요.");
+		}
+		String wantedKind = Inputs.optional(kind);
+		if (wantedKind != null && this.settings.kindLabels(project).stream().noneMatch(k -> k.key().equals(wantedKind))) {
+			throw ApiError.invalid("이 프로젝트에 없는 종류예요(" + wantedKind + ").");
+		}
+		String wantedRole = Pages.knownRole(this.settings, project, role);
+		int from = Pages.from(offset);
+		int count = Pages.count(limit);
+		ItemPageDto page = this.items.page(project, wantedStatus, wantedKind, wantedRole, Inputs.optional(q), from,
+				count);
+		return new ItemListResponse(page.total(), from, count, page.items());
+	}
+
+	public ItemDetailResponse item(SignedIn me, String project, long id) {
+		this.people.requireSeat(project, me);
+		ItemDto item = this.items.find(project, id)
+			.orElseThrow(() -> ApiError.notFound("이 프로젝트에 없는 항목 번호예요(#" + id + ")."));
+		return new ItemDetailResponse(item.id(), item.kind(), item.status(), item.title(), item.summary(), item.body(),
+				item.reason(), item.roles(), item.author(), item.via(), item.approvedBy(), item.approvedAt(),
+				item.createdAt(), item.updatedAt(), ref(project, item.replaces()), ref(project, item.replacedBy()),
+				this.items.changes(item.id()));
+	}
+
+	public ItemCreateResponse add(SignedIn me, String key, ItemCreateRequest request) {
+		SeatDto seat = this.people.requireSeat(key, me);
+		String kindKey = Inputs.text(request.kind());
+		String title = Inputs.text(request.title());
+		String summary = Inputs.text(request.summary());
+		String body = Inputs.text(request.body());
+		String reason = Inputs.optional(request.reason());
+		KindRuleDto kind = this.settings.kind(key, kindKey)
+			.orElseThrow(() -> ApiError.invalid("이 프로젝트에 없거나 꺼 둔 분류예요(" + kindKey + "). 분류를 다시 골라 주세요."));
+		List<String> roles = roles(key, request.roles());
+		int titleLength = Inputs.length(title);
+		if (titleLength < 1 || titleLength > ItemRules.TITLE_MAX) {
+			throw ApiError.invalid("제목은 1~" + ItemRules.TITLE_MAX + "자예요(지금 " + titleLength + "자). 한 문장으로 된 사실로 줄여 주세요.");
+		}
+		int summaryLength = Inputs.length(summary);
+		if (summaryLength < 1 || summaryLength > ItemRules.SUMMARY_MAX) {
+			throw ApiError.invalid("요약은 1~" + ItemRules.SUMMARY_MAX + "자예요(지금 " + summaryLength + "자). 두 문장 이내로 줄이고 나머지는 본문에 적어 주세요.");
+		}
+		if (kind.needsReason() && reason == null) {
+			throw ApiError.invalid(kind.label() + "에는 이유가 필요해요. 왜 이렇게 정했는지와 버린 대안을 이유 칸에 적어 주세요.");
+		}
+		if (Secrets.looksLikeSecret(title, summary, body, reason)) {
+			throw new ApiError(HttpStatus.BAD_REQUEST, "secret", "비밀 값처럼 보이는 것이 있어요. 토큰과 비밀번호는 적지 말고 지운 뒤 다시 해 주세요.");
+		}
+
+		String status = kind.needsApproval() ? ItemStatus.REVIEW : ItemStatus.VALID;
+		long id;
+		try {
+			id = this.transaction.execute(tx -> {
+				this.limits.forPerson(DailyLimits.Kind.ITEMS, since -> this.items.countCreatedSince(key, since));
+				if (ItemStatus.VALID.equals(status)) {
+					this.items.validWithTitle(key, title).ifPresent(existing -> {
+						throw titleTaken(existing);
+					});
+				}
+				return this.items.insert(new NewItemDto(key, title, kindKey, status, summary, body, reason,
+						seat.name(), null, roles, this.clock.millis()), ItemRepository.HUMAN);
+			});
+		}
+		catch (DuplicateKeyException e) {
+			throw titleTaken(null);
+		}
+		log.info("항목 적음: 프로젝트={} 항목={} 상태={} 사람={}", key, id, status, me.userId());
+		return new ItemCreateResponse(id, status);
+	}
+
+	public Map<String, Object> retire(SignedIn me, String key, long id, ItemRetireRequest request) {
+		if (request.updatedAt() == null) {
+			throw ApiError.invalid("updatedAt이 없어요. 목록을 다시 불러온 뒤에 해 주세요.");
+		}
+		long readAt = request.updatedAt();
+		String before = this.transaction.execute(tx -> {
+			SeatDto seat = this.people.requireSeat(key, me);
+			ItemDto item = this.items.find(key, id)
+				.orElseThrow(() -> ApiError.notFound("이 프로젝트에 없는 항목이에요(#" + id + "). 목록을 다시 불러 주세요."));
+			if (ItemStatus.RETIRED.equals(item.status())) {
+				throw ApiError.conflict("retired_already", "이미 폐기된 항목이에요. 목록을 다시 불러 주세요.");
+			}
+			if (ItemStatus.VALID.equals(item.status()) && !seat.approves()) {
+				throw ApiError.forbidden("approver_only", "따르는 중인 항목은 승인자와 주인만 폐기할 수 있어요. 승인자에게 말해 주세요.");
+			}
+			if (ItemStatus.REVIEW.equals(item.status()) && !seat.approves() && !item.author().equals(seat.name())) {
+				throw ApiError.forbidden("not_yours", "승인 전 항목은 적은 사람과 승인자, 주인만 거둘 수 있어요. 적은 사람(" + item.author() + ")에게 말해 주세요.");
+			}
+			if (item.updatedAt() != readAt
+					|| this.items.retireByHuman(key, id, readAt, seat.name(), this.clock.millis()) == 0) {
+				throw ApiError.conflict("changed", CHANGED);
+			}
+			return item.status();
+		});
+		log.info("항목 폐기: 프로젝트={} 항목={} 전 상태={} 사람={}", key, id, before, me.userId());
+		return Map.of("id", id, "status", ItemStatus.RETIRED);
+	}
+
+	private List<String> roles(String key, List<String> given) {
+		List<String> known = this.settings.roleKeys(key);
+		List<String> roles = given == null ? List.of()
+				: given.stream().filter(r -> r != null && !r.isBlank()).map(String::trim).distinct().toList();
+		if (roles.isEmpty()) {
+			throw ApiError.invalid("받는 파트를 하나 이상 골라 주세요.");
+		}
+		for (String role : roles) {
+			if (!known.contains(role)) {
+				throw ApiError.invalid("이 프로젝트에 없거나 꺼 둔 파트예요(" + role + "). 파트를 다시 골라 주세요.");
+			}
+		}
+		return roles;
+	}
+
+	private ItemRefResponse ref(String project, Long id) {
+		if (id == null) {
+			return null;
+		}
+		return this.items.find(project, id).map(item -> new ItemRefResponse(item.id(), item.title(), item.status())).orElse(null);
+	}
+
+	private static ApiError titleTaken(Long existing) {
+		String which = existing == null ? "" : "(항목 #" + existing + ")";
+		return ApiError.conflict("title_taken", "제목이 같은 따르는 중인 항목이 이미 있어요" + which + ". 같은 내용이면 적지 말고, 다르면 제목을 바꿔 주세요.");
+	}
+
+}

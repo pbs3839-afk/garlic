@@ -1,0 +1,103 @@
+# Garlic 서버 한 대에 띄우는 구성. 서버(garlic), DB(mysql), HTTPS를 받는 앞단(nginx) 셋이다.
+# 값은 같은 폴더의 .env 에서 읽는다. .env 는 서버에만 두고 저장소에 올리지 않는다. 이름은 env.example 에 있다.
+# 밖에서 닿는 포트는 nginx의 80과 443뿐이다. garlic과 mysql은 컨테이너끼리만 닿는다.
+name: garlic
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_0900_bin
+      # 메모리 2GB를 서버와 나눠 쓴다. 버퍼를 줄이고 성능 통계를 끈다.
+      - --innodb-buffer-pool-size=256M
+      - --performance-schema=OFF
+      # 서버가 한 대이고 복구는 매일 내보낸 파일로 한다. 바이너리 로그를 꺼서 디스크를 아낀다.
+      - --disable-log-bin
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?.env에 MYSQL_ROOT_PASSWORD를 넣는다}
+      GARLIC_DB_PASSWORD: ${GARLIC_DB_PASSWORD:?.env에 GARLIC_DB_PASSWORD를 넣는다}
+      GARLIC_DB_MIGRATION_PASSWORD: ${GARLIC_DB_MIGRATION_PASSWORD:?.env에 GARLIC_DB_MIGRATION_PASSWORD를 넣는다}
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./db_accounts.sql:/garlic/db_accounts.sql:ro
+      # 데이터 폴더가 비어 있는 첫 실행에만 돈다. 계정 둘을 만든다.
+      - ./mysql-init.sh:/docker-entrypoint-initdb.d/10-garlic-accounts.sh:ro
+    healthcheck:
+      # 계정을 만드는 동안에는 소켓으로만 떠 있어서 이 확인이 실패한다. 다 만든 뒤에야 서버가 붙는다.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+
+  garlic:
+    build: .
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      GARLIC_DB_URL: jdbc:mysql://mysql:3306/garlic
+      GARLIC_DB_USER: garlic_app
+      GARLIC_DB_PASSWORD: ${GARLIC_DB_PASSWORD:?.env에 GARLIC_DB_PASSWORD를 넣는다}
+      GARLIC_DB_MIGRATION_USER: garlic_migrate
+      GARLIC_DB_MIGRATION_PASSWORD: ${GARLIC_DB_MIGRATION_PASSWORD:?.env에 GARLIC_DB_MIGRATION_PASSWORD를 넣는다}
+      # 앞단의 nginx가 보낸 곳을 이 헤더에 적어 준다. 토큰 횟수 제한이 그 주소로 센다.
+      GARLIC_CLIENT_IP_HEADER: X-Forwarded-For
+      GARLIC_HSTS: "true"
+      # 처음에는 짧게 둔다. HTTPS 접속을 확인한 뒤 .env에서 31536000(1년)으로 올린다.
+      GARLIC_HSTS_MAX_AGE: ${GARLIC_HSTS_MAX_AGE:-300}
+      # 같은 곳에서 15분 안에 이만큼 토큰을 틀리면 15분 막는다. 0이면 제한을 끈다.
+      GARLIC_LIMIT_MAX_FAILURES: ${GARLIC_LIMIT_MAX_FAILURES:-30}
+      # 사람의 구글 로그인. 값은 .env에 둔다. 클라이언트 ID와 비밀 값이 비어 있으면 로그인이 꺼진 채로 뜬다.
+      # 되돌아올 주소와 Origin 확인에 쓰는 서버의 주소는 .env의 GARLIC_DOMAIN에서 만든다.
+      GARLIC_PUBLIC_URL: https://${GARLIC_DOMAIN}
+      GARLIC_GOOGLE_CLIENT_ID: ${GARLIC_GOOGLE_CLIENT_ID:-}
+      GARLIC_GOOGLE_CLIENT_SECRET: ${GARLIC_GOOGLE_CLIENT_SECRET:-}
+      JAVA_OPTS: -Xmx512m
+    expose:
+      - "8080"
+
+  # 앞단(결정 #26). HTTPS를 받고, 화면 주소는 web/의 파일로, 나머지는 서버로 넘긴다. 인증서는 ACME 모듈이 받고 갱신한다.
+  nginx:
+    image: nginx:1.29
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
+    depends_on:
+      - garlic
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      GARLIC_DOMAIN: ${GARLIC_DOMAIN:?.env에 GARLIC_DOMAIN을 넣는다}
+      # 화면 파일의 응답에도 서버와 같은 HTTPS 헤더를 붙인다.
+      GARLIC_HSTS_MAX_AGE: ${GARLIC_HSTS_MAX_AGE:-300}
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/templates:/etc/nginx/templates:ro
+      # 화면(web의 npm run build 결과). 서버 실행 파일에 넣지 않고 따로 올린다(결정 #25). pack.sh가 묶음에 넣는다.
+      - ./web:/srv/web:ro
+      # 가짜 데이터로 도는 화면 미리보기. pack.sh가 묶음에 preview/ 폴더를 늘 만든다(비어 있을 수 있다).
+      - ./preview:/srv/preview:ro
+      # ACME 계정 키와 인증서가 여기에 있다(acme-letsencrypt/). 지우면 다시 발급받아야 하고, 자주 지우면 발급 한도에 걸린다.
+      - nginx-cache:/var/cache/nginx
+
+volumes:
+  mysql-data:
+  nginx-cache:

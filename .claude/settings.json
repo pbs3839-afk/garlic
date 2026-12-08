@@ -1,0 +1,53 @@
+{
+  "extraKnownMarketplaces": {
+    "garlic-team": {
+      "source": {
+        "source": "github",
+        "repo": "pbs3839-afk/garlic"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "garlic@garlic-team": true
+  },
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Read(**/*.pem)",
+      "Read(**/*.key)",
+      "Read(~/.ssh/**)",
+      "Read(~/.aws/**)",
+      "Read(~/.garlic/**)",
+      "Read(~/.zshrc)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/merge-guard.mjs\"",
+            "timeout": 40
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/web-typecheck.mjs\"",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,150 @@
+#!/bin/bash
+set -euo pipefail
+
+live="${GARLIC_LIVE_DIR:-$HOME/garlic-deploy}"
+bundle_name="${2:-garlic-deploy-new.tgz}"
+bundle="${GARLIC_BUNDLE:-$HOME/$bundle_name}"
+lock="${GARLIC_LOCK_DIR:-$HOME/garlic-deploy.lock}"
+unpacked="${GARLIC_UNPACK_DIR:-$HOME/garlic-new}"
+previous="${GARLIC_PREVIOUS_DIR:-$HOME/garlic-prev}"
+start_wait="${GARLIC_START_WAIT:-180}"
+settings=(compose.yaml Dockerfile .dockerignore mysql-init.sh db_accounts.sql backup.sh restore.sh env.example)
+
+step() {
+	printf '\n== %s\n' "$*"
+}
+
+stop() {
+	printf '\n멈췄다: %s\n' "$*" >&2
+	exit 1
+}
+
+take_lock() {
+	mkdir "$lock" 2>/dev/null || stop "다른 배포나 되돌리기가 돌고 있다($lock). 돌고 있는 것이 없으면 그 폴더를 지우고 다시 한다. 아무것도 바꾸지 않았다."
+	trap 'rmdir "$lock" 2>/dev/null || true' EXIT
+}
+
+recreate_nginx() {
+	docker compose up -d --force-recreate nginx
+}
+
+release_commit() {
+	sed -n 's/^commit=//p' "$1/release.properties" 2>/dev/null | cut -c1-7
+}
+
+started_since() {
+	local since="$1" waited=0 logs
+	while [ "$waited" -lt "$start_wait" ]; do
+		logs=$(docker compose logs --no-color --since "$since" garlic 2>/dev/null || true)
+		if grep -q 'Started GarlicApplication' <<<"$logs"; then
+			return 0
+		fi
+		if grep -q -E 'APPLICATION FAILED TO START|Application run failed' <<<"$logs"; then
+			return 1
+		fi
+		sleep 3
+		waited=$((waited + 3))
+	done
+	return 1
+}
+
+restart_server() {
+	local since
+	since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+	docker compose up -d --build garlic || return 1
+	if started_since "$since"; then
+		docker compose logs --no-color --since "$since" garlic 2>/dev/null | grep -E '할 일 [0-9]+건을 끝냈다|할 일을 자동으로 끝내지|Started GarlicApplication' || true
+		return 0
+	fi
+	docker compose logs --no-color --since "$since" --tail 40 garlic >&2 || true
+	return 1
+}
+
+swap_folder() {
+	local from="$1" to="$2"
+	mkdir -p "$to"
+	rsync -a --delete --checksum "$from/" "$to/"
+}
+
+update() {
+	case "$bundle_name" in */* | .*) stop "묶음 이름이 이상하다: $bundle_name" ;; esac
+	[ -f "$live/.env" ] || stop "$live/.env 이 없다. 처음 올리는 서버는 docs/deploy.md의 '서버에 올리는 순서'를 따른다."
+	[ -f "$bundle" ] || stop "$bundle 이 없다. 개발 컴퓨터에서 deploy/ship.sh 로 올린다."
+	cd "$live"
+	take_lock
+
+	step "1/5 DB를 백업한다"
+	./backup.sh || stop "백업이 실패해서 올리지 않았다. 아무것도 바꾸지 않았다."
+
+	step "2/5 묶음을 푼다"
+	rm -rf "$unpacked"
+	mkdir -p "$unpacked"
+	tar -xzf "$bundle" -C "$unpacked"
+	local new="$unpacked/garlic-deploy"
+	[ -f "$new/garlic.jar" ] || stop "묶음에 garlic.jar 가 없다."
+	echo "지금 판 $(release_commit "$live") -> 새 판 $(release_commit "$new")"
+
+	step "3/5 설정 파일이 그대로인지 본다"
+	local changed=() file
+	for file in "${settings[@]}"; do
+		cmp -s "$new/$file" "$live/$file" || changed+=("$file")
+	done
+	if [ "${#changed[@]}" -gt 0 ]; then
+		stop "설정 파일이 바뀌었다: ${changed[*]}. 이런 판은 자동으로 올리지 않는다. docs/deploy.md 에 이 판의 순서가 있는지 본다. 아무것도 바꾸지 않았다."
+	fi
+	local nginx_changed=false
+	diff -rq "$new/nginx" "$live/nginx" >/dev/null 2>&1 || nginx_changed=true
+	echo "설정 파일은 그대로다. Nginx 설정이 바뀌었나: $nginx_changed"
+
+	step "4/5 서버, 화면, Nginx 설정을 바꾼다"
+	rm -rf "$previous"
+	mkdir -p "$previous"
+	cp -a garlic.jar release.properties nginx web "$previous"/
+	if [ -d preview ]; then
+		cp -a preview "$previous"/
+	fi
+	cp "$new/garlic.jar" "$new/release.properties" .
+	if ! restart_server; then
+		cp "$previous/garlic.jar" "$previous/release.properties" .
+		restart_server || stop "새 서버가 뜨지 않았고 직전 실행 파일로도 뜨지 않았다. 서버가 내려가 있다. 위 로그를 보고 docs/deploy.md의 되살리기를 본다."
+		stop "새 서버가 ${start_wait}초 안에 뜨지 않아서 직전 실행 파일로 되돌렸다. 화면과 Nginx 설정은 바꾸지 않았다. 위 로그를 본다."
+	fi
+	swap_folder "$new/web" web
+	if [ -f "$new/preview/index.html" ]; then
+		swap_folder "$new/preview" preview
+	fi
+	if [ "$nginx_changed" = true ]; then
+		swap_folder "$new/nginx" nginx
+		recreate_nginx
+	fi
+
+	step "5/5 끝"
+	rm -rf "$unpacked" "$bundle"
+	echo "올린 판: $(release_commit "$live")"
+	echo "화면: https://$(sed -n 's/^GARLIC_DOMAIN=//p' .env | tail -n 1)"
+	echo "되돌리려면 개발 컴퓨터에서 deploy/ship.sh --rollback 을 돌린다. DB는 되돌리지 않는다."
+}
+
+rollback() {
+	[ -f "$previous/garlic.jar" ] || stop "되돌릴 판이 없다($previous). deploy/ship.sh 로 올린 적이 있어야 한다."
+	cd "$live"
+	take_lock
+	step "직전 판 $(release_commit "$previous") 으로 되돌린다"
+	cp "$previous/garlic.jar" "$previous/release.properties" .
+	restart_server || stop "직전 실행 파일로도 서버가 뜨지 않았다. 위 로그를 본다."
+	swap_folder "$previous/web" web
+	if [ -d "$previous/preview" ]; then
+		swap_folder "$previous/preview" preview
+	fi
+	if ! diff -rq "$previous/nginx" nginx >/dev/null 2>&1; then
+		swap_folder "$previous/nginx" nginx
+		recreate_nginx
+	fi
+	echo "되돌렸다: 판 $(release_commit "$live"). DB는 되돌리지 않는다."
+}
+
+case "${1:-}" in
+	update) update ;;
+	rollback) rollback ;;
+	*) stop "쓰는 법: on-server.sh update [묶음 파일 이름] | rollback" ;;
+esac

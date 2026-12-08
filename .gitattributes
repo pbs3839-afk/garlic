@@ -1,0 +1,5 @@
+# 맥과 윈도우에서 같은 줄바꿈으로 저장한다.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.zip binary
+*.db binary

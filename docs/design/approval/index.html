@@ -1,0 +1,330 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Garlic 승인 페이지 목업</title>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --line: #dddad2; --text: #22211e; --muted: #6b6860;
+    --accent: #3d5a3a; --accent-soft: #e6ede4; --warn: #8a5a00; --warn-soft: #fbf1d9;
+    --danger: #9b2c2c; --danger-soft: #f8e4e4; --radius: 8px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif; }
+  button, input, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 6px 12px; }
+  button:hover:not(:disabled) { border-color: var(--muted); }
+  button:disabled { cursor: not-allowed; opacity: .45; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { color: var(--danger); border-color: #e3bcbc; }
+  button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .mock-note { background: var(--warn-soft); color: var(--warn); padding: 6px 16px; font-size: 13px; text-align: center; }
+
+  /* 들어가기 */
+  .gate { max-width: 420px; margin: 12vh auto 0; background: var(--panel); border: 1px solid var(--line);
+    border-radius: var(--radius); padding: 28px; }
+  .gate h1 { margin: 0 0 4px; font-size: 20px; }
+  .gate p { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
+  .gate label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  .gate input { width: 100%; padding: 9px 10px; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 12px; }
+  .gate button { width: 100%; padding: 9px; }
+  .gate .error { color: var(--danger); font-size: 13px; min-height: 20px; margin: 8px 0 0; }
+
+  /* 화면 */
+  header { background: var(--panel); border-bottom: 1px solid var(--line); padding: 12px 20px;
+    display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+  header .name { font-weight: 700; font-size: 17px; }
+  header .who { color: var(--muted); font-size: 14px; margin-left: auto; }
+  main { max-width: 1120px; margin: 0 auto; padding: 20px 16px 60px; display: grid; gap: 20px;
+    grid-template-columns: minmax(0, 1fr) 320px; align-items: start; }
+  @media (max-width: 900px) { main { grid-template-columns: minmax(0, 1fr); } }
+  .waiting { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; }
+  .waiting div { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; }
+  .waiting b { display: block; font-size: 22px; line-height: 1.2; }
+  .waiting span { font-size: 13px; color: var(--muted); }
+  .waiting .late b { color: var(--warn); }
+  h2 { font-size: 16px; margin: 24px 0 10px; }
+  h2:first-of-type { margin-top: 0; }
+  h2 small { font-weight: 400; color: var(--muted); font-size: 13px; margin-left: 6px; }
+  .group { border: 1px dashed #cdb98a; background: #fdfaf0; border-radius: var(--radius); padding: 10px; margin-bottom: 12px; }
+  .group > p { margin: 0 0 10px; font-size: 13px; color: var(--warn); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 12px; }
+  .group .card:last-child { margin-bottom: 0; }
+  .card .top { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; font-size: 13px; color: var(--muted); }
+  .badge { background: var(--accent-soft); color: var(--accent); border-radius: 4px; padding: 1px 7px; font-size: 12px; font-weight: 600; }
+  .chip { border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; font-size: 12px; }
+  .card h3 { margin: 8px 0 4px; font-size: 16px; }
+  .card p { margin: 0 0 6px; }
+  .card dl { margin: 8px 0 0; display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 2px 10px; font-size: 14px; }
+  .card dt { color: var(--muted); }
+  .card dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .replace { margin-top: 10px; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; font-size: 14px; }
+  .replace div { padding: 8px 10px; }
+  .replace .old { background: #f3f2ee; }
+  .replace .old b, .replace .new b { display: block; font-size: 12px; color: var(--muted); font-weight: 600; }
+  .replace .note { background: var(--warn-soft); color: var(--warn); font-size: 13px; }
+  .blocked { background: var(--danger-soft); color: var(--danger); border-radius: 6px; padding: 8px 10px; font-size: 13px; margin-top: 10px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .empty { color: var(--muted); background: var(--panel); border: 1px dashed var(--line); border-radius: var(--radius); padding: 18px; text-align: center; }
+  table { width: 100%; border-collapse: collapse; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); font-size: 14px; }
+  .tablewrap { overflow-x: auto; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  td code { font-size: 13px; overflow-wrap: anywhere; }
+  .old-claim { color: var(--warn); }
+
+  /* 오른쪽: 서버에 보내는 일 */
+  aside { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; position: sticky; top: 16px; }
+  aside h2 { margin: 0 0 4px; }
+  aside > p { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
+  #log { list-style: none; margin: 0; padding: 0; font-size: 13px; max-height: 60vh; overflow: auto; }
+  #log li { border-top: 1px solid var(--line); padding: 8px 0; }
+  #log b { display: block; }
+  #log ol { margin: 4px 0 0; padding-left: 18px; color: var(--muted); }
+  #log .fail b { color: var(--danger); }
+
+  /* 고치기 창 */
+  dialog { border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; width: min(520px, calc(100vw - 32px)); }
+  dialog::backdrop { background: rgba(0, 0, 0, .35); }
+  dialog h2 { margin: 0 0 12px; }
+  dialog label { display: block; font-size: 13px; color: var(--muted); margin: 10px 0 4px; }
+  dialog input[type=text], dialog textarea { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+  dialog textarea { min-height: 84px; resize: vertical; }
+  .count { float: right; font-size: 12px; color: var(--muted); }
+  .count.over { color: var(--danger); font-weight: 600; }
+  .roles { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 14px; }
+  .roles label { display: inline-flex; gap: 5px; align-items: center; margin: 0; color: var(--text); }
+  .fixed { font-size: 13px; color: var(--muted); margin: 12px 0 0; }
+</style>
+</head>
+<body>
+<div class="mock-note">목업이다. 서버에 아무것도 보내지 않고, 보이는 값은 모두 가짜다. 새로 고치면 처음으로 돌아간다.</div>
+
+<!-- 1. 들어가기: 관리 토큰은 페이지를 열 때 입력한다 -->
+<section class="gate" id="gate">
+  <h1>Garlic 승인</h1>
+  <p>프로젝트 <b>game</b>. 관리 토큰으로 들어간다.</p>
+  <form id="gate-form">
+    <label for="token">관리 토큰</label>
+    <input id="token" type="password" autocomplete="off" placeholder="목업이라 아무 값이나 넣으면 열린다">
+    <button class="primary" type="submit">들어가기</button>
+    <p class="error" id="gate-error" role="alert"></p>
+  </form>
+  <p style="margin:12px 0 0">토큰은 파일이나 환경 변수에 두지 않는다. 이 화면을 닫으면 다시 입력한다.</p>
+</section>
+
+<!-- 2. 승인 화면 -->
+<div id="app" hidden>
+  <header>
+    <span class="name">Garlic 승인</span>
+    <span>프로젝트 <b>game</b> · 게임 프로젝트</span>
+    <span class="who"><b>lee</b>로 들어옴 <button id="leave" type="button">나가기</button></span>
+  </header>
+  <main>
+    <div>
+      <div class="waiting" id="waiting"></div>
+      <h2>검토 필요 <small>승인하기 전까지 팀은 이 항목을 따르지 않는다</small></h2>
+      <div id="reviews"></div>
+      <h2>작업 중 표시 <small>2단계에 도구를 만든 뒤부터 채워진다</small></h2>
+      <div class="tablewrap" id="claims"></div>
+    </div>
+    <aside>
+      <h2>서버에 보내는 일</h2>
+      <p>단추를 누르면 서버가 DB에 무엇을 하는지 여기에 적는다. 실제 화면에는 없는 칸이다.</p>
+      <ul id="log"><li>아직 누른 것이 없다.</li></ul>
+    </aside>
+  </main>
+</div>
+
+<!-- 3. 고치기: 제목, 요약, 역할만 -->
+<dialog id="edit">
+  <form method="dialog" id="edit-form">
+    <h2>항목 고치기</h2>
+    <label for="edit-title">제목 <span class="count" id="title-count"></span></label>
+    <input id="edit-title" type="text">
+    <label for="edit-summary">요약 <span class="count" id="summary-count"></span></label>
+    <textarea id="edit-summary"></textarea>
+    <label>역할</label>
+    <div class="roles" id="edit-roles"></div>
+    <p class="fixed">종류, 만든 사람, 만든 시각은 바꿀 수 없다. 본문과 이유를 여기서 고칠지는 정하지 않았다.</p>
+    <div class="actions">
+      <button class="primary" type="submit" id="edit-save">고친 내용 저장</button>
+      <button type="button" id="edit-cancel">그만두기</button>
+    </div>
+  </form>
+</dialog>
+
+<script>
+// 가짜 데이터. 번호와 이름은 한눈에 가짜인 값이다.
+const ROLES = ["common", "planning", "design", "frontend", "backend", "qa", "docs"];
+const KIND = { decision: "결정", rule: "규칙", contract: "파트 간 약속" };
+const valid = { 3: { title: "목록 API는 한 번에 20건씩 준다", summary: "목록을 주는 모든 API는 한 번에 20건을 주고 다음 쪽 번호를 같이 준다.", by: "lead" } };
+let reviews = [
+  { id: 14, kind: "contract", title: "주문 목록 API는 한 번에 50건씩 준다", summary: "주문 목록만 예외로 50건을 준다. 나머지 목록 API는 20건을 유지한다.",
+    roles: ["backend", "frontend"], reason: "", body: "size는 주문 목록에서 50을 넘기지 않는다.", author: "kim", waitedHours: 74, replaces: 3 },
+  { id: 15, kind: "contract", title: "목록 API는 한 번에 30건씩 준다", summary: "모든 목록 API의 한 쪽 건수를 30건으로 올린다.",
+    roles: ["backend", "frontend"], reason: "", body: "", author: "park", waitedHours: 26, replaces: 3 },
+  { id: 12, kind: "decision", title: "주문 번호는 서버가 만든다", summary: "주문 번호는 클라이언트가 보내지 않고 서버가 주문을 만들 때 발급한다.",
+    roles: ["backend", "frontend"], reason: "클라이언트가 만들면 번호가 겹칠 수 있다. 클라이언트 생성은 중복 위험 때문에 버렸다.", body: "", author: "kim", waitedHours: 50, replaces: null },
+  { id: 16, kind: "rule", title: "커밋 메시지 첫 줄은 한국어로 쓴다", summary: "첫 줄에 무엇을 바꿨는지 한국어로 쓴다.",
+    roles: ["common"], reason: "", body: "", author: "choi", waitedHours: 5, replaces: null },
+];
+let claims = [
+  { id: 7, owner: "kim", role: "backend", branch: "feat/order-api", summary: "주문 API 작업", areas: ["src/server/order"], startedHours: 2, leftHours: 2 },
+  { id: 5, owner: "choi", role: "design", branch: "feat/hud-art", summary: "HUD 그림 작업", areas: ["assets/hud", "assets/fonts/hud.ttf"], startedHours: 21, leftHours: 3 },
+];
+const me = "lee";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const waited = (h) => h < 24 ? h + "시간" : Math.floor(h / 24) + "일";
+
+function log(title, steps, failed) {
+  const list = $("log");
+  if (list.dataset.used !== "1") { list.innerHTML = ""; list.dataset.used = "1"; }
+  const li = document.createElement("li");
+  if (failed) li.className = "fail";
+  li.innerHTML = "<b>" + esc(title) + "</b><ol>" + steps.map((s) => "<li>" + esc(s) + "</li>").join("") + "</ol>";
+  list.prepend(li);
+}
+
+function renderWaiting() {
+  const oldest = reviews.reduce((m, r) => Math.max(m, r.waitedHours), 0);
+  $("waiting").innerHTML =
+    "<div><b>" + reviews.length + "건</b><span>검토를 기다린다</span></div>" +
+    "<div class='" + (oldest >= 24 ? "late" : "") + "'><b>" + (reviews.length ? waited(oldest) : "없음") + "</b><span>가장 오래 기다린 항목. 하루 안에 정리한다</span></div>";
+}
+
+function card(r) {
+  const old = r.replaces ? valid[r.replaces] : null;
+  const gone = r.replaces && !old;  // 바꾸려던 항목이 이미 다른 제안으로 바뀌었다
+  let html = "<div class='card'><div class='top'><span class='badge'>" + KIND[r.kind] + "</span><span>#" + r.id + "</span>" +
+    r.roles.map((x) => "<span class='chip'>" + esc(x) + "</span>").join("") +
+    "<span>" + esc(r.author) + "의 에이전트 · " + waited(r.waitedHours) + " 기다림</span></div>" +
+    "<h3>" + esc(r.title) + "</h3><p>" + esc(r.summary) + "</p><dl>";
+  if (r.reason) html += "<dt>이유</dt><dd>" + esc(r.reason) + "</dd>";
+  if (r.body) html += "<dt>본문</dt><dd>" + esc(r.body) + "</dd>";
+  html += "</dl>";
+  if (old) {
+    html += "<div class='replace'><div class='old'><b>지금 유효 #" + r.replaces + " · " + esc(old.by) + " 승인</b>" + esc(old.title) + "<br>" + esc(old.summary) + "</div>" +
+      "<div class='new'><b>이 제안 #" + r.id + "</b>" + esc(r.title) + "<br>" + esc(r.summary) + "</div>" +
+      "<div class='note'>승인하면 지금 유효한 항목(#" + r.replaces + ")이 폐기되고 이 제안이 대신한다. 둘은 한 묶음으로 처리된다.</div></div>";
+  }
+  if (gone) {
+    html += "<div class='blocked'>바꾸려던 항목(#" + r.replaces + ")이 이미 다른 제안으로 바뀌었다. 이 제안은 승인할 수 없다. 반려하고, 지금 유효한 항목을 기준으로 다시 제안받는다.</div>";
+  }
+  html += "<div class='actions'><button class='primary' data-act='approve' data-id='" + r.id + "'" + (gone ? " disabled" : "") + ">승인</button>" +
+    "<button class='danger' data-act='reject' data-id='" + r.id + "'>반려</button>" +
+    "<button data-act='edit' data-id='" + r.id + "'>고치기</button></div></div>";
+  return html;
+}
+
+function renderReviews() {
+  if (!reviews.length) { $("reviews").innerHTML = "<div class='empty'>검토를 기다리는 항목이 없다.</div>"; return; }
+  // 같은 항목을 바꾸자는 제안은 묶어서 보여 준다. 하나만 승인된다.
+  const groups = {}; const singles = [];
+  reviews.forEach((r) => { if (r.replaces && valid[r.replaces]) (groups[r.replaces] ||= []).push(r); else singles.push(r); });
+  let html = "";
+  Object.entries(groups).forEach(([target, list]) => {
+    if (list.length > 1) html += "<div class='group'><p>같은 항목(#" + target + ")을 바꾸자는 제안이 " + list.length + "건이다. 하나만 승인할 수 있다. 하나를 승인하면 나머지는 반려해야 한다.</p>" + list.map(card).join("") + "</div>";
+    else html += card(list[0]);
+  });
+  $("reviews").innerHTML = html + singles.map(card).join("");
+}
+
+function renderClaims() {
+  if (!claims.length) { $("claims").innerHTML = "<div class='empty'>살아 있는 표시가 없다.</div>"; return; }
+  $("claims").innerHTML = "<table><thead><tr><th>주인</th><th>역할</th><th>브랜치</th><th>하는 일</th><th>영역</th><th>시작</th><th>만료까지</th><th></th></tr></thead><tbody>" +
+    claims.map((c) => "<tr><td>" + esc(c.owner) + "</td><td>" + esc(c.role) + "</td><td><code>" + esc(c.branch) + "</code></td><td>" + esc(c.summary) + "</td><td>" +
+      c.areas.map((a) => "<code>" + esc(a) + "</code>").join("<br>") + "</td><td class='" + (c.startedHours >= 20 ? "old-claim" : "") + "'>" + c.startedHours + "시간 전</td><td>" + c.leftHours + "시간</td>" +
+      "<td><button class='danger' data-act='release' data-id='" + c.id + "'>강제 해제</button></td></tr>").join("") + "</tbody></table>";
+}
+
+function render() { renderWaiting(); renderReviews(); renderClaims(); }
+
+function approve(r) {
+  if (r.replaces) {
+    log("#" + r.id + " 승인 (대체 제안)", [
+      "묶음 시작",
+      "옛 항목(#" + r.replaces + ")을 폐기하고, 대신하는 항목으로 이 제안(#" + r.id + ")을 연결한다",
+      "제안(#" + r.id + ")을 유효로 바꾸고 승인자 " + me + "와 시각을 적는다",
+      "묶음 끝. 하나라도 거절되면 둘 다 없던 일이 된다",
+      "변경 이력은 DB가 쓴다: #" + r.replaces + " retire, #" + r.id + " approve",
+    ]);
+    delete valid[r.replaces];
+  } else {
+    log("#" + r.id + " 승인", ["항목(#" + r.id + ")을 유효로 바꾸고 승인자 " + me + "와 시각을 적는다", "변경 이력은 DB가 쓴다: approve"]);
+  }
+  valid[r.id] = { title: r.title, summary: r.summary, by: me };
+  reviews = reviews.filter((x) => x.id !== r.id);
+}
+
+document.addEventListener("click", (e) => {
+  const button = e.target.closest("button[data-act]");
+  if (!button) return;
+  const id = Number(button.dataset.id);
+  const act = button.dataset.act;
+  if (act === "release") {
+    const c = claims.find((x) => x.id === id);
+    if (!confirm(c.owner + "의 표시(" + c.branch + ")를 강제로 푼다. 그 에이전트가 아직 일하는 중이면 다른 에이전트와 겹칠 수 있다. 풀까?")) return;
+    log("표시 #" + id + " 강제 해제", ["표시를 해제로 바꾸고 이유 forced, 푼 사람 " + me + ", 시각을 적는다", "표시는 지우지 않는다. 기록으로 남는다"]);
+    claims = claims.filter((x) => x.id !== id);
+  } else {
+    const r = reviews.find((x) => x.id === id);
+    if (act === "approve") approve(r);
+    if (act === "reject") {
+      if (!confirm("이 항목(#" + id + ")을 반려한다. 폐기로 바뀌고 되살릴 수 없다. 반려할까?")) return;
+      log("#" + id + " 반려", ["항목(#" + id + ")을 폐기로 바꾼다", "변경 이력은 DB가 쓴다: reject", "반려한 이유를 적을 칸은 지금 DB에 없다"]);
+      reviews = reviews.filter((x) => x.id !== id);
+    }
+    if (act === "edit") { openEdit(r); return; }
+  }
+  render();
+});
+
+// 고치기 창
+let editing = null;
+function count(input, max, out) {
+  const n = Array.from(input.value).length;
+  out.textContent = n + " / " + max;
+  out.classList.toggle("over", n < 1 || n > max);
+  return n >= 1 && n <= max;
+}
+function checkEdit() {
+  const a = count($("edit-title"), 120, $("title-count"));
+  const b = count($("edit-summary"), 300, $("summary-count"));
+  const c = $("edit-roles").querySelectorAll("input:checked").length > 0;
+  $("edit-save").disabled = !(a && b && c);
+}
+function openEdit(r) {
+  editing = r;
+  $("edit-title").value = r.title; $("edit-summary").value = r.summary;
+  $("edit-roles").innerHTML = ROLES.map((x) => "<label><input type='checkbox' value='" + x + "'" + (r.roles.includes(x) ? " checked" : "") + ">" + x + "</label>").join("");
+  checkEdit(); $("edit").showModal();
+}
+$("edit-form").addEventListener("input", checkEdit);
+$("edit-cancel").addEventListener("click", () => $("edit").close());
+$("edit-form").addEventListener("submit", () => {
+  const roles = Array.from($("edit-roles").querySelectorAll("input:checked")).map((x) => x.value);
+  const steps = [];
+  if ($("edit-title").value !== editing.title || $("edit-summary").value !== editing.summary) steps.push("제목과 요약을 바꾸고 바꾼 사람 " + me + "와 시각을 적는다. 변경 이력은 DB가 쓴다: edit");
+  if (roles.join() !== editing.roles.join()) steps.push("역할 연결을 " + roles.join(", ") + "로 바꾼다. 역할이 바뀐 것은 변경 이력에 남지 않는다");
+  if (!steps.length) steps.push("바뀐 것이 없어 아무것도 보내지 않는다");
+  log("#" + editing.id + " 고치기", steps);
+  editing.title = $("edit-title").value.trim(); editing.summary = $("edit-summary").value.trim(); editing.roles = roles;
+  render();
+});
+
+// 들어가기와 나가기
+$("gate-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!$("token").value.trim()) { $("gate-error").textContent = "토큰이 비어 있다. 팀장에게 받은 관리 토큰을 넣는다."; return; }
+  $("token").value = ""; $("gate-error").textContent = "";
+  $("gate").hidden = true; $("app").hidden = false; render();
+});
+$("leave").addEventListener("click", () => { $("app").hidden = true; $("gate").hidden = false; $("token").focus(); });
+</script>
+</body>
+</html>

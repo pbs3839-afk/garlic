@@ -1,0 +1,14 @@
+{
+  "name": "garlic-team",
+  "description": "Garlic을 쓰는 팀의 공통 세팅. 이 저장소가 마켓이고 플러그인은 plugin/ 에 있다.",
+  "owner": {
+    "name": "garlic"
+  },
+  "plugins": [
+    {
+      "name": "garlic",
+      "source": "./plugin",
+      "description": "Garlic을 쓰는 프로젝트의 공통 세팅. 세션 시작 훅, 파일 수정 전 훅, 글쓰기·브리핑·세팅 점검·초기 세팅 스킬."
+    }
+  ]
+}

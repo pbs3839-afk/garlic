@@ -1,0 +1,108 @@
+# Claude Code가 아닌 도구로 Garlic에 붙기
+
+Codex와 Gemini CLI로 Garlic에 붙는 방법과, 도구마다 되는 것과 안 되는 것을 적었다. 이 저장소에서 Codex나 Gemini CLI로 일하는 팀원과, 연결 화면이나 훅을 고치는 사람이 읽는다. 2026-11-18에 확인했다.
+
+## 한눈에
+
+| | Claude Code | Codex | Gemini CLI |
+| --- | --- | --- | --- |
+| Garlic 연결(원격 MCP, HTTP) | 된다 | 된다. 실제로 붙여서 `brief`를 불렀다 | 문서로는 된다. 로그인이 없어 붙여 보지 않았다 |
+| 저장소의 서버 설정 | `.mcp.json` | `.codex/config.toml`. 믿는(trusted) 저장소에서만 읽는다 | `.gemini/settings.json`. 믿는 폴더에서만 붙는다 |
+| 사람이 붙는 방법(2026-11-26부터) | `/mcp`에서 garlic을 골라 로그인 | `codex mcp login garlic` | `/mcp auth garlic` |
+| 사람 없이 도는 실행의 토큰 | `claude mcp add --scope local … --header 'Authorization: Bearer ${GARLIC_TOKEN}'` | `codex -c mcp_servers.garlic.bearer_token_env_var="GARLIC_TOKEN"` | 확인하지 못했다 |
+| 읽는 지침 파일 | `AGENTS.md`(`CLAUDE.md`가 불러온다) | `AGENTS.md` | `GEMINI.md`(`AGENTS.md`를 불러온다) |
+| 세션 시작 훅 | 된다 | 연결 파일을 만들었다. 실제 세션에서는 보지 않았다 | 연결 파일을 만들었다. 실제 세션에서는 보지 않았다 |
+| 파일 수정 전 훅(남의 영역 막기) | 된다 | 연결 파일을 만들었다. 실제 세션에서는 보지 않았다 | 연결 파일을 만들었다. 실제 세션에서는 보지 않았다 |
+| 내 표시가 만료됐다는 알림 | 에이전트에게 간다 | 에이전트에게 간다 | 사람에게만 보인다 |
+
+훅이 돌지 않으면 지침 문구만 남는다. 에이전트가 `claim_area`를 건너뛰고 남의 영역을 고쳐도 막히지 않는다.
+
+## 지침 파일을 한 벌로 두는 방법
+
+규칙은 `AGENTS.md`에만 둔다. `CLAUDE.md`와 `GEMINI.md`는 그 파일을 불러온다. 2026-11-18에는 규칙을 `CLAUDE.md`와 역할 파일에 나눠 두었고, Codex가 그 파일들을 직접 열었다. 내용이 겹치고 서로 달라서 그 파일들은 없앴다.
+
+Gemini CLI는 `@파일` 문법으로 다른 파일을 불러온다. `GEMINI.md`에는 `@./AGENTS.md` 한 줄만 둔다. 시험(`plugin/plugin.test.mjs`)이 이 한 줄만 불러오는지 본다. 지침 파일이 없는 경로를 가리키면 `.claude/hooks/instruction-paths.test.mjs`가 실패한다.
+
+## 서버 주소가 세 곳에 있다
+
+`.mcp.json`, `.codex/config.toml`, `.gemini/settings.json`이 같은 주소를 적는다. 도구마다 읽는 파일이 달라서 하나로 합치지 못했다. 시험이 세 주소가 같은지 본다.
+
+Claude Code와 Codex는 저장소의 서버에 처음 붙을 때 사람에게 묻는다. Gemini CLI는 믿는 폴더로 정한 뒤에는 묻지 않고 붙는다. 주소를 바꾼 PR이 합쳐지면 내 토큰이 그 주소로 바로 간다. Codex의 훅은 바뀐 훅을 다시 믿기 전까지 돌리지 않고, Gemini CLI는 바뀐 훅을 돌리기 전에 경고한다.
+
+## 훅
+
+`plugin/hooks/codex.mjs`, `plugin/hooks/gemini.mjs`는 판단을 하지 않는다. 받은 값을 Claude Code의 모양으로 바꿔 `claim-check.mjs`, `session-start.mjs`, `news.mjs`를 부르고, 답을 그 도구의 모양으로 바꾼다. 시험은 `plugin/hooks/other-tools.test.mjs`다.
+
+| | Codex | Gemini CLI |
+| --- | --- | --- |
+| 설정 파일 | `.codex/hooks.json` | `.gemini/settings.json`의 `hooks` |
+| 세션 시작 | `SessionStart`. 받는 값과 돌려주는 값이 Claude Code와 같다 | `SessionStart`. 받는 값과 돌려주는 값이 Claude Code와 같다 |
+| 파일 수정 전 | `PreToolUse`, 도구 `apply_patch`. 패치 글에서 `*** Add File:`, `*** Update File:`, `*** Delete File:`, `*** Move to:` 줄의 경로를 꺼내 파일마다 묻는다. 하나라도 남의 영역이면 패치 전체를 막는다 | `BeforeTool`, 도구 `write_file`과 `replace`. `tool_input.file_path`를 넘긴다 |
+| 메시지를 보낼 때 | `UserPromptSubmit`. 받는 값과 돌려주는 값이 Claude Code와 같다 | `BeforeAgent`. `hookEventName`만 `BeforeAgent`로 바꾼다. Gemini CLI가 글을 `<hook_context>`로 감싸 메시지 뒤에 붙인다 |
+| 막는 답 | Claude Code와 같다(`permissionDecision: "deny"`) | `{"decision": "deny", "reason": 문장}` |
+| 훅을 돌리기 전 | 사람이 TUI의 `/hooks`에서 믿는다고 정한다. 훅이 바뀌면 다시 정한다 | 처음 보는 훅이나 바뀐 훅이면 돌리기 전에 경고한다 |
+| 명령 경로 | 세션 폴더에서 로그인 셸로 돈다. `$(git rev-parse --show-toplevel)`로 저장소 루트를 찾는다 | `$GEMINI_PROJECT_DIR`로 저장소 루트를 찾는다 |
+
+셸 명령으로 파일을 고치는 것은 세 도구 모두 막지 않는다. Claude Code의 훅과 같은 한계다.
+
+훅 연결은 이 저장소에만 있다. 명령이 저장소 안의 `plugin/hooks/`를 부르기 때문이다. Garlic을 쓰는 다른 저장소에는 `plugin/`이 없어서 이대로는 걸 수 없다. 그 방법은 "정하지 않은 것"에 적었다.
+
+## 팀원이 할 일
+
+Claude Code와 같은 부분(초대, `GARLIC_SERVER`, 훅 로그인)은 `README.md`의 "Garlic으로 Garlic 개발하기"를 따른다. 훅 로그인은 `garlic:login` 스킬 대신 저장소 폴더에서 `node plugin/hooks/login.mjs --server <GARLIC_SERVER의 주소>`로 한다. 도구별로 다른 단계만 적는다.
+
+Codex:
+
+1. 저장소 폴더에서 Codex를 처음 열면 이 저장소를 믿을지 묻는다. `.codex/config.toml`의 주소가 `GARLIC_SERVER`와 같은지 보고 믿는다. 믿지 않으면 `.codex/config.toml`과 `.codex/hooks.json`을 읽지 않는다.
+2. TUI에서 `/hooks`를 열어 Garlic 훅 세 개를 믿는다고 정한다.
+3. `codex mcp login garlic`으로 구글 로그인을 하고 "붙이기"를 누른다. 사람 없이 도는 실행은 로그인 대신 `codex -c 'mcp_servers.garlic.bearer_token_env_var="GARLIC_TOKEN"'`로 연다.
+4. TUI에서 `/mcp`를 열어 `garlic`이 붙었는지 본다.
+
+Gemini CLI:
+
+1. 저장소 폴더에서 Gemini CLI를 열면 이 폴더를 믿을지 묻는다. `.gemini/settings.json`의 주소가 `GARLIC_SERVER`와 같은지 보고 믿는다. 믿지 않으면 저장소의 서버와 훅을 쓰지 않는다.
+2. 처음 보는 훅이라는 경고가 나오면 명령이 `plugin/hooks/gemini.mjs`인지 보고 허락한다.
+3. TUI에서 `/mcp auth garlic`으로 구글 로그인을 한다.
+4. `/mcp`를 열어 `garlic`이 CONNECTED인지 본다. `/memory show`로 `AGENTS.md`가 들어왔는지 본다.
+
+## 확인한 것
+
+이 컴퓨터에 Codex 0.170.0과 Gemini CLI 0.68.0을 npm으로 깔아서 봤다.
+
+- Codex: 서버 설정을 명령줄(`-c mcp_servers.garlic.url=…`, `-c mcp_servers.garlic.bearer_token_env_var="GARLIC_TOKEN"`)로 넘겨 배포한 서버의 `garlic` 프로젝트에 붙였다. 도구 9개가 보였고 `brief`를 `frontend`로 불러 답을 받았다. `AGENTS.md`를 지침으로 받았고, 그 지침대로 규칙 파일을 열었다.
+- Codex: 이 폴더를 믿지 않은 상태에서는 `.codex/config.toml`을 읽지 않는다는 경고가 나왔다. 저장소의 설정 파일로 붙는 것은 보지 않았다.
+- Gemini CLI: 믿지 않은 폴더에서는 `garlic`이 Disabled로 나왔다. 폴더 신뢰는 0.68.0에서 기본으로 켜져 있다. 이번 실행만 믿게 하는 `--skip-trust`로 다시 보니 로그인 방법을 정하라고 해서 멈췄다.
+- 훅 연결 두 개는 시험(`plugin/hooks/other-tools.test.mjs`)으로만 봤다. 받는 값과 돌려주는 값은 아래 소스에서 옮겼다.
+
+## 확인하지 못한 것
+
+- Codex와 Gemini CLI의 실제 세션에서 훅이 도는지. Codex는 훅을 사람이 믿어야 돌고, 그 단계를 건너뛰는 실행은 하지 않았다.
+- Gemini CLI가 실제로 붙는지. 로그인이 필요하다.
+- 개인 구글 계정으로 Gemini CLI를 쓸 수 있는지. Gemini CLI README에 무료 개인 사용자와 Google AI Pro/Ultra는 2026-06-18에 Antigravity CLI로 옮겼다고 적혀 있다. 지금 Gemini CLI는 Code Assist Standard/Enterprise와 유료 API 키, Vertex 키를 받는다. 무료 AI Studio 키가 되는지는 문서마다 다르다.
+- Antigravity CLI. 보지 않았다.
+- 윈도우. 훅 명령의 `$(…)`와 `$GEMINI_PROJECT_DIR`는 맥과 리눅스의 셸 기준이다.
+
+## 정하지 않은 것
+
+- Garlic을 쓰는 다른 저장소에 Codex와 Gemini CLI의 훅을 거는 방법. 후보는 둘이다. 하나는 Codex 플러그인과 Gemini CLI 확장으로 따로 묶는 것이고, 다른 하나는 훅 파일을 저장소에 복사해 두는 것이다. 지금 `init-project` 스킬은 Claude Code용 파일만 만든다.
+- 팀원이 저장소의 서버 설정 대신 자기 컴퓨터의 전역 설정(`~/.codex/config.toml`, `~/.gemini/settings.json`)에 서버를 적게 할지. 그러면 저장소의 주소를 바꾸는 PR로 토큰이 새는 길이 없어진다. 대신 팀원마다 손으로 넣어야 한다.
+- Gemini CLI 대신 Antigravity CLI를 지원할지.
+
+## 확인한 문서 (2026-11-18)
+
+Codex. `developers.openai.com/codex/…`는 `learn.chatgpt.com/docs/…`로 넘어간다.
+
+- https://learn.chatgpt.com/docs/extend/mcp?surface=cli
+- https://learn.chatgpt.com/docs/hooks
+- https://learn.chatgpt.com/docs/agent-configuration/agents-md
+- https://learn.chatgpt.com/docs/build-skills
+- https://github.com/openai/codex 의 `README.md`, `docs/config.md`, `codex-rs/hooks/schema/generated/*.schema.json`, `codex-rs/hooks/src/engine/command_runner.rs`, `codex-rs/core/src/tools/hook_names.rs`, `codex-rs/core/src/tools/handlers/apply_patch.rs`, `codex-rs/apply-patch/src/parser.rs` (main 브랜치)
+
+Gemini CLI:
+
+- https://geminicli.com/docs/tools/mcp-server/
+- https://geminicli.com/docs/hooks/
+- https://geminicli.com/docs/hooks/reference/
+- https://geminicli.com/docs/cli/gemini-md/
+- https://geminicli.com/docs/cli/trusted-folders/
+- https://github.com/google-gemini/gemini-cli 의 `README.md`, `packages/core/src/hooks/types.ts`(v0.68.0), `packages/core/src/tools/definitions/base-declarations.ts`, `packages/cli/src/config/settings.ts`, `packages/cli/src/utils/envVarResolver.ts`

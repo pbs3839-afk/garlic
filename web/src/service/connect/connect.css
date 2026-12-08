@@ -1,0 +1,66 @@
+/* 에이전트 연결(screens/Connect.tsx, ConnectLogins.tsx, ConnectTeamAgents.tsx). 왼쪽은 로그인으로 붙기, 로그인으로 붙은 에이전트, 토큰의 네 단계. 오른쪽은 팀의 에이전트. */
+.connect-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--space-8); align-items: start; }
+.connect-main { padding: var(--space-10) var(--space-11); }
+
+/* 왼쪽 칸의 마디. 로그인으로 붙기, 로그인으로 붙은 에이전트, 토큰 */
+.connect-section > h2 { margin: 0 0 var(--space-5); font-size: var(--text-xl); }
+.connect-section > p { margin: 0 0 var(--space-6); color: var(--ink-2); overflow-wrap: anywhere; }
+.connect-section + .connect-section { border-top: 1px solid var(--line); margin-top: var(--space-10); padding-top: var(--space-10); }
+.login-how { margin-bottom: var(--space-6); }
+
+/* 로그인으로 붙은 연결 */
+.login-list { list-style: none; margin: 0 0 var(--space-5); padding: 0; }
+.login-list li { display: flex; align-items: center; justify-content: space-between; gap: var(--space-6); padding: var(--space-5) 0; }
+.login-list li + li { border-top: 1px solid var(--line); }
+.login-text { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
+
+/* 쓰는 도구 고르기. 바탕 모양은 app.css의 .segmented다. */
+.tool-pick { border: 0; padding: 0; margin: 0 0 var(--space-9); }
+.tool-pick > div { flex-wrap: wrap; }
+.segmented > div { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.segmented label { cursor: pointer; }
+.segmented input { position: absolute; opacity: 0; pointer-events: none; }
+.segmented label span { display: inline-block; border: 1px solid var(--line); border-radius: var(--radius-pill); padding: var(--space-3) var(--space-7); font-size: var(--text-md);
+  font-weight: 600; background: var(--panel); }
+.segmented input:checked + span { background: var(--navy); border-color: var(--navy); color: var(--white); }
+.segmented input:focus-visible + span { outline: 2px solid var(--navy); outline-offset: 2px; }
+/* 고른 도구의 안내를 어디까지 확인했는지 */
+.tool-verified { margin: calc(-1 * var(--space-6)) 0 var(--space-9); }
+
+/* 네 단계. 번호 동그라미와 세로 줄 */
+.steps { list-style: none; counter-reset: step; margin: 0; padding: 0; }
+.steps > li { counter-increment: step; position: relative; padding: 0 0 var(--space-11) var(--space-13); min-width: 0; }
+.steps > li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 28px; height: 28px; border-radius: var(--radius-round); display: grid;
+  place-items: center; font-weight: 700; font-size: var(--text-md); border: 1.5px solid var(--line); background: var(--panel); color: var(--muted); }
+.steps > li:not(:last-child)::after { content: ""; position: absolute; left: 13.5px; top: 34px; bottom: 6px; width: 1.5px; background: var(--line); }
+.steps > li.now::before { background: var(--navy); border-color: var(--navy); color: var(--lime); }
+.steps > li.done::before { content: "✓"; background: var(--lime); border-color: var(--lime); color: var(--navy); }
+.steps > li.later > :not(h3):not(.undecided) { opacity: .55; }
+.steps h3 { margin: var(--space-1) 0 var(--space-4); font-size: var(--text-lg); }
+.steps p { margin: 0 0 var(--space-5); color: var(--ink-2); overflow-wrap: anywhere; }
+.inline-form { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 var(--space-6); }
+.inline-form .grow { flex: 1 1 260px; margin-bottom: 0; }
+.inline-form input[type=text] { height: 44px; border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 0 var(--space-6); width: 100%; }
+.inline-form button { margin-top: var(--space-11); height: 44px; border-radius: var(--radius-lg); }
+.inline-form .error-text { flex-basis: 100%; }
+/* 발급한 토큰. 한 번만 보인다. */
+.success { background: var(--ok-soft); border-radius: var(--radius-xl); padding: var(--space-7) var(--space-8); }
+.success p { color: var(--ok); }
+.wait-text { color: var(--warn); font-size: var(--text-md); background: var(--warn-soft); border-radius: var(--radius-sm); padding: var(--space-4) var(--space-6); margin-top: var(--space-5); }
+
+/* 팀의 에이전트 */
+.team-agents { position: sticky; top: 84px; }
+.agent-people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-7); }
+.agent-person { display: flex; align-items: center; gap: var(--space-5); margin-bottom: var(--space-3); }
+.agent-person .row-meta { margin-left: auto; }
+.agent-tokens { list-style: none; margin: 0 0 0 var(--space-13); padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.agent-tokens li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-4); font-size: var(--text-sm); }
+.agent-token-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (max-width: 1100px) { .connect-grid { grid-template-columns: minmax(0, 1fr); } .team-agents { position: static; } }
+@media (max-width: 860px) { .connect-main { padding: var(--space-8); } }
+/* 새 저장소에 처음 붙일 때: 저장소마다 한 번이라 접어 둔다. 제목은 다른 구역의 h2와 같은 크기다. */
+.repo-setup > summary { cursor: pointer; }
+.repo-setup > summary > h2 { display: inline; margin: 0; font-size: var(--text-xl); }
+.repo-setup > summary > .help { display: block; margin-top: var(--space-2); }
+.repo-setup[open] > summary { margin-bottom: var(--space-6); }

@@ -1,0 +1,36 @@
+# ${GARLIC_DOMAIN}, ${GARLIC_HSTS_MAX_AGE}는 nginx 이미지가 뜰 때 환경 변수의 값으로 바뀐다(compose.yaml).
+# $host 같은 nginx 변수는 환경 변수에 같은 이름이 없어서 그대로 남는다.
+
+acme_issuer letsencrypt {
+	uri https://acme-v02.api.letsencrypt.org/directory;
+	# 계정 키와 받은 인증서가 여기에 있다. compose.yaml의 nginx-acme 볼륨이다. 지우면 다시 받아야 하고,
+	# 자주 지우면 발급 한도에 걸린다.
+	state_path /var/cache/nginx/acme-letsencrypt;
+	# Let's Encrypt 이용 약관에 동의한다(결정 #26을 승인한 것으로 동의했다).
+	accept_terms_of_service;
+}
+
+acme_shared_zone zone=ngx_acme_shared:1M;
+
+# 80: 인증서 확인(HTTP-01)을 받고, 나머지는 HTTPS로 넘긴다.
+server {
+	listen 80;
+	server_name ${GARLIC_DOMAIN};
+
+	location / {
+		return 301 https://$host$request_uri;
+	}
+}
+
+server {
+	listen 443 ssl;
+	http2 on;
+	server_name ${GARLIC_DOMAIN};
+
+	acme_certificate letsencrypt;
+	ssl_certificate $acme_certificate;
+	ssl_certificate_key $acme_certificate_key;
+	ssl_certificate_cache max=2;
+
+	include /etc/nginx/conf.d/routes.conf;
+}

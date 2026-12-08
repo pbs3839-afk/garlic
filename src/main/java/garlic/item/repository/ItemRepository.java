@@ -1,0 +1,367 @@
+package garlic.item.repository;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.IntFunction;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.TypedQuery;
+
+import garlic.common.SqlText;
+import garlic.item.dto.ItemChangeDto;
+import garlic.item.dto.ItemDto;
+import garlic.item.dto.ItemLineDto;
+import garlic.item.dto.ItemPageDto;
+import garlic.item.dto.ItemSearchDto;
+import garlic.item.dto.NewItemDto;
+import garlic.item.dto.SettingItemDto;
+import garlic.item.entity.ItemEntity;
+import garlic.item.entity.ItemHistoryEntity;
+import garlic.item.entity.ItemRoleEntity;
+import garlic.item.entity.ItemStatus;
+
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+
+@Repository
+public class ItemRepository {
+
+	public static final String AGENT = "agent";
+
+	public static final String HUMAN = "human";
+
+	public static final String HISTORY = "INSERT INTO item_history(item_id, `change`, changed_by, via, snapshot, changed_at) "
+			+ "SELECT id, ?, updated_by, updated_via, JSON_OBJECT('title', title, 'kind', kind, 'status', status, "
+			+ "'summary', summary, 'body', body, 'reason', reason, 'approved_by', approved_by, 'replaces', replaces, "
+			+ "'replaced_by', replaced_by), updated_at FROM items WHERE id = ?";
+
+	private static final String APPROVED_SETTING = "i.status = '" + ItemStatus.VALID + "' AND i.approved_by IS NOT NULL";
+
+	private static final String NOT_APPROVED_SETTING = "(i.status = '" + ItemStatus.REVIEW + "' OR (i.status = '"
+			+ ItemStatus.VALID + "' AND i.approved_by IS NULL))";
+
+	private static String like(String column, String param) {
+		return "collate(" + column + " as utf8mb4_0900_ai_ci) like :" + param + " escape '!'";
+	}
+
+	private static final int MAX_SEARCH_WORDS = 8;
+
+	private static List<String> searchWords(String query) {
+		return Arrays.stream(query.toLowerCase(Locale.ROOT).split("(?U)\\s+"))
+			.filter(word -> !word.isEmpty())
+			.distinct()
+			.toList();
+	}
+
+	private static List<String> usedWords(List<String> words) {
+		return words.subList(0, Math.min(words.size(), MAX_SEARCH_WORDS));
+	}
+
+	private static String hasWord(int index) {
+		String param = "q" + index;
+		return "(" + like("i.title", param) + " or " + like("i.summary", param) + " or " + like("i.body", param) + ")";
+	}
+
+	private static String eachWord(List<String> words, IntFunction<String> part, String joiner) {
+		return IntStream.range(0, words.size()).mapToObj(part).collect(Collectors.joining(joiner));
+	}
+
+	private static void setWords(TypedQuery<?> query, List<String> words) {
+		for (int i = 0; i < words.size(); i++) {
+			query.setParameter("q" + i, "%" + SqlText.escapeLike(words.get(i)) + "%");
+		}
+	}
+
+	private final ItemJpaRepository items;
+
+	private final EntityManager entities;
+
+	ItemRepository(ItemJpaRepository items, EntityManager entities) {
+		this.items = items;
+		this.entities = entities;
+	}
+
+	@Transactional(readOnly = true)
+	public Optional<ItemDto> find(String project, long id) {
+		List<String> roles = this.items.findRoles(id, project).stream().map(ItemRoleEntity::role).toList();
+		return this.items.findByIdAndProject(id, project).map(item -> item.toItem(roles));
+	}
+
+	@Transactional(readOnly = true)
+	public Optional<Long> validWithTitle(String project, String title) {
+		return this.items.findValidIdWithTitle(project, title);
+	}
+
+	@Transactional
+	public long insert(NewItemDto item) {
+		return insert(item, AGENT);
+	}
+
+	@Transactional
+	public long insert(NewItemDto item, String via) {
+		long id = this.items.saveAndFlush(new ItemEntity(item, via)).id();
+		history(id, "create");
+		for (String role : item.roles()) {
+			this.entities.persist(new ItemRoleEntity(id, item.project(), role));
+		}
+		this.entities.flush();
+		return id;
+	}
+
+	@Transactional
+	public int retireByAgent(String project, long id, long replacedBy, String by, long now) {
+		Optional<String> before = this.items.lockStatus(id, project);
+		int changed = this.items.retireByAgent(project, id, replacedBy, by, now);
+		if (changed > 0) {
+			history(id, change(before.orElseThrow(), ItemStatus.RETIRED));
+		}
+		return changed;
+	}
+
+	@Transactional
+	public int retireByHuman(String project, long id, long readAt, String by, long now) {
+		Optional<String> before = this.items.lockStatus(id, project);
+		int changed = this.items.retireByHuman(project, id, readAt, by, now);
+		if (changed > 0) {
+			history(id, change(before.orElseThrow(), ItemStatus.RETIRED));
+		}
+		return changed;
+	}
+
+	private void history(long id, String change) {
+		this.entities.createNativeQuery(HISTORY).setParameter(1, change).setParameter(2, id).executeUpdate();
+	}
+
+	private static String change(String before, String after) {
+		if (ItemStatus.REVIEW.equals(before) && ItemStatus.VALID.equals(after)) {
+			return "approve";
+		}
+		if (ItemStatus.REVIEW.equals(before) && ItemStatus.RETIRED.equals(after)) {
+			return "reject";
+		}
+		if (ItemStatus.VALID.equals(before) && ItemStatus.RETIRED.equals(after)) {
+			return "retire";
+		}
+		return "edit";
+	}
+
+	@Transactional(readOnly = true)
+	public List<Long> existing(String project, List<Long> ids) {
+		return ids.isEmpty() ? List.of() : this.items.findExistingIds(project, ids);
+	}
+
+	@Transactional(readOnly = true)
+	public ItemSearchDto search(String project, String query, String kind, String role, String status, int limit) {
+		List<String> given = searchWords(query);
+		List<String> words = usedWords(given);
+		List<String> unused = given.subList(words.size(), given.size());
+		if (words.isEmpty()) {
+			return new ItemSearchDto(List.of(), true, unused);
+		}
+		List<ItemLineDto> all = search(project, words, " and ", "", kind, role, status, limit);
+		if (!all.isEmpty() || words.size() < 2) {
+			return new ItemSearchDto(all, true, unused);
+		}
+		String mostWordsFirst = eachWord(words, i -> "(case when " + hasWord(i) + " then 1 else 0 end)", " + ") + " desc, ";
+		return new ItemSearchDto(search(project, words, " or ", mostWordsFirst, kind, role, status, limit), false,
+				unused);
+	}
+
+	private List<ItemLineDto> search(String project, List<String> words, String joiner, String order, String kind,
+			String role, String status, int limit) {
+		StringBuilder jpql = new StringBuilder("select i from ItemEntity i where i.project = :project and i.status = :status "
+				+ "and (" + eachWord(words, ItemRepository::hasWord, joiner) + ")");
+		if (kind != null) {
+			jpql.append(" and i.kind = :kind");
+		}
+		if (role != null) {
+			jpql.append(" and exists (select 1 from ItemRoleEntity r where r.itemId = i.id and r.role = :role)");
+		}
+		jpql.append(" order by ").append(order).append("i.updatedAt desc, i.id desc");
+		TypedQuery<ItemEntity> found = this.entities.createQuery(jpql.toString(), ItemEntity.class)
+			.setParameter("project", project)
+			.setParameter("status", status);
+		setWords(found, words);
+		if (kind != null) {
+			found.setParameter("kind", kind);
+		}
+		if (role != null) {
+			found.setParameter("role", role);
+		}
+		return found.setMaxResults(limit).getResultList().stream().map(ItemEntity::toLine).toList();
+	}
+
+	@Transactional(readOnly = true)
+	public List<ItemLineDto> similarValid(String project, String kind, List<String> words, long exceptId, int limit) {
+		if (words.isEmpty()) {
+			return List.of();
+		}
+		StringBuilder jpql = new StringBuilder("select i from ItemEntity i where i.project = :project and i.kind = :kind "
+				+ "and i.status = '" + ItemStatus.VALID + "' and i.id <> :except and (");
+		for (int i = 0; i < words.size(); i++) {
+			jpql.append((i == 0) ? "" : " or ").append(like("i.title", "w" + i));
+		}
+		jpql.append(") order by i.updatedAt desc, i.id desc");
+		TypedQuery<ItemEntity> found = this.entities.createQuery(jpql.toString(), ItemEntity.class)
+			.setParameter("project", project)
+			.setParameter("kind", kind)
+			.setParameter("except", exceptId);
+		for (int i = 0; i < words.size(); i++) {
+			found.setParameter("w" + i, "%" + SqlText.escapeLike(words.get(i)) + "%");
+		}
+		return found.setMaxResults(limit).getResultList().stream().map(ItemEntity::toLine).toList();
+	}
+
+	@Transactional(readOnly = true)
+	public List<Long> waitingIds(String project) {
+		return this.entities
+			.createQuery("select i.id from ItemEntity i where i.project = :project and i.status = '" + ItemStatus.REVIEW
+					+ "' "
+					+ "order by i.createdAt, i.id", Long.class)
+			.setParameter("project", project)
+			.getResultList();
+	}
+
+	@Transactional
+	public int approve(String project, long id, long readAt, String by, long now) {
+		return written(this.items.approve(project, id, readAt, by, now), id, "approve");
+	}
+
+	@Transactional
+	public int retireForReplacement(String project, long id, long replacedBy, String by, long now) {
+		return written(this.items.retireForReplacement(project, id, replacedBy, by, now), id, "retire");
+	}
+
+	@Transactional
+	public int reject(String project, long id, long readAt, String by, long now) {
+		return written(this.items.reject(project, id, readAt, by, now), id, "reject");
+	}
+
+	@Transactional
+	public int edit(String project, long id, long readAt, String title, String summary, String by, long now) {
+		return written(this.items.edit(project, id, readAt, title, summary, by, now), id, "edit");
+	}
+
+	@Transactional
+	public void replaceRoles(String project, long id, List<String> roles) {
+		this.items.deleteRoles(id, project);
+		for (String role : roles) {
+			this.entities.persist(new ItemRoleEntity(id, project, role));
+		}
+		this.entities.flush();
+	}
+
+	private int written(int changed, long id, String change) {
+		if (changed > 0) {
+			history(id, change);
+		}
+		return changed;
+	}
+
+	@Transactional(readOnly = true)
+	public ItemPageDto page(String project, String status, String kind, String role, String query, int offset,
+			int limit) {
+		StringBuilder where = new StringBuilder(" from ItemEntity i where i.project = :project");
+		if (status != null) {
+			where.append(" and i.status = :status");
+		}
+		if (kind != null) {
+			where.append(" and i.kind = :kind");
+		}
+		if (role != null) {
+			where.append(" and exists (select 1 from ItemRoleEntity r where r.itemId = i.id and r.role = :role)");
+		}
+		List<String> words = (query == null) ? List.of() : usedWords(searchWords(query));
+		if (!words.isEmpty()) {
+			where.append(" and ").append(eachWord(words, ItemRepository::hasWord, " and "));
+		}
+		TypedQuery<Long> count = this.entities.createQuery("select count(i)" + where, Long.class);
+		TypedQuery<ItemEntity> page = this.entities
+			.createQuery("select i" + where + " order by i.updatedAt desc, i.id desc", ItemEntity.class);
+		for (TypedQuery<?> q : List.of(count, page)) {
+			q.setParameter("project", project);
+			if (status != null) {
+				q.setParameter("status", status);
+			}
+			if (kind != null) {
+				q.setParameter("kind", kind);
+			}
+			if (role != null) {
+				q.setParameter("role", role);
+			}
+			setWords(q, words);
+		}
+		int total = count.getSingleResult().intValue();
+		List<ItemEntity> rows = page.setFirstResult(offset).setMaxResults(limit).getResultList();
+		Map<Long, List<String>> roles = new HashMap<>();
+		if (!rows.isEmpty()) {
+			for (ItemRoleEntity link : this.items.findRolesOf(rows.stream().map(ItemEntity::id).toList())) {
+				roles.computeIfAbsent(link.itemId(), id -> new ArrayList<>()).add(link.role());
+			}
+		}
+		return new ItemPageDto(total, rows.stream().map(row -> row.toRow(roles.getOrDefault(row.id(), List.of()))).toList());
+	}
+
+	@Transactional(readOnly = true)
+	public List<ItemChangeDto> changes(long itemId) {
+		return this.items.findHistory(itemId).stream().map(ItemHistoryEntity::toChange).toList();
+	}
+
+	@Transactional(readOnly = true)
+	public List<SettingItemDto> approvedSettings(String project, String role) {
+		List<Object[]> rows = settingRows("SELECT i.id, i.kind, i.title, i.summary, i.body" + settingsFrom(APPROVED_SETTING)
+				+ " ORDER BY i.title, i.id", project, role);
+		if (rows.isEmpty()) {
+			return List.of();
+		}
+		Map<Long, List<String>> roles = new HashMap<>();
+		for (ItemRoleEntity link : this.items.findRolesOf(rows.stream().map(r -> ((Number) r[0]).longValue()).toList())) {
+			roles.computeIfAbsent(link.itemId(), id -> new ArrayList<>()).add(link.role());
+		}
+		return rows.stream()
+			.map(r -> {
+				long id = ((Number) r[0]).longValue();
+				return new SettingItemDto(id, (String) r[1], (String) r[2], (String) r[3], (String) r[4],
+						roles.getOrDefault(id, List.of()));
+			})
+			.toList();
+	}
+
+	@Transactional(readOnly = true)
+	public List<ItemLineDto> notApprovedSettings(String project, String role) {
+		return settingRows("SELECT i.id, i.kind, i.status, i.title, i.summary" + settingsFrom(NOT_APPROVED_SETTING)
+				+ " ORDER BY i.created_at, i.id", project, role)
+			.stream()
+			.map(r -> new ItemLineDto(((Number) r[0]).longValue(), (String) r[1], (String) r[2], (String) r[3],
+					(String) r[4]))
+			.toList();
+	}
+
+	@SuppressWarnings("unchecked")
+	private List<Object[]> settingRows(String sql, String project, String role) {
+		return this.entities.createNativeQuery(sql)
+			.setParameter("project", project)
+			.setParameter("role", role)
+			.getResultList();
+	}
+
+	private static String settingsFrom(String condition) {
+		return " FROM items i JOIN kinds k ON k.project = i.project AND k.`key` = i.kind "
+				+ "WHERE i.project = :project AND k.is_setting = 1 AND " + condition
+				+ " AND EXISTS (SELECT 1 FROM item_roles r JOIN roles o ON o.project = r.project "
+				+ "AND o.`key` = r.role WHERE r.item_id = i.id AND (r.role = :role OR o.for_all = 1))";
+	}
+
+	@Transactional(readOnly = true)
+	public long countCreatedSince(String project, long since) {
+		return this.items.countByProjectAndCreatedAtGreaterThanEqual(project, since);
+	}
+
+}

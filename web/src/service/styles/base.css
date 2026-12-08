@@ -1,0 +1,24 @@
+/* 바탕, 글자, 링크, 포커스. app.css의 같은 규칙 위에 덮는다. */
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: var(--text-base)/1.55 var(--font);
+  letter-spacing: -0.003em;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--navy); text-underline-offset: 2px; }
+code { font-family: var(--mono); font-size: .9em; }
+
+/* 포커스 테두리. 키보드로 옮길 때만 보인다. 남색 바탕 위에서는 연두색으로 바꾼다(layout.css, screens/*.css). */
+a:focus-visible, summary:focus-visible, pre:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; border-radius: var(--radius-xs); }
+button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px; }
+[tabindex="-1"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: var(--radius-xs); }
+input:focus-visible, select:focus-visible { border-color: var(--accent); }
+/* 쪽을 옮기면 제목으로 포커스가 간다(parts/Page.tsx). 그 포커스는 화면 읽기 프로그램용이라 테두리를 그리지 않는다. */
+h1:focus { outline: none; }
+
+/* 글자 */
+.muted { color: var(--muted); }
+.small { font-size: var(--text-sm); }
+.nowrap { white-space: nowrap; }
+.spacer { flex: 1; }

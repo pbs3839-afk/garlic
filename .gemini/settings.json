@@ -1,0 +1,48 @@
+{
+  "mcpServers": {
+    "garlic": {
+      "httpUrl": "https://garlics.duckdns.org/p/garlic/mcp"
+    }
+  },
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "name": "garlic-session-start",
+            "type": "command",
+            "command": "node \"$GEMINI_PROJECT_DIR/plugin/hooks/gemini.mjs\" session-start",
+            "timeout": 10000
+          }
+        ]
+      }
+    ],
+    "BeforeAgent": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "name": "garlic-news",
+            "type": "command",
+            "command": "node \"$GEMINI_PROJECT_DIR/plugin/hooks/gemini.mjs\" news",
+            "timeout": 10000
+          }
+        ]
+      }
+    ],
+    "BeforeTool": [
+      {
+        "matcher": "write_file|replace",
+        "hooks": [
+          {
+            "name": "garlic-claim-check",
+            "type": "command",
+            "command": "node \"$GEMINI_PROJECT_DIR/plugin/hooks/gemini.mjs\" claim-check",
+            "timeout": 10000
+          }
+        ]
+      }
+    ]
+  }
+}

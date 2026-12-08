@@ -1,0 +1,23 @@
+import { describe, expect, test } from 'vitest';
+import { isLoopback } from './agentLogin';
+
+// 동의 화면이 옮겨 가도 되는 주소인지. 이 컴퓨터의 프로그램(localhost, 127.0.0.1, [::1])의 http 주소만이다.
+
+describe('옮겨 가도 되는 주소', () => {
+  test('이 컴퓨터의 프로그램이면 된다', () => {
+    expect(isLoopback('http://localhost:53682/callback?code=test-code')).toBe(true);
+    expect(isLoopback('http://127.0.0.1/callback')).toBe(true);
+    expect(isLoopback('http://[::1]:8080/callback')).toBe(true);
+  });
+
+  test('다른 곳이거나 이 컴퓨터처럼 보이게 꾸민 주소는 안 된다', () => {
+    expect(isLoopback('https://evil.example/callback')).toBe(false);
+    expect(isLoopback('https://localhost/callback')).toBe(false);
+    expect(isLoopback('http://localhost.evil.example/callback')).toBe(false);
+    expect(isLoopback('http://127.0.0.1.evil.example/callback')).toBe(false);
+    expect(isLoopback('http://localhost@evil.example/callback')).toBe(false);
+    expect(isLoopback('http://localhost:80@evil.example/')).toBe(false);
+    expect(isLoopback('javascript:alert(1)//http://localhost/')).toBe(false);
+    expect(isLoopback('http://localhost')).toBe(false);
+  });
+});

@@ -1,0 +1,166 @@
+package garlic.item.service;
+
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.List;
+
+import garlic.common.ApiError;
+import garlic.common.Inputs;
+import garlic.common.Secrets;
+import garlic.item.dto.ItemDto;
+import garlic.item.dto.ReviewApproveResponse;
+import garlic.item.dto.ReviewEditRequest;
+import garlic.item.dto.ReviewItemResponse;
+import garlic.item.dto.ReviewListResponse;
+import garlic.item.dto.ReviewRejectResponse;
+import garlic.item.dto.ReviewReplacesResponse;
+import garlic.item.dto.ReviewStampRequest;
+import garlic.item.dto.ReviewWaitingResponse;
+import garlic.item.entity.ItemStatus;
+import garlic.item.repository.ItemRepository;
+import garlic.login.dto.SignedIn;
+import garlic.member.repository.SeatRepository;
+import garlic.project.repository.ProjectRepository;
+
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@Service
+public class ApprovalService {
+
+	private static final String CHANGED = "읽은 뒤에 누가 이 항목을 바꿨어요. 목록을 다시 불러와 확인해 주세요.";
+
+	private final SeatRepository people;
+
+	private final ItemRepository items;
+
+	private final ProjectRepository settings;
+
+	private final TransactionTemplate transaction;
+
+	private final Clock clock;
+
+	public ApprovalService(SeatRepository people, ItemRepository items, ProjectRepository settings,
+			TransactionTemplate transaction, Clock clock) {
+		this.people = people;
+		this.items = items;
+		this.settings = settings;
+		this.transaction = transaction;
+		this.clock = clock;
+	}
+
+	public ReviewListResponse reviews(SignedIn me, String project) {
+		this.people.requireSeat(project, me);
+		List<ReviewItemResponse> waiting = new ArrayList<>();
+		for (long id : this.items.waitingIds(project)) {
+			this.items.find(project, id).map(item -> view(project, item)).ifPresent(waiting::add);
+		}
+		Long oldest = waiting.isEmpty() ? null : waiting.get(0).createdAt();
+		return new ReviewListResponse(new ReviewWaitingResponse(waiting.size(), oldest), waiting);
+	}
+
+	public ReviewApproveResponse approve(SignedIn me, String project, long id, ReviewStampRequest stamp) {
+		String approver = approverName(project, me);
+		return approve(project, id, stamp, approver);
+	}
+
+	public ReviewApproveResponse approve(String project, long id, ReviewStampRequest stamp, String by) {
+		long readAt = readAt(stamp == null ? null : stamp.updatedAt());
+		Long retired;
+		try {
+			retired = this.transaction.execute(tx -> {
+				ItemDto item = reviewItem(project, id, readAt);
+				long now = this.clock.millis();
+				if (item.replaces() != null
+						&& this.items.retireForReplacement(project, item.replaces(), id, by, now) == 0) {
+					throw ApiError.conflict("replaced_already",
+							"바꾸려던 항목(#" + item.replaces() + ")이 이미 다른 제안으로 바뀌었어요. 반려하고, 지금 유효한 항목을 기준으로 다시 제안받아 주세요.");
+				}
+				if (this.items.approve(project, id, readAt, by, now) == 0) {
+					throw ApiError.conflict("changed", CHANGED);
+				}
+				return item.replaces();
+			});
+		}
+		catch (DuplicateKeyException e) {
+			throw ApiError.conflict("title_taken", "제목이 같은 유효 항목이 이미 있어요. 제목을 고치거나 반려해 주세요.");
+		}
+		return new ReviewApproveResponse(id, ItemStatus.VALID, retired);
+	}
+
+	public ReviewRejectResponse reject(SignedIn me, String project, long id, ReviewStampRequest stamp) {
+		String approver = approverName(project, me);
+		return reject(project, id, stamp, approver);
+	}
+
+	public ReviewRejectResponse reject(String project, long id, ReviewStampRequest stamp, String by) {
+		long readAt = readAt(stamp == null ? null : stamp.updatedAt());
+		this.transaction.executeWithoutResult(tx -> {
+			reviewItem(project, id, readAt);
+			if (this.items.reject(project, id, readAt, by, this.clock.millis()) == 0) {
+				throw ApiError.conflict("changed", CHANGED);
+			}
+		});
+		return new ReviewRejectResponse(id, ItemStatus.RETIRED);
+	}
+
+	public ReviewItemResponse edit(SignedIn me, String project, long id, ReviewEditRequest edit) {
+		String approver = approverName(project, me);
+		return edit(project, id, edit, approver);
+	}
+
+	public ReviewItemResponse edit(String project, long id, ReviewEditRequest edit, String by) {
+		long readAt = readAt(edit == null ? null : edit.updatedAt());
+		String title = Inputs.text(edit.title());
+		String summary = Inputs.text(edit.summary());
+		List<String> roles = Inputs.roles(edit.roles(), this.settings.roleKeys(project), "roles");
+		ItemRules.checkLengths(title, summary);
+		Secrets.checkNoSecrets(title, summary);
+		try {
+			this.transaction.executeWithoutResult(tx -> {
+				reviewItem(project, id, readAt);
+				if (this.items.edit(project, id, readAt, title, summary, by, this.clock.millis()) == 0) {
+					throw ApiError.conflict("changed", CHANGED);
+				}
+				this.items.replaceRoles(project, id, roles);
+			});
+		}
+		catch (DuplicateKeyException e) {
+			throw ApiError.conflict("title_taken", "제목이 같은 유효 항목이 이미 있어요. 제목을 다르게 적어 주세요.");
+		}
+		return view(project, this.items.find(project, id).orElseThrow());
+	}
+
+	private String approverName(String key, SignedIn me) {
+		return this.people.requireSeat(key, me).requireApprover().name();
+	}
+
+	private ItemDto reviewItem(String project, long id, long readAt) {
+		ItemDto item = this.items.find(project, id)
+			.orElseThrow(() -> ApiError.notFound("이 프로젝트에 없는 항목 번호예요(#" + id + ")."));
+		if (!ItemStatus.REVIEW.equals(item.status()) || item.updatedAt() != readAt) {
+			throw ApiError.conflict("changed", CHANGED);
+		}
+		return item;
+	}
+
+	private ReviewItemResponse view(String project, ItemDto item) {
+		ReviewReplacesResponse replaces = null;
+		if (item.replaces() != null) {
+			replaces = this.items.find(project, item.replaces())
+				.map(old -> new ReviewReplacesResponse(old.id(), old.title(), old.summary(), old.status(), old.approvedBy()))
+				.orElse(null);
+		}
+		return new ReviewItemResponse(item.id(), item.kind(), item.title(), item.summary(), item.body(), item.reason(),
+				item.roles(), item.author(), item.via(), item.createdAt(), item.updatedAt(), replaces);
+	}
+
+	private static long readAt(Long updatedAt) {
+		if (updatedAt == null) {
+			throw ApiError.invalid("updatedAt이 없어요. 목록에서 읽은 값을 같이 보내 주세요.");
+		}
+		return updatedAt;
+	}
+
+}

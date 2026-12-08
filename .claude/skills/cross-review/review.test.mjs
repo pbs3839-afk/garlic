@@ -1,0 +1,229 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { AGY_ARG_LIMIT, AGY_NOTE, CLAUDE_EFFORT, CLAUDE_MODEL, CLAUDE_NO_HOOKS, CLAUDE_NO_MCP, CLAUDE_READ_TOOLS, CODEX_GARLIC_OFF, DIFF_LIMIT, MARKER, PROMPT, failureReason, isReview, parseArgs, report, reviewers, run, sameHead, trimDiff, withDeletedFiles, withoutParentSession } from './review.mjs';
+
+test('옵션을 읽고 모르는 옵션이나 값 없는 옵션은 거절한다', () => {
+  assert.deepEqual(parseArgs([]), { pr: null, base: null, post: true });
+  assert.deepEqual(parseArgs(['--pr', '76', '--base', 'origin/dev', '--no-post']), { pr: '76', base: 'origin/dev', post: false });
+  assert.throws(() => parseArgs(['--fix']), /모르는 옵션/);
+  assert.throws(() => parseArgs(['--pr']), /--pr 뒤에 값이 없다/);
+  assert.throws(() => parseArgs(['--pr', '--no-post']), /--pr 뒤에 값이 없다/);
+  assert.throws(() => parseArgs(['--base']), /--base 뒤에 값이 없다/);
+});
+
+test('리뷰어에 정해 둔 환경 변수로만 프로그램을 띄운다', async () => {
+  const show = 'console.log(process.env.CLAUDECODE ?? "없음")';
+  const parent = { ...process.env, CLAUDECODE: '1' };
+  assert.equal((await run(node(show, { env: parent }))).output, '1\n');
+  assert.equal((await run(node(show, { env: withoutParentSession(parent) }))).output, '없음\n');
+});
+
+test('DB 규칙은 마지막 변경 파일까지 보고 판단하라고 묻는다', () => {
+  assert.match(PROMPT, /마지막 파일까지 확인한다/);
+  assert.match(PROMPT, /R_app_grants\.sql/);
+});
+
+const node = (code, extra = {}) => ({ name: '시험', vendor: 'test', command: process.execPath, args: ['-e', code], input: '', ...extra });
+
+test('리뷰어가 답을 내면 성공, 실패하거나 결과 파일이 없거나 시간이 넘으면 실패로 돌려준다', async () => {
+  assert.deepEqual(await run(node('console.log("지적 없음")')), { name: '시험', vendor: 'test', ok: true, output: '지적 없음\n' });
+
+  const failed = await run(node('console.error("authentication required"); process.exit(3)'));
+  assert.equal(failed.ok, false);
+  assert.match(failed.output, /authentication required/);
+
+  const dir = mkdtempSync(path.join(tmpdir(), 'review-test-'));
+  const missing = await run(node('process.exit(0)', { outFile: path.join(dir, 'none.md') }));
+  assert.equal(missing.ok, false);
+
+  const written = path.join(dir, 'out.md');
+  writeFileSync(written, '[낮음] a.mjs:1 - 예시');
+  assert.equal((await run(node('process.exit(0)', { outFile: written }))).ok, true);
+
+  const slow = await run(node('setTimeout(() => {}, 60000)'), 300);
+  assert.equal(slow.ok, false);
+  assert.match(slow.output, /끝나지 않아 멈췄다/);
+});
+
+test('없는 프로그램은 깔려 있지 않다고 알린다', async () => {
+  const absent = await run({ name: '없음', command: 'garlic-no-such-reviewer', args: [], input: '' });
+  assert.equal(absent.ok, false);
+  assert.match(failureReason(absent.output), /깔려 있지 않다/);
+});
+
+test('세 리뷰어는 같은 질문을 받고 읽기 전용으로만 돈다', () => {
+  const [gemini, codex, claude] = reviewers('diff 본문', '/tmp/out.md');
+  assert.equal(claude.command, 'claude');
+  assert.equal(claude.input, codex.input);
+  assert.equal(gemini.command, 'agy');
+  assert.equal(gemini.args[0], '-p');
+  assert.equal(gemini.args[1], `${AGY_NOTE}\n${codex.input}`);
+  assert.deepEqual(gemini.args.slice(2), ['--mode', 'plan', '--sandbox', '--disable-slash-commands']);
+  assert.ok(codex.args.includes('read-only'));
+  assert.ok(codex.input.startsWith(PROMPT));
+  assert.ok(codex.input.endsWith('diff 본문'));
+  assert.ok(![...gemini.args, ...codex.args, ...claude.args].some((arg) => /yolo|danger|full-access|--trust|bypass|acceptEdits/.test(arg)));
+});
+
+test('Claude는 읽기 도구만 쓰고, 훅과 Garlic 도구 없이 xhigh로 돈다', () => {
+  const [, , claude] = reviewers('diff 본문', '/tmp/out.md');
+  const after = (flag, value) => claude.args.some((arg, i) => arg === flag && claude.args[i + 1] === value);
+  assert.ok(after('--tools', CLAUDE_READ_TOOLS));
+  assert.deepEqual(CLAUDE_READ_TOOLS.split(','), ['Read', 'Grep', 'Glob']);
+  assert.ok(after('--effort', CLAUDE_EFFORT));
+  assert.equal(CLAUDE_EFFORT, 'xhigh');
+  assert.ok(claude.args.includes('--strict-mcp-config'));
+  assert.ok(after('--mcp-config', CLAUDE_NO_MCP));
+  assert.deepEqual(JSON.parse(CLAUDE_NO_MCP), { mcpServers: {} });
+  assert.ok(after('--settings', CLAUDE_NO_HOOKS));
+  assert.equal(JSON.parse(CLAUDE_NO_HOOKS).disableAllHooks, true);
+  assert.ok(claude.args.includes('--no-session-persistence'));
+  assert.ok(claude.args.includes('--disable-slash-commands'));
+  assert.ok(after('--model', CLAUDE_MODEL));
+  assert.equal(CLAUDE_MODEL, 'claude-opus-5-5');
+  assert.match(PROMPT, /저장소 규칙은 AGENTS\.md에 있다/);
+  assert.equal(claude.env.CLAUDECODE, undefined);
+  assert.equal(claude.env.CLAUDE_CODE_ENTRYPOINT, undefined);
+  assert.deepEqual(withoutParentSession({ CLAUDECODE: '1', CLAUDE_CODE_ENTRYPOINT: 'cli', PATH: '/bin' }), { PATH: '/bin' });
+});
+
+test('Claude의 리뷰는 머지 조건(ok)에 세지 않고, 그것만 성공하면 이유를 적는다', () => {
+  const [gemini, codex, claude] = reviewers('diff 본문', '/tmp/out.md');
+  const result = (reviewer, ok, output) => ({ name: reviewer.name, vendor: reviewer.vendor, ok, output });
+  const alone = report({ head: 'abc123', cut: false, results: [
+    result(gemini, false, 'Error: authentication required'),
+    result(codex, false, 'command not found'),
+    result(claude, true, '지적 없음'),
+  ] });
+  assert.match(alone, /ok=0 -->/);
+  assert.match(alone, /Claude의 리뷰는 덧붙이는 리뷰라 머지 조건에 세지 않는다/);
+
+  const all = report({ head: 'abc123', cut: false, results: [
+    result(gemini, true, '지적 없음'),
+    result(codex, true, '지적 없음'),
+    result(claude, true, '지적 없음'),
+  ] });
+  assert.match(all, /ok=2 -->/);
+  assert.doesNotMatch(all, /덧붙이는 리뷰/);
+});
+
+test('Codex는 저장소 지침(AGENTS.md), 훅, Garlic 도구 없이 돈다', () => {
+  const [, codex] = reviewers('diff 본문', '/tmp/out.md');
+  const after = (flag, value) => codex.args.some((arg, i) => arg === flag && codex.args[i + 1] === value);
+  assert.ok(after('--disable', 'hooks'));
+  assert.ok(after('-c', 'project_doc_max_bytes=0'));
+  assert.ok(after('-c', CODEX_GARLIC_OFF));
+  assert.match(CODEX_GARLIC_OFF, /enabled=false/);
+  assert.match(PROMPT, /Garlic 도구를 부르지 않고, 역할을 묻거나 적지 않는다/);
+});
+
+test('정해 둔 모양의 답만 리뷰로 센다', () => {
+  for (const answer of [
+    '지적 없음',
+    '지적 없음.\n',
+    '[높음] src/a.mjs:12 - 빈 값을 거르지 않는다',
+    '[보통] .claude/skills/cross-review/review.mjs:40-44 - 시간 한도가 0이면 바로 멈춘다 (추측)\n\n[낮음] `web/src/b.ts:3` - 시험이 없다',
+    '- [낮음] a.mjs:1 - 예시\n1. [보통] b.mjs:2 - 예시',
+    '[낮음] `docs/새 문서.md:7` - 공백이 든 경로',
+  ]) assert.equal(isReview(answer), true, answer);
+  for (const answer of [
+    '',
+    '저장소에 `reviewer` 역할이 없어 Garlic brief를 부르지 못했습니다. 역할 키를 정해 주세요.',
+    '지적 없음 (Garlic brief를 부르지 못했다)',
+    '지적 없음\n역할을 정해 주면 다시 리뷰한다.',
+    '리뷰 결과입니다.\n[높음] a.mjs:1 - 버그',
+    '[높음] a.mjs:1 - 버그\n어느 역할로 일할지 알려 주세요.',
+    '[높음] a.mjs - 줄 번호가 없다',
+    '[치명] a.mjs:1 - 모르는 등급',
+    '```\n지적 없음\n```',
+  ]) assert.equal(isReview(answer), false, answer);
+});
+
+test('리뷰가 아닌 답은 성공으로 세지 않고 받은 답을 인용해 보인다', () => {
+  const body = report({
+    head: 'abc123',
+    cut: false,
+    results: [
+      { name: 'Gemini', ok: true, output: '지적 없음' },
+      { name: 'Codex', ok: true, output: '저장소에 reviewer 역할이 없어 brief를 부르지 못했습니다.\n역할 키를 정해 주세요.' },
+    ],
+  });
+  assert.ok(body.startsWith(`<!-- ${MARKER} head=abc123 ok=1 -->`));
+  assert.match(body, /### Codex\n\n정해 둔 답 모양.*리뷰로 세지 않았다\. 받은 답:\n\n> 저장소에 reviewer 역할이 없어 brief를 부르지 못했습니다\.\n> 역할 키를 정해 주세요\./);
+
+  const none = report({ head: 'abc123', cut: false, results: [{ name: 'Codex', ok: true, output: '역할을 알려 주세요.' }] });
+  assert.ok(none.startsWith(`<!-- ${MARKER} head=abc123 ok=0 -->`));
+});
+
+test('PR의 마지막 커밋과 지금 작업 폴더가 다르면 리뷰하지 않고 이유를 알린다', () => {
+  const pr = { number: 80, headRefOid: 'aaaaaaa111', baseRefName: 'main' };
+  assert.equal(sameHead(pr, 'aaaaaaa111'), null);
+  assert.match(sameHead(pr, 'bbbbbbb222'), /PR\(#80\)의 마지막 커밋\(aaaaaaa\)과 지금 작업 폴더\(bbbbbbb\)가 다르다/);
+});
+
+test('diff가 길면 잘라 보내고 잘랐다고 표시한다', () => {
+  assert.deepEqual(trimDiff('짧다'), { text: '짧다', cut: false });
+  const long = trimDiff('x'.repeat(DIFF_LIMIT + 5));
+  assert.equal(long.text.length, DIFF_LIMIT);
+  assert.equal(long.cut, true);
+});
+
+test('보고에는 머지 훅이 읽는 표시(커밋, 성공한 리뷰어 수)가 들어간다', () => {
+  const body = report({
+    head: 'abcdef1234567890',
+    cut: false,
+    results: [
+      { name: 'Gemini', vendor: 'google', ok: false, output: 'Error: authentication required' },
+      { name: 'Codex', ok: true, output: '[보통] a.mjs:3 - 빈 값을 거르지 않는다\n' },
+    ],
+  });
+  assert.ok(body.startsWith(`<!-- ${MARKER} head=abcdef1234567890 ok=1 -->`));
+  assert.match(body, /### Gemini\n\n리뷰하지 못했다\. 로그인이 안 돼 있다/);
+  assert.match(body, /### Codex\n\n\[보통\] a\.mjs:3/);
+});
+
+test('diff를 잘라 보냈으면 리뷰어가 성공했어도 ok=0으로 적어 머지를 막게 한다', () => {
+  const body = report({ head: 'abc123', cut: true, results: [{ name: 'Codex', ok: true, output: '지적 없음' }] });
+  assert.ok(body.startsWith(`<!-- ${MARKER} head=abc123 ok=0 -->`));
+  assert.match(body, /PR을 작게 나눠/);
+});
+
+test('실패 이유를 고치는 방법과 함께 알려 준다', () => {
+  assert.match(failureReason('Error: authentication required', 'google'), /agy를 한 번 실행해 로그인/);
+  assert.match(failureReason('workspace is not trusted', 'google'), /믿는다고 고른다/);
+  assert.match(failureReason("The 'x' model is not supported when using Codex", 'openai'), /CODEX_MODEL/);
+  assert.match(failureReason('Not logged in · Please run /login', 'anthropic'), /claude를 한 번 실행해 로그인/);
+  assert.doesNotMatch(failureReason('Not logged in · Please run /login', 'openai'), /claude를 한 번 실행해 로그인/);
+  for (const vendor of ['openai', 'anthropic']) {
+    assert.doesNotMatch(failureReason('Error: authentication required', vendor), /agy/);
+    assert.doesNotMatch(failureReason('workspace is not trusted', vendor), /agy/);
+  }
+  assert.match(failureReason('spawn gemini ENOENT'), /깔려 있지 않다\. agy, codex, claude가 깔린 컴퓨터에서/);
+  assert.doesNotMatch(failureReason('diff에 spawn gemini ENOENT가 있다\nquota reached', 'openai'), /깔려 있지 않다/);
+  assert.equal(failureReason('\n'), '아무것도 출력하지 않고 끝났다.');
+});
+
+test('통째로 지운 파일은 내용 대신 이름만 덧붙여 diff 한도를 아낀다', () => {
+  assert.equal(withDeletedFiles('diff --git a/x b/x\n', ''), 'diff --git a/x b/x\n');
+  const text = withDeletedFiles('diff --git a/x b/x\n', 'web/src/admin/App.tsx\nweb/index.html\n');
+  assert.match(text, /^diff --git a\/x b\/x\n/);
+  assert.match(text, /통째로 지운 파일\(내용은 싣지 않았다\. 아직 이 파일을 부르는 곳이 diff에 있으면 지적한다\)/);
+  assert.match(text, /\nweb\/src\/admin\/App\.tsx\nweb\/index\.html\n$/);
+});
+
+test('Gemini에 넘길 인자가 macOS 한도에 닿을 만큼 길면 돌리지 않고 이유를 남긴다', async () => {
+  const [shortGemini] = reviewers('diff --git a/x b/x\n', '/tmp/out.md');
+  assert.equal(shortGemini.skip, undefined);
+
+  const korean = '가'.repeat(Math.ceil(AGY_ARG_LIMIT / 3) + 10);
+  const [gemini, codex] = reviewers(korean, '/tmp/out.md');
+  assert.match(gemini.skip, /명령 인자로 넘기지 않았다/);
+  assert.equal(codex.skip, undefined);
+
+  const result = await run(gemini);
+  assert.equal(result.ok, false);
+  assert.match(result.output, /명령 인자로 넘기지 않았다/);
+});

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "garlic": {
+      "type": "http",
+      "url": "https://garlics.duckdns.org/p/garlic/mcp"
+    }
+  }
+}

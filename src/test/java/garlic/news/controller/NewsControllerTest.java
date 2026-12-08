@@ -1,0 +1,134 @@
+package garlic.news.controller;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
+
+import javax.sql.DataSource;
+
+import garlic.McpTestClient;
+import garlic.TestDb;
+import garlic.item.dto.NewItemDto;
+import garlic.item.repository.ItemRepository;
+import garlic.news.service.NewsService;
+import garlic.task.repository.TaskRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT,
+		properties = "garlic.tokens=kim:test-token-kim:news|news2,lee:test-token-lee:news2")
+class NewsControllerTest {
+
+	private static final String KIM = "test-token-kim";
+
+	@DynamicPropertySource
+	static void database(DynamicPropertyRegistry registry) {
+		TestDb.use(registry);
+	}
+
+	@Value("${local.server.port}")
+	private int port;
+
+	@Autowired
+	private DataSource dataSource;
+
+	@Autowired
+	private JdbcTemplate jdbc;
+
+	@Autowired
+	private TaskRepository tasks;
+
+	@Autowired
+	private ItemRepository items;
+
+	private final JsonMapper json = JsonMapper.builder().build();
+
+	private McpTestClient client;
+
+	@BeforeEach
+	void 프로젝트를_만든다() {
+		for (String key : List.of("news", "news2")) {
+			if (this.jdbc.queryForObject("SELECT count(*) FROM projects WHERE `key` = ?", Long.class, key) == 0) {
+				TestDb.newProject(this.dataSource, key, key + " 프로젝트");
+			}
+		}
+		this.client = new McpTestClient(this.port);
+	}
+
+	private JsonNode news(String project, String token, Long since) throws Exception {
+		var response = this.client.postTo("/p/" + project + "/claims/news", token,
+				(since == null) ? "{}" : "{\"since\":" + since + "}");
+		assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+		return this.json.readTree(response.body());
+	}
+
+	private List<String> lines(JsonNode news) {
+		return news.get("lines").valueStream().map(JsonNode::asString).toList();
+	}
+
+	@Test
+	void 처음_부르면_지난_일은_주지_않고_지금_시각만_준다() throws Exception {
+		this.tasks.insert("news", "옛 할 일", "", "backend", null, "kim", "human", null, System.currentTimeMillis() - 1000);
+		JsonNode first = news("news", KIM, null);
+		assertThat(lines(first)).isEmpty();
+		assertThat(first.get("now").asLong()).isPositive();
+	}
+
+	@Test
+	void 그_뒤에_생긴_할_일과_승인과_반려를_오래된_것부터_준다() throws Exception {
+		this.jdbc.update("INSERT INTO users(email,name,created_at,updated_at) VALUES ('news-kim@garlic.test','김',1,1)");
+		long user = this.jdbc.queryForObject("SELECT id FROM users WHERE email = 'news-kim@garlic.test'", Long.class);
+		this.jdbc.update("INSERT INTO project_people(project,user_id,name,role,created_by,created_at,updated_by,updated_at) "
+				+ "VALUES ('news',?,'kim','owner','test',1,'test',1)", user);
+		long since = news("news", KIM, null).get("now").asLong();
+		Thread.sleep(5);
+		long now = System.currentTimeMillis();
+		long task = this.tasks.insert("news", "로그인 화면", "", "frontend", null, "kim", "human", null, now);
+		assertThat(this.tasks.take("news", task, "kim", null, now, now + 1)).isEqualTo(1);
+		long approved = this.items.insert(new NewItemDto("news", "목록은 20건씩", "contract", "review", "요약", "", null,
+				"kim", null, List.of("backend"), now + 2));
+		long rejected = this.items.insert(new NewItemDto("news", "목록은 50건씩", "contract", "review", "요약", "", null,
+				"kim", null, List.of("backend"), now + 3));
+		assertThat(this.items.approve("news", approved, now + 2, "boss", now + 4)).isEqualTo(1);
+		assertThat(this.items.reject("news", rejected, now + 3, "boss", now + 5)).isEqualTo(1);
+		Thread.sleep(10);
+
+		JsonNode news = news("news", KIM, since);
+		assertThat(lines(news)).containsExactly("할 일(#" + task + ") 새로 생김, 파트 frontend(kim): 로그인 화면",
+				"할 일(#" + task + ") 가져감(kim): 로그인 화면", "항목(#" + approved + ") 승인됨(boss): 목록은 20건씩",
+				"항목(#" + rejected + ") 반려됨(boss): 목록은 50건씩");
+		assertThat(news.get("more").asInt()).isZero();
+		assertThat(lines(news("news", KIM, news.get("now").asLong()))).isEmpty();
+	}
+
+	@Test
+	void 많으면_정한_줄_수까지만_주고_남은_건수를_적는다() throws Exception {
+		long since = news("news2", KIM, null).get("now").asLong();
+		Thread.sleep(5);
+		long now = System.currentTimeMillis();
+		for (int i = 0; i < NewsService.MAX + 3; i++) {
+			this.tasks.insert("news2", "할 일 " + i, "", null, null, "kim", "human", null, now + i);
+		}
+		Thread.sleep(30);
+		JsonNode news = news("news2", KIM, since);
+		assertThat(lines(news)).hasSize(NewsService.MAX).first().asString().endsWith("할 일 0");
+		assertThat(news.get("more").asInt()).isEqualTo(3);
+	}
+
+	@Test
+	void 토큰이_있어야_열리고_다른_프로젝트는_열지_못한다() throws Exception {
+		assertThat(this.client.postTo("/p/news/claims/news", null, "{}").statusCode()).isEqualTo(401);
+		assertThat(this.client.postTo("/p/news/claims/news", "test-token-lee", "{}").statusCode()).isEqualTo(403);
+	}
+
+}

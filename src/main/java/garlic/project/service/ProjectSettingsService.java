@@ -1,0 +1,201 @@
+package garlic.project.service;
+
+import java.time.Clock;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.regex.Pattern;
+
+import garlic.common.ApiError;
+import garlic.common.Inputs;
+import garlic.common.Secrets;
+import garlic.login.dto.SignedIn;
+import garlic.member.dto.SeatDto;
+import garlic.member.repository.SeatRepository;
+import garlic.project.dto.KindDto;
+import garlic.project.dto.KindEditRequest;
+import garlic.project.dto.ProjectChangeResponse;
+import garlic.project.dto.ProjectDetailResponse;
+import garlic.project.dto.ProjectDto;
+import garlic.project.dto.ProjectEditRequest;
+import garlic.project.dto.RoleDto;
+import garlic.project.dto.RoleEditRequest;
+import garlic.project.repository.ProjectRepository;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+@Service
+public class ProjectSettingsService {
+
+	private static final Logger log = LoggerFactory.getLogger(ProjectSettingsService.class);
+
+	static final int LABEL_MAX = 200;
+
+	private static final Pattern LIST_KEY = Pattern.compile("^[a-z][a-z0-9_]{0,39}$");
+
+	private static final String CHANGED = "그 사이에 다른 사람이 설정을 바꿨어요. 다시 불러와서 고쳐 주세요.";
+
+	private final SeatRepository people;
+
+	private final ProjectRepository projects;
+
+	private final TransactionTemplate transaction;
+
+	private final Clock clock;
+
+	public ProjectSettingsService(SeatRepository people, ProjectRepository projects, TransactionTemplate transaction,
+			Clock clock) {
+		this.people = people;
+		this.projects = projects;
+		this.transaction = transaction;
+		this.clock = clock;
+	}
+
+	public ProjectDetailResponse save(SignedIn me, String key, ProjectEditRequest request) {
+		if (request.updatedAt() == null) {
+			throw ApiError.invalid("updatedAt이 없어요. 설정을 다시 불러온 뒤 저장해 주세요.");
+		}
+		String label = label(request.label(), "프로젝트 이름");
+		Map<String, RoleDto> roles = roles(request.roles());
+		Map<String, KindDto> kinds = kinds(request.kinds());
+
+		this.transaction.executeWithoutResult(tx -> {
+			this.people.lockProject(key);
+			SeatDto owner = this.people.requireSeat(key, me).requireOwner();
+			long updatedAt = this.projects.updatedAt(key);
+			if (request.updatedAt() != updatedAt) {
+				throw ApiError.conflict("changed", CHANGED);
+			}
+			long now = Math.max(this.clock.millis(), updatedAt + 1);
+			apply(key, label, roles, kinds, owner.name(), now);
+		});
+		log.info("설정 바꿈: 프로젝트={} 바꾼 사람={}", key, me.userId());
+		return ProjectService.detail(key, this.people.requireSeat(key, me), this.projects);
+	}
+
+	public List<ProjectChangeResponse> history(SignedIn me, String key) {
+		this.people.requireSeat(key, me);
+		ProjectDto project = this.projects.project(key).orElseThrow(SeatRepository::notFound);
+		return SettingsHistory.lines(this.projects.history(key), project.createdAt());
+	}
+
+	private void apply(String key, String label, Map<String, RoleDto> roles, Map<String, KindDto> kinds, String by,
+			long now) {
+		ProjectDto project = this.projects.project(key).orElseThrow(SeatRepository::notFound);
+		Map<String, RoleDto> savedRoles = byKey(this.projects.roles(key), RoleDto::key);
+		Map<String, KindDto> savedKinds = byKey(this.projects.kinds(key), KindDto::key);
+		requireAll(savedRoles.keySet(), roles.keySet(), "파트");
+		requireAll(savedKinds.keySet(), kinds.keySet(), "분류");
+
+		if (!project.label().equals(label)) {
+			this.projects.rename(key, label, by, now);
+		}
+		for (RoleDto role : roles.values()) {
+			RoleDto saved = savedRoles.get(role.key());
+			if (saved == null) {
+				this.projects.addRole(key, role, by, now);
+			}
+			else if (!saved.equals(role)) {
+				this.projects.changeRole(key, role, by, now);
+			}
+		}
+		for (KindDto kind : kinds.values()) {
+			KindDto saved = savedKinds.get(kind.key());
+			if (saved == null) {
+				this.projects.addKind(key, kind, by, now);
+			}
+			else if (!saved.equals(kind)) {
+				this.projects.changeKind(key, kind, by, now);
+			}
+		}
+	}
+
+	private static Map<String, RoleDto> roles(List<RoleEditRequest> given) {
+		Map<String, RoleDto> roles = new LinkedHashMap<>();
+		for (RoleEditRequest row : rows(given, "파트")) {
+			String key = key(row.key(), "파트", roles.keySet());
+			roles.put(key, new RoleDto(key, label(row.label(), "파트 " + key + "의 이름"),
+					flag(row.forAll(), "파트 " + key + "의 forAll"), flag(row.active(), "파트 " + key + "의 active")));
+		}
+		if (roles.values().stream().noneMatch(RoleDto::active)) {
+			throw ApiError.invalid("켜 둔 파트가 하나도 없어요. 파트를 하나 이상 켜 주세요.");
+		}
+		return roles;
+	}
+
+	private static Map<String, KindDto> kinds(List<KindEditRequest> given) {
+		Map<String, KindDto> kinds = new LinkedHashMap<>();
+		for (KindEditRequest row : rows(given, "분류")) {
+			String key = key(row.key(), "분류", kinds.keySet());
+			kinds.put(key, new KindDto(key, label(row.label(), "분류 " + key + "의 이름"),
+					flag(row.needsApproval(), "분류 " + key + "의 needsApproval"),
+					flag(row.needsReason(), "분류 " + key + "의 needsReason"), flag(row.active(), "분류 " + key + "의 active")));
+		}
+		if (kinds.values().stream().noneMatch(KindDto::active)) {
+			throw ApiError.invalid("켜 둔 분류가 하나도 없어요. 분류를 하나 이상 켜 주세요.");
+		}
+		return kinds;
+	}
+
+	private static <T> List<T> rows(List<T> given, String what) {
+		if (given == null || given.isEmpty()) {
+			throw ApiError.invalid(what + " 목록이 비었어요. 설정을 다시 불러온 뒤 저장해 주세요.");
+		}
+		if (given.contains(null)) {
+			throw ApiError.invalid(what + " 목록에 빈 줄이 있어요. 설정을 다시 불러온 뒤 저장해 주세요.");
+		}
+		return given;
+	}
+
+	private static String key(String given, String what, Set<String> taken) {
+		String key = Inputs.text(given);
+		if (!LIST_KEY.matcher(key).matches()) {
+			throw ApiError.invalid(what + " 키(" + (key.isEmpty() ? "빈 값" : key)
+					+ ")는 쓸 수 없어요. 영어 소문자로 시작하고 소문자, 숫자, _만 써서 40자까지 적어 주세요.");
+		}
+		if (taken.contains(key)) {
+			throw ApiError.invalid(what + " 키(" + key + ")가 두 번 있어요. 하나를 다른 키로 바꿔 주세요.");
+		}
+		return key;
+	}
+
+	private static String label(String given, String what) {
+		String label = Inputs.text(given);
+		if (label.isEmpty() || label.length() > LABEL_MAX) {
+			throw ApiError.invalid(what + "이 비었거나 " + LABEL_MAX + "자를 넘어요. 1~" + LABEL_MAX + "자로 적어 주세요.");
+		}
+		if (Secrets.looksLikeSecret(label)) {
+			throw ApiError.invalid(what + "에 비밀 값처럼 보이는 것이 있어요. 이름만 적어 주세요.");
+		}
+		return label;
+	}
+
+	private static boolean flag(Boolean given, String what) {
+		if (given == null) {
+			throw ApiError.invalid(what + " 값이 없어요. 설정을 다시 불러온 뒤 저장해 주세요.");
+		}
+		return given;
+	}
+
+	private static void requireAll(Set<String> saved, Set<String> given, String what) {
+		Set<String> missing = new HashSet<>(saved);
+		missing.removeAll(given);
+		if (!missing.isEmpty()) {
+			throw ApiError.invalid(what + "(" + String.join(", ", missing.stream().sorted().toList())
+					+ ")를 지울 수 없어요. 지우지 말고 사용을 꺼 주세요.");
+		}
+	}
+
+	private static <T> Map<String, T> byKey(List<T> rows, Function<T, String> key) {
+		Map<String, T> map = new LinkedHashMap<>();
+		rows.forEach(row -> map.put(key.apply(row), row));
+		return map;
+	}
+
+}

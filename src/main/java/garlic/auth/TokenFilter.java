@@ -1,0 +1,232 @@
+package garlic.auth;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+
+import garlic.agentlogin.dto.LiveAgentLoginDto;
+import garlic.agentlogin.repository.AgentLoginRepository;
+import garlic.agentlogin.service.OAuthRules;
+import garlic.login.config.LoginSettings;
+import garlic.member.dto.TokenHolderDto;
+import garlic.member.repository.MemberRepository;
+import garlic.project.repository.ProjectRepository;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Component;
+import org.springframework.web.filter.OncePerRequestFilter;
+
+@Component
+public class TokenFilter extends OncePerRequestFilter {
+
+	private static final String PREFIX = "/p/";
+
+	private static final Pattern PROJECT_PATH = Pattern.compile("^/p/([a-z0-9][a-z0-9_-]{0,39})(/.*)?$");
+
+	private static final String BEARER = "Bearer ";
+
+	private static final int TOKEN_MAX = 200;
+
+	private static final Logger log = LoggerFactory.getLogger(TokenFilter.class);
+
+	private final TokenRegistry tokens;
+
+	private final TokenAttempts attempts;
+
+	private final MemberRepository members;
+
+	private final AgentLoginRepository agentLogins;
+
+	private final ProjectRepository projects;
+
+	private final LoginSettings settings;
+
+	private final Clock clock;
+
+	public TokenFilter(TokenRegistry tokens, TokenAttempts attempts, MemberRepository members, AgentLoginRepository agentLogins,
+			ProjectRepository projects, LoginSettings settings, Clock clock) {
+		this.tokens = tokens;
+		this.attempts = attempts;
+		this.members = members;
+		this.agentLogins = agentLogins;
+		this.projects = projects;
+		this.settings = settings;
+		this.clock = clock;
+	}
+
+	@Override
+	protected boolean shouldNotFilter(HttpServletRequest request) {
+		String path = path(request);
+		return !path.startsWith(PREFIX) && !twisted(path);
+	}
+
+	static boolean twisted(String path) {
+		return path.contains(";") || path.contains("//") || path.contains("\\") || path.contains("%")
+				|| path.contains("/./") || path.contains("/../")
+				|| path.endsWith("/.") || path.endsWith("/..");
+	}
+
+	@Override
+	protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+			throws ServletException, IOException {
+		if (twisted(path(request))) {
+			refused(request, "bad_path");
+			reject(response, HttpServletResponse.SC_BAD_REQUEST, "bad_path", "주소에 쓸 수 없는 글자가 있어요. 주소를 확인하고 다시 보내 주세요.");
+			return;
+		}
+		Matcher matcher = PROJECT_PATH.matcher(path(request));
+		if (!matcher.matches()) {
+			reject(response, HttpServletResponse.SC_NOT_FOUND, "bad_project_key",
+					"프로젝트 키는 영어 소문자, 숫자, -, _ 로 40자까지 쓸 수 있어요. 주소는 /p/프로젝트 키/ 로 시작해 주세요.");
+			return;
+		}
+		String project = matcher.group(1);
+		String rest = (matcher.group(2) == null) ? "" : matcher.group(2);
+
+		String source = request.getRemoteAddr();
+		long wait = this.attempts.blockedSeconds(source);
+		if (wait > 0) {
+			response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(wait));
+			reject(response, 429, "too_many_attempts", "이 주소에서 틀린 토큰이 여러 번 와서 잠시 막았어요. " + ((wait + 59) / 60)
+					+ "분 뒤에 다시 보내 주세요. 그 전에 환경 변수나 입력한 토큰이 맞는지 확인해 주세요.");
+			return;
+		}
+
+		String header = request.getHeader(HttpHeaders.AUTHORIZATION);
+		if (header == null || !header.regionMatches(true, 0, BEARER, 0, BEARER.length())) {
+			response.setHeader(HttpHeaders.WWW_AUTHENTICATE, challenge(request, project, null));
+			refused(request, "token_missing");
+			reject(response, HttpServletResponse.SC_UNAUTHORIZED, "token_missing",
+					"토큰이 없어요. Authorization 헤더에 'Bearer 개인 토큰'을 넣어 주세요.");
+			return;
+		}
+		String token = header.substring(BEARER.length()).trim();
+		if (token.startsWith(OAuthRules.ACCESS_PREFIX)) {
+			byAgentLogin(request, response, chain, project, rest, token, source);
+			return;
+		}
+		TokenRegistry.Found found = (token.length() > TOKEN_MAX) ? new TokenRegistry.Found(Optional.empty(), false)
+				: this.tokens.find(project, token);
+		Optional<TokenHolderDto> member = found.member();
+		if (member.isEmpty() && !found.elsewhere()) {
+			response.setHeader(HttpHeaders.WWW_AUTHENTICATE, challenge(request, project, "invalid_token"));
+			refused(request, "token_invalid");
+			if (this.attempts.failed(source)) {
+				log.warn("토큰을 여러 번 틀린 곳을 막기 시작: 보낸 곳={}", source);
+			}
+			reject(response, HttpServletResponse.SC_UNAUTHORIZED, "token_invalid",
+					"토큰이 틀렸거나 폐기됐어요. 환경 변수에 넣은 토큰을 확인하고, 맞다면 프로젝트 주인에게 다시 발급해 달라고 말해 주세요.");
+			return;
+		}
+		if (member.isEmpty()) {
+			refused(request, "project_not_allowed");
+			reject(response, HttpServletResponse.SC_FORBIDDEN, "project_not_allowed",
+					"이 토큰으로는 프로젝트 '" + project + "'에 들어갈 수 없어요. 주소의 프로젝트 키를 확인해 주세요.");
+			return;
+		}
+
+		if (closed(request, response, project)) {
+			return;
+		}
+		request.setAttribute(Caller.KEY, new Caller(member.get().name(), project));
+		touch(member.get().id());
+		chain.doFilter(request, response);
+	}
+
+	private boolean closed(HttpServletRequest request, HttpServletResponse response, String project) throws IOException {
+		if (this.projects.open(project)) {
+			return false;
+		}
+		refused(request, "project_closed");
+		reject(response, HttpServletResponse.SC_NOT_FOUND, "not_found", "프로젝트 '" + project
+				+ "'를 찾지 못했어요. 닫혔거나 없는 프로젝트예요. 주소의 키를 확인하거나 프로젝트 주인에게 물어 주세요.");
+		return true;
+	}
+
+	private void byAgentLogin(HttpServletRequest request, HttpServletResponse response, FilterChain chain,
+			String project, String rest, String token, String source) throws IOException, ServletException {
+		Optional<LiveAgentLoginDto> live =(token.length() > TOKEN_MAX) ? Optional.empty()
+				: this.agentLogins.findByAccess(Tokens.hash(token), this.clock.millis());
+		if (live.isEmpty()) {
+			response.setHeader(HttpHeaders.WWW_AUTHENTICATE, challenge(request, project, "invalid_token"));
+			refused(request, "login_token_invalid");
+			boolean known = token.length() <= TOKEN_MAX && this.agentLogins.knownAccess(Tokens.hash(token));
+			if (!known && this.attempts.failed(source)) {
+				log.warn("토큰을 여러 번 틀린 곳을 막기 시작: 보낸 곳={}", source);
+			}
+			reject(response, HttpServletResponse.SC_UNAUTHORIZED, "token_invalid",
+					"로그인 토큰이 끝났거나 끊겼어요. 에이전트에서 /mcp를 열어 Garlic에 다시 로그인해 주세요.");
+			return;
+		}
+		if (!live.get().project().equals(project)) {
+			response.setHeader(HttpHeaders.WWW_AUTHENTICATE, challenge(request, project, "invalid_token"));
+			refused(request, "login_token_other_project");
+			reject(response, HttpServletResponse.SC_UNAUTHORIZED, "token_invalid",
+					"이 로그인 토큰은 다른 프로젝트에 붙인 것이에요. 이 프로젝트의 MCP 주소로 다시 로그인해 주세요.");
+			return;
+		}
+		if (OAuthRules.CLAIMS.equals(live.get().scope()) && !rest.equals("/claims/check") && !rest.equals("/claims/news")) {
+			response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer error=\"insufficient_scope\", scope=\"" + OAuthRules.MCP
+					+ "\", resource_metadata=\"" + OAuthRules.resourceMetadata(this.settings.origin(request), project) + "\"");
+			refused(request, "insufficient_scope");
+			reject(response, HttpServletResponse.SC_FORBIDDEN, "insufficient_scope",
+					"이 토큰은 파일 수정 전 훅의 경로 확인만 열 수 있어요. MCP는 에이전트에서 /mcp로 로그인해 붙여 주세요.");
+			return;
+		}
+		if (closed(request, response, project)) {
+			return;
+		}
+		request.setAttribute(Caller.KEY, new Caller(live.get().name(), project));
+		try {
+			this.agentLogins.touch(live.get().id(), this.clock.millis());
+		}
+		catch (RuntimeException e) {
+			log.warn("로그인 토큰을 쓴 때를 적지 못했다: {}", e.getClass().getSimpleName());
+		}
+		chain.doFilter(request, response);
+	}
+
+	private String challenge(HttpServletRequest request, String project, String error) {
+		return "Bearer realm=\"garlic\", resource_metadata=\""
+				+ OAuthRules.resourceMetadata(this.settings.origin(request), project) + "\", scope=\"" + OAuthRules.MCP + "\""
+				+ ((error == null) ? "" : ", error=\"" + error + "\"");
+	}
+
+	private void touch(long memberId) {
+		try {
+			this.members.touch(memberId, this.clock.millis());
+		}
+		catch (RuntimeException e) {
+			log.warn("토큰을 쓴 때를 적지 못했다: {}", e.getClass().getSimpleName());
+		}
+	}
+
+	private static void refused(HttpServletRequest request, String why) {
+		log.warn("토큰 확인에서 거절: {} {} 이유={} 보낸 곳={}", request.getMethod(), path(request), why,
+				request.getRemoteAddr());
+	}
+
+	private static String path(HttpServletRequest request) {
+		return request.getRequestURI().substring(request.getContextPath().length());
+	}
+
+	public static void reject(HttpServletResponse response, int status, String error, String message)
+			throws IOException {
+		response.setStatus(status);
+		response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+		response.setCharacterEncoding(StandardCharsets.UTF_8.name());
+		response.getWriter().write("{\"error\":\"" + error + "\",\"message\":\"" + message + "\"}");
+	}
+
+}

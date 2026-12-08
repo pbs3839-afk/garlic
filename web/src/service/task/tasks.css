@@ -1,0 +1,31 @@
+/* 할 일(FT-25). 한 줄에 할 일 하나. 아래에 그 일로 지금 고치는 곳과 최근 작업 기록이 붙는다. */
+.tasks-page .pill-tabs { margin: 0 0 var(--space-6); }
+.task-groups { display: flex; flex-direction: column; gap: var(--space-8); }
+.task-group-title { margin: 0 0 var(--space-4); font-size: var(--text-md); font-weight: 700; }
+.task-list { list-style: none; margin: 0; padding: 0; }
+.task-row { display: flex; align-items: flex-start; gap: var(--space-8); padding: var(--space-8) var(--space-5); }
+.task-row + .task-row { border-top: 1px solid var(--line); }
+.task-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--space-4); }
+.task-head { display: flex; align-items: baseline; gap: var(--space-4); flex-wrap: wrap; }
+.task-no { color: var(--muted); font-size: var(--text-sm); font-weight: 700; }
+.task-title { margin: 0; font-size: var(--text-md); font-weight: 700; overflow-wrap: anywhere; }
+.task-meta { align-items: center; font-size: var(--text-sm); }
+.task-assignee { display: inline-flex; align-items: center; gap: var(--space-2); }
+.chip.by-agent { color: var(--navy); border-color: var(--navy-3); }
+.chip.late { background: var(--warn-soft); border-color: var(--warn-line); color: var(--warn); }
+.task-body { margin: 0; color: var(--ink-2); font-size: var(--text-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.task-claims, .task-logs { background: var(--soft); border-radius: var(--radius-lg); padding: var(--space-4) var(--space-5); font-size: var(--text-sm); }
+.task-claims ul, .task-logs ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.task-claims li { display: flex; flex-direction: column; gap: var(--space-2); }
+.task-claims code { overflow-wrap: anywhere; }
+.task-sub { display: flex; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-3); font-weight: 700; color: var(--muted); font-size: var(--text-xs); }
+.task-actions { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-3); flex: none; }
+.add-grid input[type=date] { border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--space-4) var(--space-6); font: inherit; font-weight: 400; }
+
+/* 메인의 "지금 고치는 곳"에서 표시에 이은 할 일 */
+.claim-task { font-size: var(--text-sm); font-weight: 600; overflow-wrap: anywhere; }
+
+@media (max-width: 720px) {
+  .task-row { flex-direction: column; gap: var(--space-5); }
+  .task-actions { flex-direction: row; flex-wrap: wrap; }
+}

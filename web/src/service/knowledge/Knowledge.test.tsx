@@ -1,0 +1,72 @@
+import { screen, within } from '@testing-library/react';
+import { describe, expect, test } from 'vitest';
+import { openAt } from '../app/testing';
+
+describe('직접 적기', () => {
+  test('비밀 값처럼 보이면 서버 문장으로 거절하고, 고치면 용어는 바로 따르는 중이 된다', async () => {
+    const { user } = openAt('/p/game/items');
+    await user.click(await screen.findByRole('button', { name: '직접 적기' }));
+    const dialog = screen.getByRole('dialog', { name: '팀 지식 직접 적기' });
+    await user.selectOptions(within(dialog).getByLabelText('분류'), '용어');
+    await user.type(within(dialog).getByLabelText('제목(한 문장)'), '배포 서버 주소는 환경 변수로 받는다');
+    await user.type(within(dialog).getByLabelText('요약'), 'password=hunter2 는 적지 않는다');
+
+    const common = within(dialog).getByRole('button', { name: '공통', pressed: false });
+    await user.click(common);
+    expect(common).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(within(dialog).getByRole('button', { name: '적기' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('비밀 값처럼 보이는 글이 있어요. 토큰이나 비밀번호는 지우고 환경 변수 이름만 적어 주세요.');
+
+    await user.clear(within(dialog).getByLabelText('요약'));
+    await user.type(within(dialog).getByLabelText('요약'), 'GARLIC_SERVER 환경 변수에서 읽는다');
+    await user.click(within(dialog).getByRole('button', { name: '적기' }));
+    await screen.findByText('적었어요: 배포 서버 주소는 환경 변수로 받는다. 바로 따르는 중이 돼요.');
+    expect(await screen.findByRole('button', { name: /^배포 서버 주소는 환경 변수로 받는다/ })).toBeInTheDocument();
+  });
+
+  test('팀원 자리도 팀 지식 목록을 읽고 직접 적을 수 있다', async () => {
+    openAt('/p/game/items', 'member');
+    expect(await screen.findByRole('button', { name: '직접 적기' })).toBeInTheDocument();
+    expect(await screen.findByRole('table')).toBeInTheDocument();
+  });
+
+  test('결정은 이유가 없으면 거절하고, 이유를 적으면 검토 중으로 들어가 승인을 기다린다', async () => {
+    const { user } = openAt('/p/game/items');
+    await user.click(await screen.findByRole('button', { name: '직접 적기' }));
+    const dialog = screen.getByRole('dialog', { name: '팀 지식 직접 적기' });
+    await user.selectOptions(within(dialog).getByLabelText('분류'), '결정');
+    await user.type(within(dialog).getByLabelText('제목(한 문장)'), '목록은 20건씩 준다');
+    await user.type(within(dialog).getByLabelText('요약'), '한 쪽에 20건을 보인다');
+    await user.click(within(dialog).getByRole('button', { name: '공통', pressed: false }));
+
+    await user.click(within(dialog).getByRole('button', { name: '적기' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('결정에는 이유가 필요해요.');
+
+    await user.type(within(dialog).getByLabelText('이유'), '화면 한 쪽에 맞는 수다');
+    await user.click(within(dialog).getByRole('button', { name: '적기' }));
+    await screen.findByText(
+      '적었어요: 목록은 20건씩 준다. 결정, 규칙, 약속은 승인자나 주인이 승인해야 따르는 중이 돼요. 지금은 "검토 중"에 있어요.',
+    );
+    expect(screen.getByLabelText('상태')).toHaveValue('review');
+    expect(await screen.findByRole('button', { name: /^목록은 20건씩 준다/ })).toBeInTheDocument();
+  });
+
+  test('서버에 직접 적기와 폐기가 생겨서 서버 틈을 켜도 단추가 나온다', async () => {
+    openAt('/p/game/items', 'owner', { serverGaps: true });
+    expect(await screen.findByRole('button', { name: '직접 적기' })).toBeInTheDocument();
+    expect(screen.queryByText('서버에 아직 없음')).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '폐기' })).toBeInTheDocument();
+  });
+});
+
+describe('폐기', () => {
+  test('폐기는 한 번 묻고, 하겠다고 하면 폐기했다고 나온다', async () => {
+    const { user } = openAt('/p/game/items');
+    const title = (await screen.findByRole('heading', { level: 2 })).textContent!;
+    await user.click(screen.getByRole('button', { name: '폐기' }));
+    const dialog = screen.getByRole('dialog', { name: '폐기' });
+    await user.click(within(dialog).getByRole('button', { name: '폐기' }));
+    expect(await screen.findByText(`폐기했어요: ${title}. 지우지 않고 "폐기" 상태로 남아요.`)).toHaveAttribute('role', 'status');
+  });
+});

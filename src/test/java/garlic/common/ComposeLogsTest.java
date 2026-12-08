@@ -1,0 +1,44 @@
+package garlic.common;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+
+import org.junit.jupiter.api.Test;
+import org.yaml.snakeyaml.Yaml;
+
+class ComposeLogsTest {
+
+	private static final Path COMPOSE = Path.of("deploy", "compose.yaml");
+
+	private static final Map<String, Object> ROTATED = Map.of("driver", "json-file", "options",
+			Map.of("max-size", "20m", "max-file", "5"));
+
+	@Test
+	void 컨테이너_셋의_로그는_20MB_파일_5개까지만_남는다() throws IOException {
+		Map<String, Object> services = services();
+		assertThat(services).containsOnlyKeys("mysql", "garlic", "nginx");
+		services.forEach((name, service) -> assertThat(((Map<?, ?>) service).get("logging")).as(name).isEqualTo(ROTATED));
+	}
+
+	@Test
+	void 서버가_읽지_않는_환경_변수는_넘기지_않는다() throws IOException {
+		assertThat(Files.readString(COMPOSE, StandardCharsets.UTF_8)).doesNotContain("GARLIC_CREATOR_EMAILS");
+		assertThat(Files.readString(Path.of("deploy", "env.example"), StandardCharsets.UTF_8))
+			.doesNotContain("GARLIC_CREATOR_EMAILS");
+	}
+
+	@SuppressWarnings("unchecked")
+	private static Map<String, Object> services() throws IOException {
+		try (Reader reader = Files.newBufferedReader(COMPOSE, StandardCharsets.UTF_8)) {
+			Map<String, Object> compose = new Yaml().load(reader);
+			return (Map<String, Object>) compose.get("services");
+		}
+	}
+
+}

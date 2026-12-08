@@ -1,0 +1,47 @@
+/* 승인(screens/Review.tsx, ReviewDetail.tsx). 왼쪽 목록, 오른쪽 고른 제안. 좁으면 하나씩 보인다. */
+.review-grid { display: grid; grid-template-columns: minmax(300px, 400px) minmax(0, 1fr); gap: var(--space-8); align-items: start; }
+.review-list { padding: var(--space-7) var(--space-5) var(--space-5); position: sticky; top: 84px; max-height: calc(100vh - 110px); overflow: auto; }
+.queue { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.queue-row { width: 100%; text-align: left; border: 1px solid transparent; background: transparent; border-radius: var(--radius-xl); padding: var(--space-6);
+  display: flex; flex-direction: column; gap: var(--space-3); }
+.queue-row:hover { background: var(--soft); border-color: transparent; }
+.queue-row[aria-current="true"] { background: var(--accent-soft); border-color: var(--navy); box-shadow: inset 4px 0 0 var(--navy); }
+.queue-top { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; }
+.queue-top .row-meta { margin-left: auto; }
+.queue-title { font-weight: 700; font-size: var(--text-base); line-height: 1.4; overflow-wrap: anywhere; }
+.queue-sub { font-size: var(--text-sm); color: var(--muted); }
+.keys { font-size: var(--text-xs); color: var(--muted); padding: var(--space-5) var(--space-4) var(--space-1); margin: 0; }
+.keys[hidden] { display: none; }
+
+.review-detail { padding: 0; display: flex; flex-direction: column; min-height: 520px; outline: none; }
+.detail-scroll { padding: var(--space-10) var(--space-11) var(--space-4); flex: 1; }
+.reject-box, .edit-box { padding: var(--space-7); border-radius: var(--radius-xl); display: flex; flex-direction: column; gap: var(--space-3); }
+.reject-box { margin: 0 var(--space-11); background: var(--danger-soft); }
+.edit-box { margin: var(--space-6) 0 var(--space-8); background: var(--soft); }
+.reject-box label, .edit-box label { font-weight: 700; font-size: var(--text-md); }
+.reject-box textarea, .edit-box textarea, .edit-box input { width: 100%; border: 1px solid var(--line); border-radius: var(--radius-lg); padding: var(--space-5) var(--space-6); background: var(--panel); }
+.reject-box .help { margin: 0; }
+.review-detail .error-text { margin: var(--space-4) var(--space-11) 0; }
+.readonly-bar { margin: var(--space-6) var(--space-11) var(--space-9); }
+.action-bar { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: var(--space-5); padding: var(--space-8) var(--space-11); border-top: 1px solid var(--line);
+  background: var(--panel); border-radius: 0 0 var(--radius) var(--radius); margin-top: var(--space-6); }
+.action-bar[hidden] { display: none; }
+
+/* 옆 메뉴(248px)가 있는 중간 폭에서는 목록 칸(최소 300px)이 자리를 다 가져가서 고른 건이 너무 좁아진다. 두 칸을 5:6으로 나눈다. */
+@media (max-width: 1180px) {
+  .review-grid { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
+}
+@media (max-width: 860px) {
+  .review-grid { grid-template-columns: minmax(0, 1fr); }
+  .review-list { position: static; max-height: none; }
+  .review .review-detail { display: none; }
+  .review.open .review-detail { display: flex; }
+  .review.open .review-list, .review.open .page-head-row { display: none; }
+  .review .keys { display: none; }
+  .review-detail > .back-link.narrow-only { display: block; }
+  .detail-scroll { padding: var(--space-8); }
+  .reject-box { margin: 0 var(--space-8); }
+  .readonly-bar { margin: var(--space-6) var(--space-8) var(--space-8); }
+  .action-bar { padding: var(--space-6) var(--space-8); bottom: var(--tabbar-h); }
+  button.back-link { padding: var(--space-7) var(--space-8) 0; }
+}
