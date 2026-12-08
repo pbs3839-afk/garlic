@@ -220,17 +220,19 @@ class AgentLoginFlowTest {
 		JsonNode view = boss.json(boss.get("/api/agent-login/requests/" + id));
 		assertThat(view.get("redirectHost").asString()).isEqualTo("www.cursor.com");
 		assertThat(view.get("redirectUri").asString()).isEqualTo(cursor);
-		assertThat(view.get("needsCursorStart").asBoolean()).isTrue();
+		assertThat(view.get("hostedService").asString()).isEqualTo("cursor");
+		assertThat(view.get("needsStart").asBoolean()).isTrue();
+		assertThat(boss.post("/api/projects/login21/agent-logins/hosted-start/other", null).statusCode()).isEqualTo(404);
 		assertThat(error(boss.post("/api/agent-login/requests/" + id + "/approve", null), 403))
-			.isEqualTo("cursor_not_started");
-		assertThat(boss.post("/api/projects/login21-none/agent-logins/cursor-start", null).statusCode()).isEqualTo(404);
+			.isEqualTo("hosted_not_started");
+		assertThat(boss.post("/api/projects/login21-none/agent-logins/hosted-start/cursor", null).statusCode()).isEqualTo(404);
 
-		HttpResponse<String> start = boss.post("/api/projects/login21/agent-logins/cursor-start", null);
+		HttpResponse<String> start = boss.post("/api/projects/login21/agent-logins/hosted-start/cursor", null);
 		assertThat(start.statusCode()).as(start.body()).isEqualTo(200);
 		assertThat(boss.json(start).get("expiresAt").asLong()).isGreaterThan(System.currentTimeMillis());
-		assertThat(boss.json(boss.get("/api/agent-login/requests/" + id)).get("needsCursorStart").asBoolean()).isTrue();
+		assertThat(boss.json(boss.get("/api/agent-login/requests/" + id)).get("needsStart").asBoolean()).isTrue();
 		assertThat(error(boss.post("/api/agent-login/requests/" + id + "/approve", null), 403))
-			.isEqualTo("cursor_not_started");
+			.isEqualTo("hosted_not_started");
 
 		AgentSteps.Agent local = steps().register();
 		String localId = Browser.query(base() + Browser.location(boss.get(steps().authorizeUrl(local, "login21", "mcp"))))
@@ -239,7 +241,7 @@ class AgentLoginFlowTest {
 
 		String fresh = Browser.query(base() + Browser.location(boss.get(steps().authorizeUrl(agent, "login21", "mcp", cursor))))
 			.get("request");
-		assertThat(boss.json(boss.get("/api/agent-login/requests/" + fresh)).get("needsCursorStart").asBoolean()).isFalse();
+		assertThat(boss.json(boss.get("/api/agent-login/requests/" + fresh)).get("needsStart").asBoolean()).isFalse();
 		String redirectTo = boss.json(boss.post("/api/agent-login/requests/" + fresh + "/approve", null))
 			.get("redirectTo")
 			.asString();
@@ -247,9 +249,9 @@ class AgentLoginFlowTest {
 
 		String again = Browser.query(base() + Browser.location(boss.get(steps().authorizeUrl(agent, "login21", "mcp", cursor))))
 			.get("request");
-		assertThat(boss.json(boss.get("/api/agent-login/requests/" + again)).get("needsCursorStart").asBoolean()).isTrue();
+		assertThat(boss.json(boss.get("/api/agent-login/requests/" + again)).get("needsStart").asBoolean()).isTrue();
 		assertThat(error(boss.post("/api/agent-login/requests/" + again + "/approve", null), 403))
-			.isEqualTo("cursor_not_started");
+			.isEqualTo("hosted_not_started");
 		assertThat(boss.get("/api/agent-login/requests/" + again).statusCode()).isEqualTo(200);
 
 		HttpResponse<String> got = token(Map.of("grant_type", "authorization_code", "code",
@@ -264,6 +266,37 @@ class AgentLoginFlowTest {
 				.as(uri)
 				.isEqualTo("invalid_redirect_uri");
 		}
+	}
+
+	@Test
+	void Claude_커넥터는_Claude_연결_시작을_누른_뒤에_시작한_로그인만_claude_ai로_돌아간다() throws Exception {
+		String claude = "https://claude.ai/api/mcp/auth_callback";
+		Browser boss = boss("login22");
+		AgentSteps.Agent agent = steps().register(claude);
+		assertThat(boss.post("/api/projects/login22/agent-logins/hosted-start/cursor", null).statusCode()).isEqualTo(200);
+
+		String id = Browser.query(base() + Browser.location(boss.get(steps().authorizeUrl(agent, "login22", "mcp", claude))))
+			.get("request");
+		JsonNode view = boss.json(boss.get("/api/agent-login/requests/" + id));
+		assertThat(view.get("redirectHost").asString()).isEqualTo("claude.ai");
+		assertThat(view.get("hostedService").asString()).isEqualTo("claude");
+		assertThat(view.get("needsStart").asBoolean()).isTrue();
+		assertThat(error(boss.post("/api/agent-login/requests/" + id + "/approve", null), 403)).isEqualTo("hosted_not_started");
+
+		HttpResponse<String> start = boss.post("/api/projects/login22/agent-logins/hosted-start/claude", null);
+		assertThat(boss.json(start).get("service").asString()).isEqualTo("claude");
+		String fresh = Browser.query(base() + Browser.location(boss.get(steps().authorizeUrl(agent, "login22", "mcp", claude))))
+			.get("request");
+		String redirectTo = boss.json(boss.post("/api/agent-login/requests/" + fresh + "/approve", null))
+			.get("redirectTo")
+			.asString();
+		assertThat(redirectTo).startsWith(claude + "?code=");
+
+		HttpResponse<String> got = token(Map.of("grant_type", "authorization_code", "code",
+				Browser.query(redirectTo).get("code"), "redirect_uri", claude, "client_id", agent.clientId(),
+				"code_verifier", agent.verifier(), "resource", resource("login22")));
+		assertThat(got.statusCode()).as(got.body()).isEqualTo(200);
+		assertThat(mcp("login22", steps().read(got).get("access_token").asString())).isEqualTo(200);
 	}
 
 	@Test

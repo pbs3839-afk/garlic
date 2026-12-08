@@ -311,10 +311,29 @@ export interface AgentLoginRequest {
   logins: number;
   loginLimit: number;
   expiresAt: number;
-  needsCursorStart: boolean;
+  hostedService: HostedService | null;
+  needsStart: boolean;
 }
 
-export interface CursorStart {
+export type HostedService = 'claude' | 'cursor';
+
+export const HOSTED_LABEL: Record<HostedService, string> = {
+  claude: 'Claude',
+  cursor: 'Cursor',
+};
+
+export const HOSTED_PLACE: Record<HostedService, string> = {
+  claude: 'claude.ai 설정의 커넥터',
+  cursor: 'cursor.com/agents',
+};
+
+export const HOSTED_RETURN: Record<HostedService, string> = {
+  claude: 'Claude(claude.ai)',
+  cursor: 'Cursor(Grok Build) 클라우드',
+};
+
+export interface HostedStart {
+  service: HostedService;
   expiresAt: number;
 }
 
@@ -534,7 +553,7 @@ export interface ServiceApi {
   denyAgentLogin(id: string): Promise<AgentLoginRedirect>;
   agentLogins(key: string): Promise<AgentLogin[]>;
   revokeAgentLogin(key: string, id: number): Promise<void>;
-  startCursorLogin(key: string): Promise<CursorStart>;
+  startHostedLogin(key: string, service: HostedService): Promise<HostedStart>;
 }
 
 export const PROJECT_KEY = /^[a-z0-9][a-z0-9_-]{0,39}$/;

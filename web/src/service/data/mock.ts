@@ -11,6 +11,9 @@ import {
   type AgentLoginRequest,
   type AgentLoginScope,
   type AgentToken,
+  HOSTED_LABEL,
+  HOSTED_PLACE,
+  type HostedService,
   type Connection,
   type Invitation,
   type Invited,
@@ -37,6 +40,7 @@ import {
   type SettingVersion,
   type Weekly,
 } from './api';
+import { hostedServiceOf } from '../connect/agentLogin';
 import { notifyLoginRequired } from './changes';
 import { createAgentWork, type AgentWork } from './mockAgentWork';
 
@@ -187,8 +191,6 @@ interface StoredLoginRequest {
 
 const LOGIN_LIMIT = 10;
 
-const CURSOR_CLOUD = 'https://www.cursor.com/agents/mcp/oauth/callback';
-
 function loginEndsAt(createdAt: number, lastUsedAt: number | null): number {
   return Math.min(createdAt + 90 * 86_400_000, (lastUsedAt ?? createdAt) + 30 * 86_400_000);
 }
@@ -288,9 +290,10 @@ export function createServiceMock(options: {
     { id: 'mock-request', clientName: 'Claude Code', redirectUri: 'http://localhost:53682/callback', project: 'game', scope: 'mcp', state: 'mock-state-1', expiresAt: start + 10 * MIN },
     { id: 'mock-hook', clientName: 'Garlic 훅', redirectUri: 'http://127.0.0.1:47123/callback', project: 'game', scope: 'claims', state: 'mock-state-2', expiresAt: start + 10 * MIN },
     { id: 'mock-other', clientName: 'Claude Code', redirectUri: 'http://localhost:53682/callback', project: 'shop', scope: 'mcp', state: 'mock-state-3', expiresAt: start + 10 * MIN },
-    { id: 'mock-cursor', clientName: 'Cursor', redirectUri: CURSOR_CLOUD, project: 'game', scope: 'mcp', state: 'mock-state-4', expiresAt: start + 10 * MIN },
+    { id: 'mock-cursor', clientName: 'Cursor', redirectUri: 'https://www.cursor.com/agents/mcp/oauth/callback', project: 'game', scope: 'mcp', state: 'mock-state-4', expiresAt: start + 10 * MIN },
+    { id: 'mock-claude', clientName: 'Claude', redirectUri: 'https://claude.ai/api/mcp/auth_callback', project: 'game', scope: 'mcp', state: 'mock-state-5', expiresAt: start + 10 * MIN },
   ];
-  const cursorStarts = new Map<string, number>();
+  const hostedStarts = new Map<string, number>();
   let held: { project: string; inviteId: number } | null = null;
 
   function ensureSpace(person: Me): Space[] {
@@ -688,9 +691,14 @@ export function createServiceMock(options: {
     return { project, seat };
   }
 
-  function needsCursorStart(request: StoredLoginRequest): boolean {
-    if (request.redirectUri !== CURSOR_CLOUD) return false;
-    const startedAt = cursorStarts.get(`${me().email}/${request.project}`);
+  function startKey(project: string, service: HostedService): string {
+    return `${me().email}/${project}/${service}`;
+  }
+
+  function needsStart(request: StoredLoginRequest): boolean {
+    const service = hostedServiceOf(request.redirectUri);
+    if (service === null) return false;
+    const startedAt = hostedStarts.get(startKey(request.project, service));
     return startedAt === undefined || startedAt > request.expiresAt - 10 * MIN || startedAt + 10 * MIN <= Date.now();
   }
 
@@ -1091,7 +1099,8 @@ export function createServiceMock(options: {
         logins: liveLogins(project.key).filter((l) => l.personId === seat.id).length,
         loginLimit: LOGIN_LIMIT,
         expiresAt: request.expiresAt,
-        needsCursorStart: needsCursorStart(request),
+        hostedService: hostedServiceOf(request.redirectUri),
+        needsStart: needsStart(request),
       };
     },
 
@@ -1099,11 +1108,13 @@ export function createServiceMock(options: {
       await wait();
       const request = pendingLogin(id);
       const { project, seat } = loginSeat(request);
-      if (needsCursorStart(request)) {
+      const service = hostedServiceOf(request.redirectUri);
+      if (service && needsStart(request)) {
+        const label = HOSTED_LABEL[service];
         throw new ApiError(
           403,
-          'cursor_not_started',
-          "Cursor 클라우드 연결은 에이전트 연결 화면에서 'Cursor 연결 시작'을 누른 뒤 10분 안에 Cursor에서 시작한 로그인만 붙일 수 있어요. 직접 시작했다면 이 화면은 거절하고, 'Cursor 연결 시작'을 누른 다음 cursor.com/agents에서 다시 연결해 주세요. 받은 링크를 다시 열지 마세요.",
+          'hosted_not_started',
+          `${label} 연결은 에이전트 연결 화면에서 '${label} 연결 시작'을 누른 뒤 10분 안에 ${label}에서 시작한 로그인만 붙일 수 있어요. 직접 시작했다면 이 화면은 거절하고, '${label} 연결 시작'을 누른 다음 ${HOSTED_PLACE[service]}에서 다시 연결해 주세요. 받은 링크를 다시 열지 마세요.`,
         );
       }
       if (liveLogins(project.key).filter((l) => l.personId === seat.id).length >= LOGIN_LIMIT) {
@@ -1114,7 +1125,7 @@ export function createServiceMock(options: {
         );
       }
       loginRequests.splice(loginRequests.indexOf(request), 1);
-      if (request.redirectUri === CURSOR_CLOUD) cursorStarts.delete(`${me().email}/${project.key}`);
+      if (service) hostedStarts.delete(startKey(project.key, service));
       const now = Date.now();
       logins.push({
         id: nextId++,
@@ -1169,12 +1180,12 @@ export function createServiceMock(options: {
       login.revoked = true;
     },
 
-    async startCursorLogin(key: string) {
+    async startHostedLogin(key: string, service: HostedService) {
       await wait();
       find(key);
       const now = Date.now();
-      cursorStarts.set(`${me().email}/${key}`, now);
-      return { expiresAt: now + 10 * MIN };
+      hostedStarts.set(startKey(key, service), now);
+      return { service, expiresAt: now + 10 * MIN };
     },
 
     async tasks(key: string, filter?: TaskFilter) {

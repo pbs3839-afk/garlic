@@ -92,16 +92,23 @@ describe('로그인으로 붙기', () => {
     expect(login.compareDocumentPosition(token) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  test('Cursor 연결 시작을 누르면 10분 뒤의 시각까지 Cursor에서 연결하라고 알린다', async () => {
+  test('바깥 서비스마다 연결 시작을 누르면 10분 뒤의 시각까지 그 서비스에서 연결하라고 알린다', async () => {
     const api = createServiceMock({ scenario: 'owner', delayMs: 0 });
     const user = openWith('/p/game/connect', api);
     const login = await screen.findByRole('region', { name: '로그인으로 붙기' });
-    expect(within(login).getByRole('heading', { level: 3, name: 'Cursor 클라우드 에이전트' })).toBeInTheDocument();
+    expect(within(login).getByRole('heading', { level: 3, name: '바깥 서비스에서 붙기' })).toBeInTheDocument();
+    const claude = within(login).getByRole('listitem', { name: 'Claude(claude.ai)' });
+    const cursor = within(login).getByRole('listitem', { name: 'Cursor(Grok Build) 클라우드' });
 
-    await user.click(within(login).getByRole('button', { name: 'Cursor 연결 시작' }));
+    await user.click(within(claude).getByRole('button', { name: 'Claude 연결 시작' }));
 
-    expect(await within(login).findByRole('status')).toHaveTextContent(/^\d{2}:\d{2}까지 cursor\.com\/agents에서 연결하고 동의 화면에서 붙여 주세요\.$/);
-    expect(within(login).getByRole('button', { name: '다시 시작' })).toBeInTheDocument();
+    expect(await within(claude).findByRole('status')).toHaveTextContent(/^\d{2}:\d{2}까지 claude\.ai 설정의 커넥터에서 연결하고 동의 화면에서 붙여 주세요\.$/);
+    expect(within(claude).getByRole('button', { name: 'Claude 다시 시작' })).toBeInTheDocument();
+    expect(within(cursor).queryByRole('status')).not.toBeInTheDocument();
+
+    await user.click(within(cursor).getByRole('button', { name: 'Cursor 연결 시작' }));
+
+    expect(await within(cursor).findByRole('status')).toHaveTextContent(/^\d{2}:\d{2}까지 cursor\.com\/agents에서 연결하고 동의 화면에서 붙여 주세요\.$/);
   });
 
   test('주인은 팀원의 연결도 보고, 확인 창에서 끊으면 목록에서 빠진다', async () => {
