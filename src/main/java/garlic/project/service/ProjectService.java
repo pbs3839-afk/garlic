@@ -16,6 +16,7 @@ import garlic.member.repository.SeatRepository;
 import garlic.project.dto.ActiveClaimResponse;
 import garlic.project.dto.DayResponse;
 import garlic.project.dto.OverviewResponse;
+import garlic.project.dto.ProjectPathsDto;
 import garlic.project.dto.ProjectDetailResponse;
 import garlic.project.dto.ProjectDto;
 import garlic.project.dto.ProjectSummaryResponse;
@@ -73,8 +74,10 @@ public class ProjectService {
 
 	static ProjectDetailResponse detail(String key, SeatDto seat, ProjectRepository projects) {
 		ProjectDto project = projects.project(key).orElseThrow(SeatRepository::notFound);
+		ProjectPathsDto paths = projects.paths(key);
 		return new ProjectDetailResponse(key, project.label(), ProjectSummaryResponse.id(project.spaceId()), seat.role(),
-				false, projects.roles(key), projects.kinds(key), project.createdAt(), projects.updatedAt(key));
+				false, projects.roles(key), projects.kinds(key), project.createdAt(), projects.updatedAt(key), paths.repos(),
+				paths.partPaths());
 	}
 
 	public OverviewResponse overview(SignedIn me, String key) {

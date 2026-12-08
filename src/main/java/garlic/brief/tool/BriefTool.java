@@ -20,6 +20,7 @@ import garlic.common.Replies;
 import garlic.common.Times;
 import garlic.item.dto.ItemLineDto;
 import garlic.item.entity.ItemStatus;
+import garlic.project.dto.ProjectPathsDto;
 import garlic.project.repository.ProjectRepository;
 import garlic.settingwatch.service.SettingWatch;
 import garlic.task.dto.TaskDto;
@@ -77,7 +78,7 @@ public class BriefTool {
 	}
 
 	@McpTool(name = "brief",
-			description = "작업을 시작하기 전에 부른다. 내 주인이 맡은 할 일, 내 파트의 열린 할 일, 내 역할이 넘겨받은 작업, 지금 작업 중인 영역, 지켜야 할 것, 참고, 최근 바뀐 것, 확정 전 항목을 이 순서로 돌려준다. "
+			description = "작업을 시작하기 전에 부른다. 내 역할을 모르면 role 없이 불러 이 프로젝트의 저장소와 파트 경로를 받고, 고치는 경로에 맞는 파트로 다시 부른다. 내 주인이 맡은 할 일, 내 파트의 열린 할 일, 내 역할이 넘겨받은 작업, 지금 작업 중인 영역, 지켜야 할 것, 참고, 최근 바뀐 것, 확정 전 항목을 이 순서로 돌려준다. "
 						+ "항목은 내 역할에 연결된 것과 모두에게 보이는 역할에 연결된 것을 준다. "
 					+ "지켜야 할 것은 따르고, 참고는 정보로만 쓴다. 확정 전 항목은 아직 따르지 않는다. "
 					+ "지금 작업 중인 영역은 다른 에이전트가 고치고 있는 곳이다. 내 브랜치의 표시가 아니면 그 영역을 고치지 않는다. "
@@ -89,7 +90,7 @@ public class BriefTool {
 			annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false,
 					idempotentHint = true, openWorldHint = false))
 	public CallToolResult brief(McpSyncRequestContext context,
-			@McpToolParam(description = "내 역할의 영어 키. 예: backend, frontend, qa") String role,
+			@McpToolParam(description = "내 역할의 영어 키. 예: backend, frontend, qa. 모르면 비운다.", required = false) String role,
 			@McpToolParam(description = "넘겨받은 작업과 최근 바뀐 것을 며칠 전 것까지 볼지. 1~30. 비우면 7일.", required = false) Integer days) {
 		Caller caller = Caller.from(context.transportContext());
 		return Replies.run(() -> brief(caller, Inputs.text(role), days));
@@ -97,6 +98,10 @@ public class BriefTool {
 
 	private String brief(Caller caller, String role, Integer days) {
 		String project = caller.project();
+		ProjectPathsDto paths = this.settings.paths(project);
+		if (role.isEmpty()) {
+			return choose(caller, paths);
+		}
 		Inputs.requireRole(role, this.settings.roleKeys(project), "role");
 		int period = (days == null) ? DEFAULT_DAYS : days;
 		if (period < 1 || period > MAX_DAYS) {
@@ -109,7 +114,7 @@ public class BriefTool {
 		int newerSettings = this.watches.notices(project, role).size();
 		String header = "Garlic brief\n- 호출한 사람: " + caller.member() + "\n- 프로젝트: " + project + "\n- 역할: " + role
 				+ (forAll.isEmpty() ? "" : "\n- 모두에게 보이는 역할: " + String.join(", ", forAll) + " (이 역할의 항목도 같이 준다)")
-				+ "\n- 기간: " + period + "일"
+				+ "\n- 기간: " + period + "일" + paths(paths)
 				+ (newerSettings == 0 ? "" : "\n- 세팅 새 버전 " + newerSettings + "건. list_settings로 본다.");
 
 		List<BriefHandoffDto> handoffs = this.briefs.handoffs(project, role, since, HANDOFFS);
@@ -152,6 +157,30 @@ public class BriefTool {
 				"아직 따르지 않는다. 관련된 작업이면 사람에게 확인한다.", lines(this.briefs.pending(project, role, FETCH)),
 				waiting.count(), "search_items에 status를 " + ItemStatus.REVIEW + "로 적어 찾는다."));
 		return BriefText.render(header, sections);
+	}
+
+	private String choose(Caller caller, ProjectPathsDto paths) {
+		String parts = this.settings.roleLabels(caller.project())
+			.stream()
+			.map(role -> role.key() + "(" + role.label() + ")")
+			.collect(Collectors.joining(", "));
+		String how = paths.partPaths().isEmpty()
+				? "이 프로젝트는 파트 경로를 정하지 않았다. 지침 파일이 역할을 정했으면 그것을 쓰고, 없으면 사람에게 묻는다."
+				: "지금 고치는 저장소나 폴더와 가장 길게 겹치는 파트 경로의 파트를 고른다. 맞는 경로가 없으면 지침 파일을 보고, 그래도 없으면 사람에게 묻는다.";
+		return "Garlic brief (역할 고르기)\n- 호출한 사람: " + caller.member() + "\n- 프로젝트: " + caller.project() + "\n- 파트: " + parts
+				+ paths(paths) + "\n\n" + how + " 고른 파트의 키를 role에 적어 brief를 다시 부른다.";
+	}
+
+	private static String paths(ProjectPathsDto paths) {
+		StringBuilder text = new StringBuilder();
+		if (!paths.repos().isEmpty()) {
+			text.append("\n- 이 프로젝트의 저장소: ").append(String.join(", ", paths.repos()));
+		}
+		if (!paths.partPaths().isEmpty()) {
+			text.append("\n- 파트 경로: ")
+				.append(paths.partPaths().stream().map(p -> p.path() + " → " + p.role()).collect(Collectors.joining(", ")));
+		}
+		return text.toString();
 	}
 
 	private static String task(TaskDto task, long now) {
