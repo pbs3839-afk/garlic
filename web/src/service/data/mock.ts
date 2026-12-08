@@ -1065,7 +1065,7 @@ export function createServiceMock(options: {
         throw new ApiError(
           403,
           'cursor_not_started',
-          "Cursor 클라우드 연결은 에이전트 연결 화면에서 'Cursor 연결 시작'을 누른 뒤 10분 안에 Cursor에서 시작한 로그인만 붙일 수 있어요. 직접 시작했다면 이 화면은 거절하고, 'Cursor 연결 시작'을 누른 다음 Cursor에서 다시 연결해 주세요.",
+          "Cursor 클라우드 연결은 에이전트 연결 화면에서 'Cursor 연결 시작'을 누른 뒤 10분 안에 Cursor에서 시작한 로그인만 붙일 수 있어요. 직접 시작했다면 이 화면은 거절하고, 'Cursor 연결 시작'을 누른 다음 cursor.com/agents에서 다시 연결해 주세요. 받은 링크를 다시 열지 마세요.",
         );
       }
       if (liveLogins(project.key).filter((l) => l.personId === seat.id).length >= LOGIN_LIMIT) {

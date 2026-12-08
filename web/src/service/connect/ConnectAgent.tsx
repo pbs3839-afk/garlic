@@ -165,8 +165,8 @@ function Offer({ id, request, reload }: { id: string; request: AgentLoginRequest
       {notStarted && outcome === null && (
         <Callout tone="warn">
           Cursor 클라우드 연결은 <Link to={connectPage}>에이전트 연결 화면</Link>에서 'Cursor 연결 시작'을 누른 뒤 10분 안에 Cursor에서 시작한
-          로그인만 붙일 수 있어요. 직접 시작했다면 이 화면은 거절하고, 'Cursor 연결 시작'을 누른 다음 Cursor에서 다시 연결해 주세요. 누르지
-          않았는데 이 화면이 열렸다면 남이 보낸 링크일 수 있어요.
+          로그인만 붙일 수 있어요. 직접 시작했다면 이 화면은 거절하고, 'Cursor 연결 시작'을 누른 다음 cursor.com/agents에서 다시 연결해
+          주세요. 받은 링크를 다시 열지 마세요. 누르지 않았는데 이 화면이 열렸다면 남이 보낸 링크일 수 있어요.
         </Callout>
       )}
       {full && outcome === null && (

@@ -108,7 +108,7 @@ describe('동의 화면(가짜 구현)', () => {
     expect(screen.queryByRole('button', { name: '붙이기' })).not.toBeInTheDocument();
     const notStarted = screen.getByRole('link', { name: '에이전트 연결 화면' }).closest('.callout');
     expect(notStarted).toHaveTextContent(
-      "Cursor 클라우드 연결은 에이전트 연결 화면에서 'Cursor 연결 시작'을 누른 뒤 10분 안에 Cursor에서 시작한 로그인만 붙일 수 있어요. 직접 시작했다면 이 화면은 거절하고, 'Cursor 연결 시작'을 누른 다음 Cursor에서 다시 연결해 주세요.",
+      "Cursor 클라우드 연결은 에이전트 연결 화면에서 'Cursor 연결 시작'을 누른 뒤 10분 안에 Cursor에서 시작한 로그인만 붙일 수 있어요. 직접 시작했다면 이 화면은 거절하고, 'Cursor 연결 시작'을 누른 다음 cursor.com/agents에서 다시 연결해 주세요. 받은 링크를 다시 열지 마세요.",
     );
     expect(screen.getByRole('link', { name: '에이전트 연결 화면' })).toHaveAttribute('href', '/p/game/connect');
     expect(screen.getByRole('button', { name: '거절' })).toBeEnabled();

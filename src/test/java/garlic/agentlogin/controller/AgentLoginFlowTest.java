@@ -248,6 +248,9 @@ class AgentLoginFlowTest {
 		String again = Browser.query(base() + Browser.location(boss.get(steps().authorizeUrl(agent, "login21", "mcp", cursor))))
 			.get("request");
 		assertThat(boss.json(boss.get("/api/agent-login/requests/" + again)).get("needsCursorStart").asBoolean()).isTrue();
+		assertThat(error(boss.post("/api/agent-login/requests/" + again + "/approve", null), 403))
+			.isEqualTo("cursor_not_started");
+		assertThat(boss.get("/api/agent-login/requests/" + again).statusCode()).isEqualTo(200);
 
 		HttpResponse<String> got = token(Map.of("grant_type", "authorization_code", "code",
 				Browser.query(redirectTo).get("code"), "redirect_uri", cursor, "client_id", agent.clientId(),

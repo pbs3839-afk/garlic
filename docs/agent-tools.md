@@ -27,7 +27,7 @@ Gemini CLI는 `@파일` 문법으로 다른 파일을 불러온다. `GEMINI.md`�
 
 `.mcp.json`, `.codex/config.toml`, `.gemini/settings.json`, `.cursor/mcp.json`이 같은 주소를 적는다. 도구마다 읽는 파일이 달라서 하나로 합치지 못했다. 시험이 네 주소가 같은지 본다. Cursor 클라우드 에이전트의 주소는 cursor.com/agents에 사람이 넣은 값이라 시험이 보지 못한다.
 
-Claude Code와 Codex는 저장소의 서버에 처음 붙을 때 사람에게 묻는다. Gemini CLI는 믿는 폴더로 정한 뒤에는 묻지 않고 붙는다. 주소를 바꾼 PR이 합쳐지면 내 토큰이 그 주소로 바로 간다. Codex의 훅은 바뀐 훅을 다시 믿기 전까지 돌리지 않고, Gemini CLI는 바뀐 훅을 돌리기 전에 경고한다.
+Claude Code와 Codex는 저장소의 서버에 처음 붙을 때 사람에게 묻는다. Gemini CLI는 믿는 폴더로 정한 뒤에는 묻지 않고 붙는다. Cursor 데스크톱이 `.cursor/mcp.json`의 바뀐 주소에 붙기 전에 묻는지는 확인하지 못했다. 주소를 바꾼 PR이 합쳐지면 내 토큰이 그 주소로 바로 간다. Codex의 훅은 바뀐 훅을 다시 믿기 전까지 돌리지 않고, Gemini CLI는 바뀐 훅을 돌리기 전에 경고한다.
 
 ## 훅
 
