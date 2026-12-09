@@ -25,10 +25,7 @@ public class PickSettingTool {
 	}
 
 	@McpTool(name = "pick_setting",
-			description = "내 주인(토큰의 주인)이 쓸 선택 세팅을 고르거나 푼다. 사람이 고르라거나 풀라고 시켰을 때만 부른다. 에이전트가 스스로 고르지 않는다. "
-					+ "고를 수 있는 것은 list_settings의 \"골라 쓸 수 있는 선택 세팅\"에 있는 번호다. 필수 세팅은 모두가 쓰니 고르거나 풀지 않는다. "
-					+ "하나만 고르는 묶음에서 다른 것을 고르면 앞에 고른 것은 풀린다. "
-					+ "고른 세팅은 다음 list_settings부터 \"내가 고른 선택 세팅\"에 본문까지 나온다.",
+			description = "사람이 시켰을 때만 내 주인이 쓸 선택 세팅을 고르거나 푼다. 번호는 list_settings의 골라 쓸 수 있는 선택 세팅에 있다.",
 			annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false,
 					idempotentHint = true, openWorldHint = false))
 	public CallToolResult pickSetting(McpSyncRequestContext context,

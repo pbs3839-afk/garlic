@@ -44,10 +44,7 @@ public class TakeTaskTool {
 	}
 
 	@McpTool(name = "take_task",
-			description = "내 파트의 열린 할 일 하나를 가져간다. 담당은 내 주인(토큰의 주인)이 된다. "
-					+ "brief의 \"내 파트의 열린 일\"에서 번호를 고른다. 내 파트(agent_role)로 정해 둔 열린 일만 받는다. "
-					+ "가져간 뒤 claim_area와 log_work의 task_id에 그 번호를 적고, PR을 올리면 log_work의 pr에 번호를 같이 적는다. "
-					+ "끝내기와 내려놓기는 사람이 화면에서 한다(Garlic 서버를 만드는 프로젝트만은 적힌 PR이 모두 배포되면 서버가 끝낸다).",
+			description = "brief의 내 파트의 열린 일 하나를 가져간다. 담당은 내 주인이 된다. 가져간 뒤 claim_area와 log_work의 task_id에 그 번호를 적는다.",
 			annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false,
 					idempotentHint = true, openWorldHint = false))
 	public CallToolResult takeTask(McpSyncRequestContext context,

@@ -39,9 +39,7 @@ public class RetireItemTool {
 	}
 
 	@McpTool(name = "retire_item",
-			description = "내 주인이 만든 유효 항목을 폐기하고, 대신하는 항목을 연결한다. add_item으로 새 항목을 먼저 넣은 뒤에 부른다. "
-					+ "결정, 규칙, 파트 간 약속처럼 승인이 필요한 종류와 남이 만든 항목은 폐기하지 못한다. "
-					+ "그때는 add_item의 replaces로 대체 제안을 올린다. 폐기한 항목은 되살릴 수 없다.",
+			description = "내 주인이 만든 유효 항목을 폐기하고 대신하는 항목을 잇는다. add_item으로 새 항목을 먼저 넣는다. 승인이 필요한 종류와 남의 항목은 폐기하지 못하니 add_item의 replaces를 쓴다.",
 			annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = true,
 					idempotentHint = false, openWorldHint = false))
 	public CallToolResult retireItem(McpSyncRequestContext context,

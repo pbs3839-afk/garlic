@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
@@ -99,6 +101,13 @@ public class BriefRepository {
 	@Transactional(readOnly = true)
 	public List<ItemLineDto> binding(String project, String role) {
 		return lines(project, role, BINDING, null);
+	}
+
+	/** 지켜야 할 것 가운데 since 뒤에 승인되거나 바뀐 항목의 번호. brief는 이 항목만 요약까지 싣는다. */
+	@Transactional(readOnly = true)
+	public Set<Long> bindingChangedSince(String project, String role, long since) {
+		List<?> ids = query("SELECT i.id" + from(BINDING) + " AND i.updated_at >= ?", project, role, since).getResultList();
+		return ids.stream().map(BriefRepository::number).collect(Collectors.toSet());
 	}
 
 	@Transactional(readOnly = true)
