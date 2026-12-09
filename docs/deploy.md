@@ -598,6 +598,33 @@ cd ~/garlic-deploy && docker compose stop grafana
 - `monitoring/`의 파일이 바뀐 판은 `deploy/ship.sh`가 설정 파일처럼 멈춘다. 그때는 위 2번처럼 `monitoring/`을 옮긴 뒤 다시 올리고, `docker compose --profile monitoring restart prometheus alertmanager`로 새 설정을 읽힌다. 대시보드만 바뀌었으면 Grafana를 다시 띄운다.
 - 2026-12-09에 로컬 Docker에서 서버, MySQL, 모니터링을 띄워 확인했다. 수집 대상 셋(garlic, host, prometheus)이 모두 `up`이고, 알림 규칙 일곱 개가 읽히고, Grafana에 대시보드가 올라왔다. 서버를 멈추자 3분 뒤 "서버 지표가 들어오지 않아요"가 웹훅으로 갔다. 배포한 서버에서는 아직 해 보지 않았다.
 
+## 아침 운영 요약
+
+2026-12-09에 사람이 정했다(노션 AIOps 설계의 2단계). 서버가 가린 운영 요약을 내주고, 매일 아침 예약 에이전트가 읽어 디스코드에 짧게 알린다. 고칠 것이 보이면 Garlic 할 일로 올린다. 고치는 것은 지금처럼 사람이 한다.
+
+- 주소는 `GET /p/{project}/ops/summary`다. 에이전트 토큰으로 부르고, `.env`의 `GARLIC_OPS_ADMINS`에 적은 "프로젝트/이름"만 읽는다. 그 밖에는 404다. MCP 도구로 만들지 않은 것은 모든 에이전트의 도구 목록에 실리지 않게 하려는 것이다.
+- 요약에는 지난 24시간과 그 전 24시간의 요청 수, 4xx와 5xx, 3초 넘은 요청, DB 연결 대기 실패, 많이 불린 주소 다섯, 서버 로그의 경고·오류를 (로거 이름, 예외 이름)별로 센 수가 들어간다. 지금 값으로 DB 상태, 힙, DB 연결 풀, 디스크, 배포된 커밋이 들어간다.
+- 로그의 글은 넣지 않는다. 메일, 주소(IP), 프로젝트 키, 사용자가 보낸 값이 섞일 수 있어서다. 주소는 `/p/{project}/mcp`처럼 모양만 들어간다(시험: `OpsSummaryControllerTest`). 그래서 요약을 AI에 보내도 개인정보가 나가지 않는다고 보고 개인정보처리방침은 고치지 않았다.
+- 값은 서버 메모리에만 있고 한 시간마다 누적 값을 남겨 뺄셈으로 만든다. 서버가 다시 뜨면(배포 등) 0부터 다시 센다. 그날은 `last_24h`가 뜬 뒤부터의 값이고, 48시간이 지나야 `previous_24h`가 생긴다. `notes`에 그 이유가 적힌다.
+- 서버의 Prometheus(위 "서버 지표와 그래프")를 켜지 않아도 돈다.
+
+켜는 순서다.
+
+1. 이 판을 올린다. `compose.yaml`과 `env.example`이 바뀌어서 위 "모니터링을 넣은 뒤 처음 올릴 때"처럼 한 번 멈춘다. 같은 순서로 올린다.
+2. 서버 `.env`에 한 줄을 더하고 서버를 다시 띄운다. 이름은 예약 에이전트가 쓸 토큰의 주인 이름이다.
+
+```bash
+cd ~/garlic-deploy && echo "GARLIC_OPS_ADMINS=garlic/pbs3839" >> .env && docker compose up -d garlic
+```
+
+3. 내 컴퓨터에서 한 번 불러 본다. 200과 JSON이 오면 된다.
+
+```bash
+curl -sS -H "Authorization: Bearer $GARLIC_TOKEN" https://garlics.duckdns.org/p/garlic/ops/summary
+```
+
+4. 예약 에이전트를 만든다. Claude Code의 예약 작업(claude.ai/code)에서 이 저장소로, 매일 오전 8시 30분(한국 시각)에 `docs/prompts/ops-summary.md`의 지침으로 돈다. 그 환경에 `GARLIC_TOKEN`, `GARLIC_SERVER`, `GARLIC_OPS_DISCORD_WEBHOOK`(백업 알림과 같은 주소)이 있어야 한다. 서버 열쇠(SSH 키, AWS 권한)는 주지 않는다.
+
 ## 화면
 
 2026-11-20부터 화면은 서버 실행 파일에 들어가지 않는다(결정 #25). Nginx가 같은 주소에서 화면 주소(`/`, `/login`, `/projects`, `/p/{키}`, `/p/{키}/tasks` 같은 것, `/p/{키}/admin`, `/admin-app/…`)는 묶음의 `web/` 폴더에서 내보내고 나머지는 서버로 넘긴다. 화면만 바뀐 판도 `deploy/ship.sh`로 올린다.

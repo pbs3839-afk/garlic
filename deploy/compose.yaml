@@ -69,6 +69,8 @@ services:
       GARLIC_GOOGLE_CLIENT_ID: ${GARLIC_GOOGLE_CLIENT_ID:-}
       GARLIC_GOOGLE_CLIENT_SECRET: ${GARLIC_GOOGLE_CLIENT_SECRET:-}
       JAVA_OPTS: -Xmx512m
+      # 운영 요약(/p/{project}/ops/summary)을 읽을 수 있는 "프로젝트/이름". 비우면 아무도 못 읽는다. docs/deploy.md "아침 운영 요약".
+      GARLIC_OPS_ADMINS: ${GARLIC_OPS_ADMINS:-}
     expose:
       - "8080"
       # 서버 지표(/actuator/prometheus). Nginx는 넘기지 않고 prometheus만 읽는다.
