@@ -96,3 +96,13 @@ describe('승인 화면의 받지 못함', () => {
     expect(await screen.findByRole('region', { name: '승인하면 쓰는 방법' })).toBeInTheDocument();
   });
 });
+
+describe('반려 이유', () => {
+  test('반려 이유를 서버에 보내지 않는다고 가짜 화면 표시 없이도 알린다', async () => {
+    const api = createServiceMock({ scenario: 'owner', delayMs: 0 });
+    const user = openWith('/p/game/review', api);
+    await screen.findByRole('heading', { level: 2, name: FIRST });
+    await user.keyboard('r');
+    expect(await screen.findByText('반려 이유는 아직 서버에 저장하지 않아요. 에이전트에게도 전해지지 않아요.')).toBeInTheDocument();
+  });
+});

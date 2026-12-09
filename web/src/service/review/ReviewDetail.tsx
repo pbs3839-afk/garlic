@@ -137,6 +137,10 @@ export function ReviewDetail(props: ReviewDetailProps) {
       </div>
 
       {mode === 'reject' && <RejectBox />}
+      {mode === 'reject' && (
+        // 서버의 반려 요청(ReviewStampRequest)에는 이유 칸이 없다. 적은 이유는 보내지 않는다고 진짜 화면에서도 알린다.
+        <p className="help reject-unsaved">반려 이유는 아직 서버에 저장하지 않아요. 에이전트에게도 전해지지 않아요.</p>
+      )}
 
       <ErrorText message={error} />
 
