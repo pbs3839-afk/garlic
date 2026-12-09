@@ -91,7 +91,7 @@ export function withoutParentSession(env) {
   return rest;
 }
 
-export function reviewers(diff, outFile) {
+export function reviewers(diff, outFile, grokCwd) {
   const input = `${PROMPT}\n\n----- diff -----\n${diff}`;
   const agyPrompt = `${AGY_NOTE}\n${input}`;
   const tooLong = Buffer.byteLength(agyPrompt) > AGY_ARG_LIMIT;
@@ -122,6 +122,7 @@ export function reviewers(diff, outFile) {
       command: 'grok',
       args: ['-p', agyPrompt, '--model', GROK_MODEL, ...GROK_READ_ONLY],
       env: { ...process.env, ...GROK_NO_EXTRAS },
+      cwd: grokCwd,
       input: '',
       skip: tooLong ? `질문과 diff가 ${AGY_ARG_LIMIT}바이트를 넘어 명령 인자로 넘기지 않았다. grok은 프롬프트를 인자로 받고 macOS 인자 한도가 약 1MB다.` : undefined,
     },
@@ -155,7 +156,7 @@ function reviewed(result) {
 }
 
 const QUOTA_LINE = {
-  google: /^(?:error: Individual quota reached\b|AGY_ERROR: .*"status":"RESOURCE_EXHAUSTED")/,
+  google: /^error: Individual quota reached\b/,
   openai: /^ERROR: You.ve hit your usage limit\b/,
 };
 const QUOTA_TAIL = 5;
@@ -224,7 +225,7 @@ export function run(reviewer, timeoutMs = TIMEOUT_MS) {
       clearTimeout(killer);
       resolve({ name: reviewer.name, vendor: reviewer.vendor, ...result });
     };
-    const child = spawn(reviewer.command, reviewer.args, { stdio: ['pipe', 'pipe', 'pipe'], env: reviewer.env ?? process.env });
+    const child = spawn(reviewer.command, reviewer.args, { stdio: ['pipe', 'pipe', 'pipe'], env: reviewer.env ?? process.env, cwd: reviewer.cwd });
     let killer;
     const timer = setTimeout(() => {
       timedOut = true;
@@ -280,8 +281,10 @@ async function main() {
     return 1;
   }
   const dir = mkdtempSync(path.join(tmpdir(), 'cross-review-'));
+  const grokCopy = path.join(dir, 'grok-copy');
+  git('worktree', 'add', '--detach', '--quiet', grokCopy, 'HEAD');
   try {
-    const results = await Promise.all(reviewers(text, path.join(dir, 'codex.md')).map((reviewer) => run(reviewer)));
+    const results = await Promise.all(reviewers(text, path.join(dir, 'codex.md'), grokCopy).map((reviewer) => run(reviewer)));
     const body = report({ head, results, cut });
     process.stdout.write(body);
     if (!options.post) return 0;
@@ -295,6 +298,7 @@ async function main() {
     process.stderr.write(`PR(#${pr.number})에 교차 리뷰를 댓글로 달았다.\n`);
     return 0;
   } finally {
+    spawnSync('git', ['worktree', 'remove', '--force', grokCopy]);
     rmSync(dir, { recursive: true, force: true });
   }
 }

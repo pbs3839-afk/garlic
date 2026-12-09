@@ -69,8 +69,9 @@ test('네 리뷰어는 같은 질문을 받고 읽기 전용으로만 돈다', (
 });
 
 test('Grok은 같은 질문을 인자로 받고 읽기 도구만 쓰며, MCP·훅·에이전트 지침 없이 돈다', () => {
-  const [gemini, , grok] = reviewers('diff 본문', '/tmp/out.md');
+  const [gemini, , grok] = reviewers('diff 본문', '/tmp/out.md', '/tmp/grok-copy');
   assert.equal(grok.command, 'grok');
+  assert.equal(grok.cwd, '/tmp/grok-copy');
   assert.equal(grok.vendor, 'xai');
   assert.deepEqual(grok.args.slice(0, 2), ['-p', gemini.args[1]]);
   const after = (flag, value) => grok.args.some((arg, i) => arg === flag && grok.args[i + 1] === value);
@@ -176,6 +177,9 @@ test('한도 판정은 실패 출력의 끝줄에 찍힌 그 리뷰어의 한도
   const geminiSkipped = result(gemini, false, '질문과 diff가 900000바이트를 넘어 명령 인자로 넘기지 않았다.');
   const codexQuota = result(codex, false, 'ERROR: You’ve hit your usage limit. Upgrade to Plus to continue using Codex');
   assert.match(report({ head: 'abc123', cut: false, results: [geminiSkipped, codexQuota, claudeOk] }), /ok=0 -->/);
+
+  const geminiRateLimited = result(gemini, false, 'AGY_ERROR: {"status":"RESOURCE_EXHAUSTED","error_code":429}');
+  assert.match(report({ head: 'abc123', cut: false, results: [geminiRateLimited, codexQuota, claudeOk] }), /ok=0 -->/);
 
   const codexWithOtherVendorText = result(codex, false, 'error: Individual quota reached. Resets in 1h.');
   assert.match(report({ head: 'abc123', cut: false, results: [geminiQuota, codexWithOtherVendorText, claudeOk] }), /ok=0 -->/);
