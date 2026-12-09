@@ -41,7 +41,7 @@ class GithubSkillClientTest {
 						+ "\"owner\":{\"login\":\"acme\"}}},{\"path\":\"../SKILL.md\",\"repository\":{\"name\":\"bad\","
 						+ "\"owner\":{\"login\":\"acme\"}}},{\"path\":\"skills/pdf/SKILL.md\",\"repository\":{\"name\":\"skills\","
 						+ "\"owner\":{\"login\":\"acme\"}}}]}",
-				"/repos/acme/skills", "{\"stargazers_count\":42,\"fork\":false,\"archived\":false,"
+				"/repos/acme/skills", "{\"stargazers_count\":42,\"fork\":false,\"archived\":false,\"private\":false,"
 						+ "\"pushed_at\":\"2026-12-01T00:00:00Z\",\"license\":{\"spdx_id\":\"NOASSERTION\",\"name\":\"Other\"},"
 						+ "\"default_branch\":\"main\"}",
 				"/repos/acme/skills/contents/skills/pdf/SKILL.md", "{\"encoding\":\"base64\",\"content\":\"" + content.replace("\r\n", "\\n") + "\"}",
@@ -72,7 +72,7 @@ class GithubSkillClientTest {
 		assertThat(found).containsExactly(new SkillSource("acme", "skills", "skills/pdf/SKILL.md"));
 		assertThat(asked.get(0)).isEqualTo("/search/code?per_page=30&q=filename%3ASKILL.md%20pdf%20c%2B%2B");
 		RepoInfo repo = client.repo("acme", "skills").orElseThrow();
-		assertThat(repo).isEqualTo(new RepoInfo(42, false, false,
+		assertThat(repo).isEqualTo(new RepoInfo(42, false, false, false,
 				Instant.parse("2026-12-01T00:00:00Z").toEpochMilli(), "Other", "main"));
 		assertThat(client.file(found.get(0), "main")).contains("---\nname: pdf\n---");
 		assertThat(client.head("acme", "skills", "main")).contains(SHA);

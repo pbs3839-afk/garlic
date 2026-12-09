@@ -17,12 +17,10 @@ CREATE TABLE skill_searches (
   role        VARCHAR(40)  NOT NULL,
   person      VARCHAR(100) NOT NULL,
   words       VARCHAR(300) NOT NULL,
-  found       INT          NOT NULL,
   searched_at BIGINT       NOT NULL,
   PRIMARY KEY (id),
   KEY idx_skill_searches_project (project, searched_at),
   CONSTRAINT ck_skill_searches_words CHECK (CHAR_LENGTH(words) BETWEEN 1 AND 300),
-  CONSTRAINT ck_skill_searches_found CHECK (found >= 0),
   CONSTRAINT fk_skill_searches_role FOREIGN KEY (project, role) REFERENCES roles(project, `key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
 

@@ -6,7 +6,7 @@ import java.util.regex.Pattern;
 
 /**
  * GitHub 저장소 안의 스킬 파일 하나. 이름과 경로는 GitHub가 쓰는 글자만 받는다.
- * 경로는 SKILL.md로 끝나고, ..나 빈 조각이 없다.
+ * 경로는 SKILL.md로 끝나고, ..나 빈 조각이 없다. GitHub는 owner와 repo의 대소문자를 가리지 않으니 소문자로 둔다.
  */
 public record SkillSource(String owner, String repo, String path) {
 
@@ -41,7 +41,7 @@ public record SkillSource(String owner, String repo, String path) {
 				return Optional.empty();
 			}
 		}
-		return Optional.of(new SkillSource(owner, repo, path));
+		return Optional.of(new SkillSource(owner.toLowerCase(Locale.ROOT), repo.toLowerCase(Locale.ROOT), path));
 	}
 
 	public String fullName() {
@@ -53,14 +53,27 @@ public record SkillSource(String owner, String repo, String path) {
 		return "https://github.com/" + fullName() + "/blob/" + commit + "/" + this.path;
 	}
 
-	/** 다른 세팅 본문에 이 스킬이 이미 적혔는지 볼 때 쓴다. 대소문자는 가리지 않는다. */
+	/**
+	 * 다른 세팅 본문에 이 스킬이 이미 적혔는지 본다. 저장소 주소 뒤의 경로가 이 스킬의 폴더나 파일과 통째로 같아야 한다.
+	 * 루트 스킬은 저장소 주소만 적혀 있어도 적힌 것으로 본다.
+	 */
 	public boolean mentionedIn(String body) {
-		if (body == null) {
-			return false;
+		return body != null && mention().matcher(body).find();
+	}
+
+	private Pattern mention() {
+		String repo = Pattern.quote(this.owner) + "/" + Pattern.quote(this.repo);
+		String end = "(?![\\w/-]|\\.\\w)";
+		String ref = "[^/\\s]+";
+		String file = Pattern.quote(FILE);
+		if (this.path.equals(FILE)) {
+			return Pattern.compile("github\\.com/" + repo + "(?:\\.git)?(?:/(?:blob|tree)/" + ref + "(?:/" + file + ")?)?" + end
+					+ "|raw\\.githubusercontent\\.com/" + repo + "/" + ref + "/" + file + end, Pattern.CASE_INSENSITIVE);
 		}
-		String text = body.toLowerCase(Locale.ROOT);
-		return text.contains("github.com/" + fullName().toLowerCase(Locale.ROOT) + "/")
-				&& text.contains(this.path.toLowerCase(Locale.ROOT));
+		String dir = Pattern.quote(this.path.substring(0, this.path.length() - FILE.length() - 1));
+		return Pattern.compile("github\\.com/" + repo + "/(?:blob|tree)/" + ref + "/" + dir + "(?:/" + file + ")?/?" + end
+				+ "|raw\\.githubusercontent\\.com/" + repo + "/" + ref + "/" + dir + "/" + file + end,
+				Pattern.CASE_INSENSITIVE);
 	}
 
 }

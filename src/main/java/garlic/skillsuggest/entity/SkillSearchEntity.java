@@ -7,7 +7,7 @@ import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
-/** find_skills가 GitHub로 보낸 검색어 한 번. 쓰고 끝난다. */
+/** find_skills가 GitHub로 보낸 검색어 한 번. 보내기 전에 남기고 고치지 않는다. */
 @Entity
 @Table(name = "skill_searches")
 public class SkillSearchEntity {
@@ -28,21 +28,17 @@ public class SkillSearchEntity {
 	@Column(nullable = false, updatable = false)
 	private String words;
 
-	@Column(nullable = false, updatable = false)
-	private int found;
-
 	@Column(name = "searched_at", nullable = false, updatable = false)
 	private long searchedAt;
 
 	protected SkillSearchEntity() {
 	}
 
-	public SkillSearchEntity(String project, String role, String person, String words, int found, long searchedAt) {
+	public SkillSearchEntity(String project, String role, String person, String words, long searchedAt) {
 		this.project = project;
 		this.role = role;
 		this.person = person;
 		this.words = words;
-		this.found = found;
 		this.searchedAt = searchedAt;
 	}
 

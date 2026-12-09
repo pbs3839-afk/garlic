@@ -88,8 +88,8 @@ public class GithubSkillClient implements SkillLookup {
 				licenseName = (spdx == null || spdx.equals("NOASSERTION")) ? text(license, "name") : spdx;
 			}
 			return new RepoInfo(node.path("stargazers_count").asInt(0), node.path("fork").asBoolean(true),
-					node.path("archived").asBoolean(true), millis(text(node, "pushed_at")), licenseName,
-					text(node, "default_branch"));
+					node.path("archived").asBoolean(true), node.path("private").asBoolean(true),
+					millis(text(node, "pushed_at")), licenseName, text(node, "default_branch"));
 		});
 	}
 
