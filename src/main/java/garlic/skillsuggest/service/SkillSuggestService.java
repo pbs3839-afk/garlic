@@ -83,7 +83,8 @@ public class SkillSuggestService {
 	private static final Pattern WORD = Pattern.compile("[A-Za-z0-9][A-Za-z0-9+#.-]{0,29}");
 
 	private static final Pattern REPO_LINE = Pattern.compile(
-			"(?:https?://)?(?:www\\.)?github\\.com/([A-Za-z0-9_.-]{1,100})/([A-Za-z0-9_.-]{1,100}?)(?:\\.git)?(?:/.*)?",
+			"(?:(?:https?://)?(?:www\\.)?github\\.com/|git@github\\.com:)([A-Za-z0-9_.-]{1,100})/([A-Za-z0-9_.-]{1,100}?)"
+					+ "(?:\\.git)?(?:/.*)?",
 			Pattern.CASE_INSENSITIVE);
 
 	private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd")
@@ -139,7 +140,7 @@ public class SkillSuggestService {
 			List<SkillCandidate> found = search(terms, sent, filter);
 			if (found.size() < FEW && terms.size() > 1 && !filter.limited
 					&& reserveSearch(project, person, role, List.of(terms.get(0)))) {
-				List<SkillCandidate> more = search(List.of(terms.get(0)), sent, filter);
+				List<SkillCandidate> more = again(List.of(terms.get(0)), sent, filter);
 				for (SkillCandidate candidate : more) {
 					if (found.size() < CANDIDATES_MAX && found.stream().noneMatch(c -> c.source().equals(candidate.source()))) {
 						found.add(candidate);
@@ -264,6 +265,16 @@ public class SkillSuggestService {
 		return new ArrayList<>(top);
 	}
 
+	/** 다시 찾기. 첫 검색으로 찾은 후보를 버리지 않으려고 GitHub가 실패하면 빈 목록이다. */
+	private List<SkillCandidate> again(List<String> terms, List<List<String>> sent, Filter filter) {
+		try {
+			return search(terms, sent, filter);
+		}
+		catch (GithubRateLimit | GithubFailure e) {
+			return List.of();
+		}
+	}
+
 	private long searchesLeft(String project) {
 		return SEARCHES_PER_DAY - this.suggest.searchesSince(project, this.clock.millis() - DAY);
 	}
@@ -344,14 +355,20 @@ public class SkillSuggestService {
 		return List.copyOf(words);
 	}
 
-	/** 설정 "저장소"에 적힌 공개 GitHub 저장소의 언어를 많이 쓴 것부터 모은다. 비공개이거나 읽지 못한 저장소는 건너뛴다. */
+	/**
+	 * 설정 "저장소"에 적힌 공개 GitHub 저장소의 언어를 많이 쓴 것부터 모은다. 언어를 읽은 저장소 3개까지 본다. 비공개이거나 읽지 못한
+	 * 저장소는 건너뛰고 세지 않는다. 설정의 저장소는 10개까지라 GitHub 호출도 그만큼으로 묶인다.
+	 */
 	private List<String> languages(String project) {
 		Map<String, Integer> rank = new HashMap<>();
 		int repos = 0;
 		for (String line : this.settings.paths(project).repos()) {
 			Matcher matcher = REPO_LINE.matcher(line.strip());
-			if (!matcher.matches() || repos++ >= LANGUAGES_MAX) {
+			if (!matcher.matches()) {
 				continue;
+			}
+			if (repos >= LANGUAGES_MAX) {
+				break;
 			}
 			List<String> found;
 			try {
@@ -364,6 +381,7 @@ public class SkillSuggestService {
 			catch (GithubFailure e) {
 				continue;
 			}
+			repos++;
 			for (int i = 0; i < found.size(); i++) {
 				rank.merge(found.get(i), i, Math::min);
 			}
@@ -387,7 +405,7 @@ public class SkillSuggestService {
 	}
 
 	private static String term(String value) {
-		return value.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9+#.-]", "");
+		return value.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_+#.-]", "");
 	}
 
 	/**

@@ -195,6 +195,29 @@ class SkillSuggestTest {
 	}
 
 	@Test
+	void 다시_찾기가_실패해도_첫_검색의_후보를_돌려주고_언어는_읽은_저장소만_센다() throws Exception {
+		Team team = team("sk9");
+		turnOn(team, "backend");
+		this.jdbc.update("UPDATE projects SET repos = 'github.com/a/p1\ngithub.com/a/p2\ngithub.com/a/p3\n"
+				+ "git@github.com:team/sk9-web.git' WHERE `key` = 'sk9'");
+		for (String hidden : List.of("a/p1", "a/p2", "a/p3")) {
+			GITHUB.addRepo(hidden, hidden());
+		}
+		GITHUB.addRepo("team/sk9-web", repo(1, false, false, NOW - DAY, "MIT"));
+		GITHUB.languages.put("team/sk9-web", List.of("TypeScript"));
+		GITHUB.add("acme", "skills", "testing/SKILL.md", repo(120, false, false, NOW - DAY, "MIT"), "");
+		GITHUB.searchesBeforeLimit = 1;
+
+		ToolResult found = team.call("find_skills", Map.of("role", "backend"));
+		assertThat(found.isError()).as(found.text()).isFalse();
+		assertThat(found.text()).contains("repo=acme/skills path=testing/SKILL.md");
+		assertThat(GITHUB.languageReads).as("비공개 셋은 세지 않고 ssh 주소의 저장소까지 읽는다").containsExactly("team/sk9-web");
+		assertThat(GITHUB.searches).containsExactly(List.of("typescript", "backend"));
+		assertThat(this.jdbc.queryForList("SELECT words FROM skill_searches WHERE project = 'sk9'", String.class))
+			.containsExactly("typescript backend", "typescript");
+	}
+
+	@Test
 	void 추천은_프로젝트마다_하루_10개까지다() throws Exception {
 		Team team = team("sk8");
 		turnOn(team, "frontend");
@@ -314,6 +337,8 @@ class SkillSuggestTest {
 
 		boolean limited;
 
+		int searchesBeforeLimit;
+
 		final Map<String, List<String>> languages = new HashMap<>();
 
 		final List<List<String>> searches = new ArrayList<>();
@@ -335,6 +360,7 @@ class SkillSuggestTest {
 		void reset() {
 			this.ready = true;
 			this.limited = false;
+			this.searchesBeforeLimit = Integer.MAX_VALUE;
 			this.languages.clear();
 			this.searches.clear();
 			this.languageReads.clear();
@@ -370,7 +396,7 @@ class SkillSuggestTest {
 
 		@Override
 		public List<SkillSource> search(List<String> words) {
-			if (this.limited) {
+			if (this.limited || this.searches.size() >= this.searchesBeforeLimit) {
 				throw new GithubRateLimit();
 			}
 			this.searches.add(List.copyOf(words));
