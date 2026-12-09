@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { AGY_ARG_LIMIT, AGY_NOTE, CLAUDE_EFFORT, CLAUDE_MODEL, CLAUDE_NO_HOOKS, CLAUDE_NO_MCP, CLAUDE_READ_TOOLS, CODEX_GARLIC_OFF, DIFF_LIMIT, GROK_MODEL, MARKER, PROMPT, failureReason, isReview, parseArgs, report, reviewers, run, sameHead, trimDiff, withDeletedFiles, withoutParentSession } from './review.mjs';
@@ -83,6 +83,13 @@ test('Grok은 같은 질문을 인자로 받고 읽기 도구만 쓰며, MCP·�
 
   const long = reviewers('가'.repeat(400_000), '/tmp/out.md')[2];
   assert.match(long.skip, /grok은 프롬프트를 인자로 받고/);
+});
+
+test('run은 리뷰어의 cwd에서 프로그램을 돌린다', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'review-cwd-'));
+  const result = await run({ name: 'pwd', vendor: 'xai', command: 'pwd', args: [], input: '', cwd: dir });
+  assert.equal(result.ok, true);
+  assert.equal(realpathSync(result.output.trim()), realpathSync(dir));
 });
 
 test('Grok이 깔려 있지 않으면 건너뛰고, 한도 예외 판정에서도 빼며, 리뷰하면 머지 조건에 센다', () => {

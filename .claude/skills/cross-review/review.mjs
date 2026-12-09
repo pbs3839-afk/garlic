@@ -282,8 +282,8 @@ async function main() {
   }
   const dir = mkdtempSync(path.join(tmpdir(), 'cross-review-'));
   const grokCopy = path.join(dir, 'grok-copy');
-  git('worktree', 'add', '--detach', '--quiet', grokCopy, 'HEAD');
   try {
+    git('worktree', 'add', '--detach', '--quiet', grokCopy, 'HEAD');
     const results = await Promise.all(reviewers(text, path.join(dir, 'codex.md'), grokCopy).map((reviewer) => run(reviewer)));
     const body = report({ head, results, cut });
     process.stdout.write(body);
