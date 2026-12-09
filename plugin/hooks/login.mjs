@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 파일 수정 전 훅 전용 로그인. 브라우저로 한 번 로그인해서 경로 확인만 되는 토큰(scope=claims)을 ~/.garlic/credentials.json에 둔다.
+// 파일 수정 전 훅 전용 로그인. 브라우저로 한 번 로그인해서 경로 확인과 바뀐 소식만 되는 토큰(scope=claims)을 ~/.garlic/credentials.json에 둔다.
 // 설계는 docs/agent-login.md의 "훅의 자격" 안 C다. garlic:login 스킬이 이 파일을 돌린다.
 //
 //   node login.mjs --server <origin>   이 저장소의 Garlic 서버에 로그인한다. <origin>은 사람이 맞다고 확인한 서버 주소다.
@@ -117,8 +117,21 @@ export async function login({
     }, fetchFn);
 
     const entry = { origin, clientId, ...issued };
-    const before = find(env, resource);
-    await withLock(env, Date.now() + REQUEST_MS, async () => save(env, resource, entry));
+    let before;
+    try {
+      before = await withLock(env, Date.now() + REQUEST_MS, async () => {
+        const old = find(env, resource);
+        save(env, resource, entry);
+        return old;
+      });
+    } catch (error) {
+      // 받은 토큰을 저장하지 못했다. 어디에도 남지 않는 연결이 30일 살아 있지 않게 바로 끊는다.
+      await revokeQuietly(origin, issued.refreshToken, clientId, fetchFn);
+      const why = error?.code === 'ELOCKED'
+        ? '다른 Garlic 훅이 자격 파일을 쓰는 중이라 잠금을 잡지 못했다'
+        : `자격 파일(${credentialsFile(env)})에 쓰지 못했다(${error?.code ?? error?.name ?? '알 수 없는 오류'})`;
+      throw new LoginError(`${why}. 받은 토큰은 저장하지 않고 끊었다. 잠시 뒤 다시 로그인한다.`);
+    }
     if (before) {
       await revokeQuietly(origin, before.refreshToken, before.clientId, fetchFn); // 다시 로그인했으면 옛 연결을 끊는다.
     }

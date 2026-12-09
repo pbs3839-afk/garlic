@@ -2,8 +2,8 @@
 // GitHub Actions(.github/workflows/uptime.yml)가 5분마다 돌린다. 저장소가 공개라 실행 기록에는 응답 코드만 찍는다.
 // 실행 결과는 "마지막으로 알린 상태"다. 멈췄다고 알렸으면(또는 이미 알려 둔 상태면) 실패(1)로 끝나고, 다음 실행이 그걸 읽는다.
 // 알리는 데 실패하면 직전 상태를 그대로 남겨, 다음 실행이 다시 알린다.
-import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+import { readFileSync, realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const WEBHOOK = /^https:\/\/(discord|discordapp)\.com\/api\/webhooks\//;
 const WORKFLOW = 'uptime.yml';
@@ -119,7 +119,8 @@ export async function run({ env, fetch, wait, log, now, mcpJson, probeOptions = 
 
 // 이 스크립트가 예상하지 못한 예외로 죽으면 health 스텝을 실패로 두지 않는다. 실패는 "멈췄다고 알렸다"는 뜻이라서다.
 // 대신 실행 화면에 오류 표시만 남긴다.
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// 저장소 경로가 심볼릭 링크여도 직접 실행을 알아보도록 실제 경로끼리 견준다.
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   try {
     process.exitCode = await run({
       env: process.env,
