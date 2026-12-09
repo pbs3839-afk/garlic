@@ -107,7 +107,13 @@ public class LogWorkTool {
 		record Done(long id, ClaimDto released) {
 		}
 		long now = this.clock.millis();
+		boolean releasing = branch != null && !keepClaim;
 		Done done = this.transaction.execute(tx -> {
+			if (releasing) {
+				// 표시를 풀 것이면 기록을 넣기 전에 claim_area와 같은 잠금을 먼저 잡는다. 기록이 프로젝트 줄에 건 공유
+				// 잠금을 나중에 배타 잠금으로 올리다 claim_area와 서로 기다리는 일이 없게 한다.
+				this.claims.lockProject(project);
+			}
 			this.limits.forAgent(DailyLimits.Kind.LOGS, since -> this.logs.countCreatedSince(project, since));
 			if (taskId != null) {
 				this.myTasks.requireTaken(project, caller.member(), taskId);
@@ -120,7 +126,7 @@ public class LogWorkTool {
 			}
 			long logId = this.logs.insert(new NewLogDto(project, caller.member(), role, tool, summary, changed,
 					nextRole, handoffNote, branch, pr, ids, now, taskId));
-			ClaimDto mine = (branch == null || keepClaim) ? null
+			ClaimDto mine = !releasing ? null
 					: this.claims.liveMine(project, caller.member(), branch, now).orElse(null);
 			if (mine != null && this.claims.release(project, mine.id(), caller.member(), "done", logId, now) == 0) {
 				mine = null;

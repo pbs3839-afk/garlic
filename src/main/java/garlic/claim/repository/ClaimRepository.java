@@ -140,9 +140,18 @@ public class ClaimRepository {
 		return this.claims.existsByIdAndProject(id, project);
 	}
 
+	/**
+	 * 표시를 바꾸기 전에 프로젝트 줄을 잠근다. 등록과 풀기가 모두 이 잠금을 먼저 잡아서, 등록이 읽은 내 표시를 그 사이에
+	 * 남이 풀지 못한다. 묶음이 끝날 때까지 잡고 있다.
+	 */
+	@Transactional
+	public void lockProject(String project) {
+		native_(ClaimSql.LOCK_PROJECT, project).getResultList();
+	}
+
 	@Transactional
 	public void prepare(String project, long now) {
-		native_(ClaimSql.LOCK_PROJECT, project).getResultList();
+		lockProject(project);
 		native_(ClaimSql.SWEEP_EXPIRED, now, project, now).executeUpdate();
 	}
 
@@ -180,13 +189,17 @@ public class ClaimRepository {
 		return this.claims.extend(id, expiresAt, now, ClaimRules.LIFE_HOURS * ClaimRules.HOUR);
 	}
 
+	/** 표시를 푼다. claim_area와 같은 프로젝트 잠금을 잡고 푼다. */
 	@Transactional
 	public int release(String project, long id, String by, String reason, Long logId, long now) {
+		lockProject(project);
 		return this.claims.release(project, id, by, reason, logId, now);
 	}
 
+	/** 사람이 화면에서 표시를 푼다. claim_area와 같은 프로젝트 잠금을 잡고 푼다. */
 	@Transactional
 	public int forceRelease(String project, long id, String by, long now) {
+		lockProject(project);
 		return this.claims.forceRelease(project, id, by, now);
 	}
 
