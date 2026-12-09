@@ -58,27 +58,32 @@ Codex와 Gemini CLI의 추가 단계(README 97~98행)도 같다. 저장소 신�
 
 ### 3. 프로그램별 MCP 설정
 
-저장소에 Garlic 파일이 있는 경우(이 저장소, `init-project`로 만든 저장소)와 없는 경우를 나눈다.
+저장소에 Garlic 파일이 있는 경우와 없는 경우를 나눈다. 네 프로그램의 파일이 모두 있는 것은 이 저장소뿐이다. `init-project`로 만든 저장소에는 `.mcp.json`, `.claude/settings.json`, `.claude/rules/garlic.md`, `.claude/agents/`만 있다(`init-project` 스킬의 "만드는 파일"). 그리고 v1 명령(`plugin/setup/setup.mjs`)은 이 저장소에만 있다. 그래서 v1은 이 저장소만 다루고, 다른 저장소는 v2(npm)에서 다룬다.
 
 | | 저장소에 파일이 있을 때 | 없을 때(v2) |
 | --- | --- | --- |
-| Claude Code | `.mcp.json`이 있다. 쓰지 않는다. 처음 열 때 승인을 묻는다 | `claude mcp add --transport http --scope local garlic <주소>`. `~/.claude.json`의 이 폴더 항목에 들어간다 |
+| Claude Code | `.mcp.json`이 있다(이 저장소와 `init-project` 저장소). 쓰지 않는다. 처음 열 때 승인을 묻는다 | `claude mcp add --transport http --scope local garlic <주소>`. `~/.claude.json`의 이 폴더 항목에 들어간다 |
 | Codex | `.codex/config.toml`이 있다. 쓰지 않는다. 믿는 저장소에서만 읽는다 | `codex mcp add garlic --url <주소>`. `~/.codex/config.toml`에 들어간다 |
 | Gemini CLI | `.gemini/settings.json`이 있다. 쓰지 않는다. 믿는 폴더에서만 붙는다 | `gemini mcp add --transport http -s user garlic <주소>`. `~/.gemini/settings.json`에 들어간다 |
 | Grok Build | 터미널(TUI)은 `.mcp.json`과 `.cursor/mcp.json`을 같이 읽는다. Agents Window는 `.cursor/mcp.json`을 읽는다. 쓰지 않는다 | `grok mcp add --transport http garlic <주소>` |
 
 설정 파일을 직접 고치지 않고 각 프로그램의 CLI로 더한다. 합치는 일을 프로그램이 하므로 다른 항목을 지우지 않는다. 더하기 전에 `claude mcp get garlic`처럼 이미 있는지 본다. 같은 이름이 다른 주소로 있으면 바꾸지 않고 멈춘다.
 
-서버 주소를 설정에 직접 넣어 `GARLIC_SERVER`를 없앨 수 있나: 설정에는 이미 주소가 직접 들어 있다(네 파일, `plugin/plugin.test.mjs`가 같은지 본다). 하지만 `GARLIC_SERVER`를 그냥 빼면 안 된다. 이 값은 "저장소 밖에 사람이 따로 적어 둔 서버"라서, 누가 PR로 `.mcp.json`을 다른 서버로 바꾸면 훅과 `setup-check`가 그 차이를 잡는다. 지금의 `moved()`는 같은 프로젝트 키가 다른 서버로 옮겨 갔을 때만 잡고, 자격 파일이 비어 있거나 키까지 바뀌면 못 잡는다(`credentials.mjs`의 `moved`). 그때 훅은 새 서버로 "`garlic:login`으로 로그인한다"고 권한다(`claim-check.mjs`의 `missingLogin`). 그래서 아래처럼 고정값을 환경 변수 대신 파일로 옮긴다.
+v2의 열린 문제: Codex(`~/.codex/config.toml`), Gemini CLI(`-s user`), Grok Build는 사용자 전체 설정에 더하게 되어 모든 폴더에 붙는다. 두 프로젝트에 속한 사람은 둘째에서 같은 이름에 막히고, 첫 프로젝트의 서버가 다른 저장소에도 붙어 `brief`, `claim_area`, `log_work`가 엉뚱한 프로젝트로 간다. Claude Code만 `--scope local`이라 범위도 다르다. 후보는 이름을 `garlic-<키>`로 하는 것, Gemini CLI는 `-s project`(저장소의 `.gemini/settings.json`)로 하는 것, 사용자 전체 설정이 필요한 프로그램은 v2에서 빼는 것이다. v2 설계 때 정한다(갈림길 7).
+
+서버 주소를 설정에 직접 넣어 `GARLIC_SERVER`를 없앨 수 있나: 설정에는 이미 주소가 직접 들어 있다(네 파일, `plugin/plugin.test.mjs`가 같은지 본다). 하지만 `GARLIC_SERVER`를 그냥 빼면 안 된다. 이 값은 "저장소 밖에 사람이 따로 적어 둔 서버"라서, 누가 PR로 `.mcp.json`을 다른 서버로 바꿨을 때 사람이 대 보는 기준이다(README 5번, `setup-check` 2번, `init-project`의 `rules.md`). 코드가 이 값을 읽는 곳은 지금 두 곳뿐이다. `login.mjs`의 `confirmServer`(`--server`와 함께), `claim-check.mjs`의 `GARLIC_TOKEN` 길(`refuseToSend`). 사람 쪽 훅은 자격 파일이 비었을 때 `missingLogin`과 `moved()`만 본다. `moved()`는 같은 프로젝트 키가 다른 서버로 옮겨 갔을 때만 잡아서, 자격 파일이 비었거나 키까지 바뀌면 훅이 새 서버로 "`garlic:login`으로 로그인한다"고 권한다. 그래서 고정값을 환경 변수 대신 파일로 옮기고, 사람 쪽 훅에는 이 비교를 새로 더한다.
 
 #### 확인한 서버 (`~/.garlic/servers.json`)
 
-- 명령이 서버 확인에서 사람이 "y"라고 한 `{origin}/p/{키}/mcp`를 이 파일에 더한다. 비밀이 아니라 평문이다. 다른 항목은 두고 그 줄만 더한다. 명령 말고는 쓰지 않는다.
-- `GARLIC_SERVER`를 읽던 사람 쪽 확인(`login.mjs`의 `confirmServer`, `claim-check.mjs`와 `session-start.mjs`의 주소 경고, `setup-check` 2번)은 "`GARLIC_SERVER`가 있으면 그것, 없으면 이 파일"과 대 본다. 둘 다 있으면 둘 다 맞아야 한다. 저장소의 주소가 목록에 없으면 지금 `GARLIC_SERVER`가 다를 때와 같은 문장으로 멈추고 로그인을 권하지 않는다.
-- `GARLIC_TOKEN` 길(사람 없이 도는 실행)은 지금처럼 `GARLIC_SERVER`만 본다. 이 파일로 넓히지 않는다. `setup-check`도 두 길을 따로 본다.
-- 서버를 옮길 때(`docs/deploy.md`의 9번)는 "`GARLIC_SERVER`를 바꾼다" 대신 "명령을 다시 돌려 새 주소를 확인한다"가 된다. 옛 줄은 사람이 지운다.
+- 모양: `{ "프로젝트 키": "{origin}/p/{키}/mcp" }`. 키마다 값이 하나다. `GARLIC_SERVER`처럼 새 주소로 바꾸는 순간 옛 서버를 믿지 않는다. 덧붙이기만 하는 목록으로 두지 않는다. 옛 이름(DuckDNS 같은 것)을 남이 가져가도 옛 브랜치의 주소가 통과하지 않게 하기 위해서다.
+- 쓰는 곳: 명령의 서버 확인에서 사람이 "y"라고 했을 때, 그리고 `login.mjs`가 `--server`로 로그인에 성공했을 때(login 스킬의 지금 순서). 비밀이 아니라 평문이다.
+- 지키는 장치: `credentials.mjs`와 같은 함수로 읽고 쓴다. 내 것이 아닌 파일은 읽지 않고, 0600, 임시 파일과 rename, `withLock`. 에이전트가 쓰지 못하게 `.claude/settings.json`과 `init-project`의 설정 틀에 `Edit(~/.garlic/**)`, `Write(~/.garlic/**)` 거절을 더한다(지금은 `Read`만 막는다). 셸 명령으로 쓰는 것은 막지 못한다. 지금 `~/.garlic/credentials.json`과 같은 한계다.
+- 대 보는 규칙(하나로 정한다): 이 프로젝트 키에 대해 있는 기준(`GARLIC_SERVER`, 이 파일의 값, `--server`)을 모두 모은다. 하나도 없으면 주소를 알리고 멈춘다(지금 `confirmServer`와 같다). 있는 것은 모두 저장소의 주소와 같아야 한다. `--server`는 사람이 대화에서 확인한 값이라 지금처럼 받는다.
+- 새로 생기는 훅 동작: `claim-check.mjs`와 `session-start.mjs`가 사람 쪽 길에서도 이 규칙으로 대 본다. 기준이 있는데 다르면 "이 저장소의 Garlic 주소가 내가 확인한 서버와 다르다"고 알리고 로그인을 권하지 않는다. 기준이 하나도 없으면 지금처럼 로그인을 권한다(그 로그인이 주소를 묻는다).
+- `GARLIC_TOKEN` 길은 지금처럼 `GARLIC_SERVER`만 본다. 이 파일로 넓히지 않는다. `setup-check`도 두 길을 따로 본다.
+- 서버를 옮길 때(`docs/deploy.md`의 9번): 팀원이 명령을 다시 돌린다. 명령은 이 파일과 자격 파일에 같은 키의 옛 서버가 있으면 옛 주소와 새 주소를 나란히 보이고 묻는다. "y"면 옛 자격을 끊고(`revokeQuietly`) 자격 파일의 옛 항목을 지운 뒤 이 파일의 값을 바꾸고 새로 로그인한다. 그래야 `login()`의 `moved()` 확인에 걸리지 않는다.
 
-이렇게 하면 지금의 보호(저장소 밖의 고정값과 대 보기)는 그대로이고, 사람이 셸 설정 파일을 고치는 단계만 빠진다. 파일을 새로 하나 더 두는 것이 비용이다.
+이렇게 하면 저장소 밖의 고정값과 대 보는 보호는 남고(사람 쪽 훅에서는 오히려 새로 생긴다), 사람이 셸 설정 파일을 고치는 단계만 빠진다. 파일을 하나 더 두는 것이 비용이다.
 
 ### 4. 플러그인과 훅
 
@@ -160,7 +165,7 @@ A를 만든다면 이렇게 한다.
 
 - 만들기: 수락 화면(초대 수락 뒤의 연결 화면)이 `POST /api/projects/{키}/setup-codes`를 부른다. 세션과 CSRF 헤더, `SeatRepository.requireSeat`, `@ApiErrors.Applies`. 서버가 256비트 무작위 값을 만들어 답에 한 번만 싣고, SHA-256 해시만 둔다.
 - 묶음: 사람 한 명, 프로젝트 하나, 범위 `claims`. 사람마다 살아 있는 코드는 하나다. 새로 만들면 앞의 것은 끝난다.
-- 기한: 5분, 한 번만. 쓰면 바로 지운다.
+- 기한: 5분, 한 번만. 쓴 코드는 기한까지 "썼음"으로 남긴다. 같은 코드가 다시 오면 그 코드로 만든 연결을 끊는다(지금 인증 코드의 `code_reuse`와 같다, `AgentLoginService`). 설치 코드는 프로그램이나 PKCE에 묶이지 않아서, 훔친 사람이 먼저 쓰면 본인의 시도가 "다시 쓰임"이 되어 훔친 쪽 연결이 끊긴다. 명령은 이때 "누가 이 코드를 먼저 썼다. 연결을 끊었다. 화면에서 새 코드를 받는다"고 알린다.
 - 두는 곳: `PendingLogins`처럼 서버 메모리. 서버를 다시 띄우면 지워지고 사람은 화면에서 새로 받는다. 변경 파일이 필요 없다. 서버가 한 대라는 전제는 `TokenAttempts`와 같다.
 - 바꾸기: 명령이 코드를 인자로 받지 않고 붙여넣는 프롬프트로 받는 안을 기본으로 한다(셸 기록에 남지 않는다). 그러면 "명령 한 줄"에 붙여넣기 한 번이 더 붙는다. 인자로 받을지는 갈림길 4다. 명령은 `login.mjs`처럼 127.0.0.1 콜백 없이 동적 등록을 하고 `POST /oauth/token`에 새 grant(`urn:garlic:params:oauth:grant-type:setup-code`), 코드, `client_id`, `resource`를 보낸다. 서버는 받은 토큰이 `agent_logins`의 `claims` 연결 하나라는 것 말고는 지금의 훅 로그인과 같게 만든다. 받은 것은 `credentials.mjs`의 `save`로 쓴다.
 - 지금 장치와 맞물림:
@@ -175,7 +180,7 @@ A를 만든다면 이렇게 한다.
 ## 윈도우
 
 - 셸: 명령은 Node 스크립트 하나다. sh나 PowerShell 스크립트를 두지 않는다. 붙여넣는 한 줄은 `npx …`나 `node …`라 PowerShell, CMD, Git Bash에서 같다.
-- 프로그램 부르기: npm으로 깐 `codex`, `gemini`는 `.cmd`다. Node는 `.cmd`를 셸 없이 부르지 못한다(2024년 보안 수정 뒤 `EINVAL`). `PATHEXT`로 찾아 `.cmd`면 `cmd.exe /d /s /c`로 부른다. cmd는 `&`, `|`, `^`, `%`, `"` 같은 글자를 특별하게 읽는데 지금의 주소 검사(`target()`, `unsafeOrigin()`, `new URL`)는 이것을 거르지 않는다. 그래서 cmd로 넘기는 인자는 따로 허용 글자 목록(영문자, 숫자, `:/._-`)으로 검사하고, 벗어나면 부르지 않고 "손으로 이 명령을 돌린다"고 알린다. `login.mjs`의 `openBrowser`가 `cmd`의 `start` 대신 `rundll32`를 쓰는 것과 같은 이유다. Claude Code의 기본 설치는 `claude.exe`라 바로 부른다.
+- 프로그램 부르기: npm으로 깐 `codex`, `gemini`는 `.cmd`다. Node는 `.cmd`를 셸 없이 부르지 못한다(2024년 보안 수정 뒤 `EINVAL`). `PATHEXT`로 찾아 `.cmd`면 `cmd.exe /d /s /c`로 부른다. cmd는 `&`, `|`, `^`, `%`, `"` 같은 글자를 특별하게 읽는데 지금의 주소 검사(`target()`, `unsafeOrigin()`, `new URL`)는 이것을 거르지 않는다. 그래서 cmd로 넘기는 인자는 따로 허용 글자 목록(영문자, 숫자, `:/._-@`)으로 검사하고, 벗어나면 부르지 않고 "손으로 이 명령을 돌린다"고 알린다. `login.mjs`의 `openBrowser`가 `cmd`의 `start` 대신 `rundll32`를 쓰는 것과 같은 이유다. Claude Code의 기본 설치는 `claude.exe`라 바로 부르고, npm으로 깔아 `claude.cmd`면 같은 규칙으로 부른다(`garlic@garlic-team`의 `@` 때문에 허용 글자에 `@`를 넣었다).
 - 경로: `path.join`과 `os.homedir()`만 쓴다. 자격 폴더는 지금처럼 `HOME`이 없으면 `USERPROFILE`이다(`credentialsDir`).
 - 환경 변수: v1이 `GARLIC_SERVER`를 사람의 단계에서 빼므로 `setx`나 PowerShell 프로필을 다룰 일이 없다.
 - 파일 권한: `credentials.mjs`는 윈도우에서 chmod를 건너뛴다. `%USERPROFILE%` 아래 파일이 다른 사용자에게 막히는지는 확인 못 함.
@@ -202,8 +207,8 @@ v1(작게 쓸모 있는 것, 서버와 화면은 바꾸지 않는다):
 
 - `plugin/setup/setup.mjs`: 프로그램 찾기, 서버 확인, 계획과 한 번 확인, Claude Code 플러그인 설치, 훅 로그인(`login()`), 점검(`check.mjs`), 프로그램별 다음 할 일.
 - `plugin/hooks/check.mjs`: `setup-check` 1~5번을 옮긴 스크립트. 스킬은 이 스크립트를 부르게 바꾼다. 2번은 사람 길(`GARLIC_SERVER` 또는 확인한 서버)과 `GARLIC_TOKEN` 길(`GARLIC_SERVER`만)을 따로 본다.
-- 확인한 서버(`~/.garlic/servers.json`): `credentials.mjs` 옆에 읽고 쓰는 함수, `login.mjs`의 `confirmServer`, `claim-check.mjs`와 `session-start.mjs`의 주소 경고가 이 파일도 보게 한다.
-- `GARLIC_SERVER`를 사람이 넣는다고 가정하는 문서와 틀: `README.md`(온보딩과 "파일 수정 전 훅"의 토큰 문단), `plugin/skills/init-project/templates/rules.md`, `plugin/skills/init-project/SKILL.md`(사람에게 알릴 것), `plugin/skills/setup-check/SKILL.md`, `plugin/skills/login/SKILL.md`, `docs/agent-tools.md`, `docs/deploy.md`(서버 옮기기 9번).
+- 확인한 서버(`~/.garlic/servers.json`): `credentials.mjs`에 읽고 쓰는 함수, `login.mjs`의 `confirmServer`가 이 파일도 보게 하고 `--server` 로그인 성공 때 쓰게 한다. `claim-check.mjs`와 `session-start.mjs`의 사람 쪽 길에 주소 비교를 새로 더한다. `.claude/settings.json`과 `init-project`의 설정 틀에 `~/.garlic/**`의 `Edit`·`Write` 거절을 더한다. `init-project` 스킬의 `GARLIC_SERVER` 안내는 다른 저장소에 명령이 없는 동안(v2 전) 그대로 둔다.
+- `GARLIC_SERVER`를 사람이 넣는다고 가정하는 문서와 틀: `README.md`(온보딩과 "파일 수정 전 훅"의 토큰 문단), `plugin/skills/init-project/templates/rules.md`("`GARLIC_SERVER` 또는 확인한 서버"로, 두 길 모두 맞게), `plugin/skills/setup-check/SKILL.md`, `plugin/skills/login/SKILL.md`, `docs/agent-tools.md`, `docs/deploy.md`(서버 옮기기 9번).
 - 저장소에 Garlic 파일이 있을 때만 돈다. 없으면 "이 폴더에 Garlic 설정이 없다"고 멈춘다.
 - README의 온보딩을 "초대 수락 → 저장소 폴더에서 `node plugin/setup/setup.mjs` → 프로그램에서 로그인"으로 고치고, 영어 소개에 실제로 되는 만큼만 한 줄 넣는다. `docs/agent-tools.md`의 "팀원이 할 일"도 맞춘다.
 - `.github/workflows/test.yml`의 `hooks` 잡 목록에 새 시험을 더한다.
@@ -228,7 +233,8 @@ v2:
 - 비밀: 가짜 서버가 준 토큰 값이 출력, 오류, 가짜 CLI에 넘긴 인자 어디에도 없다.
 - 윈도우: `path.win32`로 경로를 만들고, `.cmd`를 찾으면 `cmd.exe /d /s /c`로 부르는지(가짜 실행기로 본다).
 - `check.mjs`: `setup-check` 스킬의 1~5번과 같은 결과를 내는지.
-- 확인한 서버: `.mcp.json`을 다른 서버·다른 키로 바꾸고 자격 파일이 빈 상태에서 훅과 `session-start`가 경고하고 로그인을 권하지 않는지. `GARLIC_SERVER`와 파일이 둘 다 있으면 둘 다 맞아야 하는지. `GARLIC_TOKEN` 길이 파일을 보지 않는지.
+- 확인한 서버: `.mcp.json`을 다른 서버·다른 키로 바꾸고 자격 파일이 빈 상태에서 훅과 `session-start`가 경고하고 로그인을 권하지 않는지. `GARLIC_SERVER`, 파일, `--server` 가운데 있는 것이 모두 맞아야 하는지. `GARLIC_TOKEN` 길이 파일을 보지 않는지. 값이 키마다 하나라 옛 주소를 믿지 않는지. 두 실행이 동시에 써도 줄이 사라지지 않는지(잠금). 서버 옮기기에서 옛 자격을 지운 뒤 새로 로그인되는지.
+- 일회용 코드(v2): 같은 코드가 두 번 오면 첫 연결이 끊기는지.
 - `plugin.test.mjs`: README의 명령과 스크립트 경로가 맞는지.
 
 사람이 실제 세션에서 볼 것:
@@ -247,6 +253,7 @@ v2:
 4. 일회용 코드를 넣을지와 받는 방법: v2에 A를 넣고 코드는 프롬프트로 받는다(추천) / 명령 인자로 받는다 / 넣지 않는다(브라우저 동의 한 번이 남는다).
 5. 설치 코드의 하루 한도: 메모리에서 사람마다 24시간 20개, 서버를 다시 띄우면 초기화(추천) / DB에 두고 변경 파일을 더한다.
 6. 할 일 #50(시작 안내와 README 정리)과 README를 같이 고칠지. 겹치는 곳이 README의 같은 절이다.
+7. v2에서 사용자 전체 설정에 더하는 프로그램(Codex, Gemini CLI, Grok Build)의 이름과 범위: `garlic-<키>` / 프로젝트 범위만 / v2에서 뺀다. v2 설계 때 정한다.
 
 ## 확인한 것과 못 한 것
 
