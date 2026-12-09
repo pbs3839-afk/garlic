@@ -224,26 +224,14 @@
 
 ## 화면 약속과 다른 곳
 
-`web/src/service/data/api.ts`의 `ServiceApi`와 다른 곳이다. 화면 세션이 이 표를 보고 맞춘다.
+`web/src/service/data/api.ts`의 `ServiceApi`와 서버가 아직 다른 곳이다. 로그인(`signInUrl`, `loginRefusal`), `Account.csrf`, 초대와 초대 수락, 주인 넘기기, 닫기와 다시 열기, `/api/projects/{키}/...`를 세션 쿠키로 부르는 것은 2026-12-09에 `api.ts`와 서버 컨트롤러를 맞춰 보니 같아서 표에서 뺐다. `overview.activity.day`는 서버가 UTC 0시로 주고 화면도 UTC로 읽는다(`home/HomeChart.tsx`).
 
 | 곳 | 화면 약속 | 서버 | 이유 |
 | --- | --- | --- | --- |
-| 로그인 | `signInWithGoogle()`이 계정을 돌려준다 | `/auth/google?next=`로 가는 링크. 돌아오면 `account()`를 부른다 | 구글 화면을 거쳐야 한다. 폼이 아니라 링크여야 한다 |
-| 로그인 실패 | | 서버가 짧은 HTML 쪽(로그인으로 돌아가는 링크)을 준다. 401은 `{error: "login_required"}` | 구글을 오가는 중이라 JSON을 줄 수 없다 |
-| `Account` | `me`, `spaces`, `projects` | 더해서 `csrf`(바꾸는 요청마다 `X-Garlic-Csrf`에 넣는다). `canCreate`는 2026-11-26에 뺐다 | CSRF 대책 |
-| `checkKey()` | 누구나 | 로그인한 사람 누구나(2026-11-26부터) | 누구나 프로젝트를 만든다 |
-| `ProjectSummary.spaceId` | `string` | game처럼 서버 명령으로 만든 프로젝트는 `null` | 옛 프로젝트는 공간이 없다 |
-| 공간 | `createSpace()` | 개인 공간은 처음 로그인할 때 서버가 만든다. `POST /api/spaces`는 없다 | 회사 로그인이 보류라 팀 공간을 만들 길이 없다 |
-| `invite()` | `Person`을 돌려준다 | `{ person, inviteUrl, expiresAt }`. `inviteUrl`은 이 답에만 있다 | 주인이 링크를 건네야 한다 |
-| 초대 수락 | 없다 | `/invite` 화면을 새로 둔다. `GET /api/invite`(`project`, `projectLabel`, `role`, `invitedBy`, `email`, `forMe`, `expiresAt`), `POST /api/invite/accept` | 초대받은 사람이 들어오는 길 |
-| `Person.id` | 한 가지 | `status`가 `invited`면 초대의 번호다. 자리 바꾸기에 쓰지 않고 취소에만 쓴다. 목록의 key는 `status`와 같이 쓴다. 초대한 사람의 `name`은 메일이다 | 자리와 초대가 다른 테이블이다 |
-| 주인 넘기기 | 없다 | `POST .../owner` `{ personId, typedKey }`. 답은 내 새 자리(승인자)가 든 `ProjectSummary` | 화면에서도 넘긴다 |
-| `changeRole()` | | `approver`, `member`만 | |
-| `Connection.tool` | 처음 부른 도구 | 늘 `null`. 마지막으로 쓴 때(`lastCallAt`)만 적는다 | 1분에 한 번만 DB에 쓴다 |
-| `overview.activity.day` | 이 컴퓨터의 0시 | UTC 0시 | 서버는 사람의 시간대를 모른다 |
-| 승인, 항목, 작업 기록 | 관리 토큰 | `/api/projects/{키}/...`(`reviews`, `items`, `logs`, `claims`)를 세션 쿠키로 부른다. 바꾸는 요청에 `X-Garlic-Csrf`를 넣는다 | 읽기는 팀원도 열린다. 바꾸기는 승인자와 주인만이고 팀원은 403 `approver_only`다(결정 #28). 그 프로젝트에 자리가 없으면 404다. 2026-11-25 전에는 옛 승인 주소(`/p/{키}/admin/api/...`)를 세션 쿠키로 불렀다(할 일 #6, #42) |
-| 바꾸는 요청 | | 모두 `X-Garlic-Csrf` 헤더와 `credentials: 'same-origin'` | 세션 쿠키 |
-| `close` | 있다 | 만들지 않았다. 설정 바꾸기(`PATCH .../`)와 바뀐 기록은 2026-11-18에 만들었다 | 이번 범위는 로그인, 만들기, 고르기, 초대다 |
+| `Connection.tool` | 부른 도구 이름. 가짜 구현은 채운다 | 늘 `null`. 마지막으로 쓴 때(`lastCallAt`)만 적는다(`AgentTokenService`) | 1분에 한 번만 DB에 쓴다 |
+| `weekly()`, 다른 프로젝트에서 파트와 분류 복사(`copyFrom`) | 있다 | 없다. 진짜 구현의 `missing`(`SERVER_MISSING`)에 넣어 화면이 부르지 않는다 | 아직 만들지 않았다 |
+| `ProjectSummary.waiting` | 가짜 구현만 채운다. 화면은 쓰지 않는다 | 없다(`ProjectSummaryResponse`) | 목록마다 검토 수를 세지 않는다 |
+| 반려 이유 | 반려할 때 이유 칸이 있다 | 반려 요청(`ReviewStampRequest`)에 이유가 없다. 화면은 보내지 않는다고 알린다 | 정할 것 16 |
 
 ## 옮기는 순서
 
