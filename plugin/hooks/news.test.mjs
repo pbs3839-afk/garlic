@@ -151,6 +151,14 @@ test('옛 모양(숫자) 칸을 읽고, 7일 넘게 쓰지 않은 칸은 지운�
   assert.equal(saved[NEWS].since, 3000);
   writeSince(ENV(), NEWS, undefined, 4000, now + 30 * day);
   assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(store, 'utf8'))), [NEWS]);
+  // 옛 모양의 다른 서버 칸은 지우지 않고 새 모양으로 바꾼다.
+  const OTHER = 'http://other:2/p/x/claims/news';
+  fs.writeFileSync(store, JSON.stringify({ [NEWS]: 500, [OTHER]: 700, broken: 'x' }));
+  writeSince(ENV(), NEWS, 'a', 5000, now);
+  const migrated = JSON.parse(fs.readFileSync(store, 'utf8'));
+  assert.deepEqual(migrated[OTHER], { since: 700, at: now });
+  assert.deepEqual(migrated[NEWS], { since: 5000, at: now });
+  assert.equal(migrated.broken, undefined);
   // 파일은 자격 파일과 같은 폴더를 쓴다.
   assert.equal(storeFile({ HOME: '/home/kim' }), path.join('/home/kim', '.garlic', 'news.json'));
 });

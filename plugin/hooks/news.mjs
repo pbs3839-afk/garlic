@@ -66,8 +66,11 @@ export function writeSince(env, url, session, now, at = Date.now()) {
   const file = storeFile(env);
   const all = readStore(env);
   for (const [key, value] of Object.entries(all)) {
-    if (typeof value !== 'object' || value === null || !Number.isFinite(value.at) || at - value.at > KEEP_MS) {
-      delete all[key]; // 옛 모양의 칸도 여기서 새 모양으로 다시 쓴다.
+    if (Number.isSafeInteger(value)) {
+      // 옛 모양(숫자만 적힌 칸)은 다른 서버의 칸일 수 있어 지우지 않고 새 모양으로 바꾼다. 언제 썼는지 몰라 지금 쓴 것으로 친다.
+      all[key] = { since: value, at };
+    } else if (typeof value !== 'object' || value === null || !Number.isFinite(value.at) || at - value.at > KEEP_MS) {
+      delete all[key];
     }
   }
   all[url] = { since: now, at };
