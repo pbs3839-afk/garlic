@@ -69,14 +69,31 @@ export function trimDiff(diff, limit = DIFF_LIMIT) {
 }
 
 export const AGY_NOTE = '터미널 명령은 쓰지 않는다. 파일은 파일 읽기 도구로만 읽는다.';
-export const GROK_MODEL = 'grok-build';
-export const GROK_READ_ONLY = ['--sandbox', 'read-only', '--allow', 'Read', '--allow', 'Grep', '--deny', 'Edit', '--deny', 'Bash', '--deny', 'MCPTool', '--deny', 'WebFetch', '--deny', 'WebSearch', '--disable-web-search', '--no-subagents', '--no-memory', '--no-auto-update'];
+export const GROK_MODEL = 'grok-4.7';
+export const GROK_READ_TOOLS = 'read_file,grep,glob,list_dir';
+export const GROK_READ_ONLY = ['--tools', GROK_READ_TOOLS, '--disallowed-tools', 'search_tool,use_tool', '--sandbox', 'read-only', '--deny', 'Edit', '--deny', 'Bash', '--deny', 'MCPTool', '--deny', 'WebFetch', '--deny', 'WebSearch', '--disable-web-search', '--no-subagents', '--no-memory', '--no-auto-update', '--reasoning-effort', 'medium', '--output-format', 'streaming-json'];
+export function grokFinalText(jsonl) {
+  let text = '';
+  for (const line of jsonl.split('\n')) {
+    let event;
+    try { event = JSON.parse(line); } catch { continue; }
+    if (event.type === 'tool_call') text = '';
+    if (event.type === 'text' && typeof event.data === 'string') text += event.data;
+  }
+  return text;
+}
+
 export const GROK_NO_EXTRAS = {
   GROK_CLAUDE_MCPS_ENABLED: '0',
   GROK_CURSOR_MCPS_ENABLED: '0',
   GROK_CLAUDE_HOOKS_ENABLED: '0',
   GROK_CURSOR_HOOKS_ENABLED: '0',
   GROK_CLAUDE_AGENTS_ENABLED: '0',
+  GROK_CLAUDE_SKILLS_ENABLED: '0',
+  GROK_CLAUDE_RULES_ENABLED: '0',
+  GROK_CURSOR_AGENTS_ENABLED: '0',
+  GROK_CURSOR_SKILLS_ENABLED: '0',
+  GROK_CURSOR_RULES_ENABLED: '0',
   GROK_WRITE_FILE: '0',
   GROK_SUBAGENTS: '0',
 };
@@ -123,6 +140,7 @@ export function reviewers(diff, outFile, grokCwd) {
       args: ['-p', agyPrompt, '--model', GROK_MODEL, ...GROK_READ_ONLY],
       env: { ...process.env, ...GROK_NO_EXTRAS },
       cwd: grokCwd,
+      finalText: grokFinalText,
       input: '',
       skip: tooLong ? `질문과 diff가 ${AGY_ARG_LIMIT}바이트를 넘어 명령 인자로 넘기지 않았다. grok은 프롬프트를 인자로 받고 macOS 인자 한도가 약 1MB다.` : undefined,
     },
@@ -238,8 +256,9 @@ export function run(reviewer, timeoutMs = TIMEOUT_MS) {
     child.on('error', (error) => finish({ ok: false, output: error.message }));
     child.on('close', (code) => {
       if (timedOut) return finish({ ok: false, output: `${Math.round(timeoutMs / 60000)}분 안에 끝나지 않아 멈췄다.` });
-      if (code !== 0) return finish({ ok: false, output: `${stderr}\n${stdout}` });
-      const text = reviewer.outFile ? readIfExists(reviewer.outFile) : stdout;
+      const said = reviewer.finalText ? reviewer.finalText(stdout) : stdout;
+      if (code !== 0) return finish({ ok: false, output: `${stderr}\n${said}` });
+      const text = reviewer.outFile ? readIfExists(reviewer.outFile) : said;
       finish({ ok: text.trim().length > 0, output: text.trim() ? text : stderr });
     });
     child.stdin.end(reviewer.input);
@@ -299,8 +318,7 @@ async function main() {
     const grok = list.find((reviewer) => reviewer.vendor === 'xai');
     grok.skip ??= grokOff(process.env, onPath('grok'));
     if (!grok.skip) {
-      spawnSync('git', ['worktree', 'prune']);
-      const added = spawnSync('git', ['worktree', 'add', '--detach', '--quiet', grokCopy, head], { encoding: 'utf8' });
+      const added = spawnSync('git', ['-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '--detach', '--quiet', grokCopy, head], { encoding: 'utf8' });
       if (added.status !== 0) grok.skip = `Grok을 돌릴 임시 폴더를 만들지 못해 건너뛰었다: ${added.stderr.trim()}`;
     }
     const results = await Promise.all(list.map((reviewer) => run(reviewer)));

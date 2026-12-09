@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { AGY_ARG_LIMIT, AGY_NOTE, CLAUDE_EFFORT, CLAUDE_MODEL, CLAUDE_NO_HOOKS, CLAUDE_NO_MCP, CLAUDE_READ_TOOLS, CODEX_GARLIC_OFF, DIFF_LIMIT, GROK_MODEL, GROK_SWITCH, MARKER, PROMPT, failureReason, grokOff, isReview, parseArgs, report, reviewers, run, sameHead, trimDiff, withDeletedFiles, withoutParentSession } from './review.mjs';
+import { AGY_ARG_LIMIT, AGY_NOTE, CLAUDE_EFFORT, CLAUDE_MODEL, CLAUDE_NO_HOOKS, CLAUDE_NO_MCP, CLAUDE_READ_TOOLS, CODEX_GARLIC_OFF, DIFF_LIMIT, GROK_MODEL, GROK_SWITCH, MARKER, PROMPT, failureReason, grokFinalText, grokOff, isReview, parseArgs, report, reviewers, run, sameHead, trimDiff, withDeletedFiles, withoutParentSession } from './review.mjs';
 
 test('옵션을 읽고 모르는 옵션이나 값 없는 옵션은 거절한다', () => {
   assert.deepEqual(parseArgs([]), { pr: null, base: null, post: true });
@@ -79,9 +79,10 @@ test('Grok은 같은 질문을 인자로 받고 읽기 도구만 쓰며, MCP·�
   assert.ok(after('--model', GROK_MODEL));
   assert.match(GROK_MODEL, /^grok-/);
   for (const tool of ['Edit', 'Bash', 'MCPTool', 'WebFetch', 'WebSearch']) assert.ok(after('--deny', tool), tool);
-  for (const tool of ['Read', 'Grep']) assert.ok(after('--allow', tool), tool);
+  assert.ok(after('--tools', 'read_file,grep,glob,list_dir'));
+  assert.ok(after('--disallowed-tools', 'search_tool,use_tool'));
   for (const flag of ['--disable-web-search', '--no-subagents', '--no-memory', '--no-auto-update']) assert.ok(grok.args.includes(flag), flag);
-  for (const name of ['GROK_CLAUDE_MCPS_ENABLED', 'GROK_CURSOR_MCPS_ENABLED', 'GROK_CLAUDE_HOOKS_ENABLED', 'GROK_CURSOR_HOOKS_ENABLED', 'GROK_CLAUDE_AGENTS_ENABLED', 'GROK_WRITE_FILE', 'GROK_SUBAGENTS']) assert.equal(grok.env[name], '0', name);
+  for (const name of ['GROK_CLAUDE_MCPS_ENABLED', 'GROK_CURSOR_MCPS_ENABLED', 'GROK_CLAUDE_HOOKS_ENABLED', 'GROK_CURSOR_HOOKS_ENABLED', 'GROK_CLAUDE_AGENTS_ENABLED', 'GROK_CLAUDE_SKILLS_ENABLED', 'GROK_CLAUDE_RULES_ENABLED', 'GROK_CURSOR_AGENTS_ENABLED', 'GROK_CURSOR_SKILLS_ENABLED', 'GROK_CURSOR_RULES_ENABLED', 'GROK_WRITE_FILE', 'GROK_SUBAGENTS']) assert.equal(grok.env[name], '0', name);
 
   const long = reviewers('가'.repeat(400_000), '/tmp/out.md')[2];
   assert.match(long.skip, /grok은 프롬프트를 인자로 받고/);
@@ -97,6 +98,23 @@ test('Grok은 깔려 있고 사람이 켰을 때만 돌고, 아니면 깔려 있
     assert.match(failureReason(skip, 'xai'), /깔려 있지 않거나 꺼져 있어 건너뛰었다/);
     assert.match(report({ head: 'abc123', cut: false, results: [skipped(skip)] }), new RegExp(GROK_SWITCH));
   }
+});
+
+test('Grok의 답은 마지막 도구 호출 뒤의 글만 쓴다', () => {
+  const events = [
+    { type: 'text', data: '코드를 읽겠습니다.' },
+    { type: 'tool_call', toolName: 'read_file' },
+    { type: 'text', data: '확인합니다.' },
+    { type: 'tool_call', toolName: 'grep' },
+    { type: 'thought', data: '생각' },
+    { type: 'text', data: '[보통] a.mjs:1 - 지적' },
+    { type: 'text', data: '\n[낮음] b.mjs:2 - 지적' },
+    { type: 'end', stopReason: 'end_turn' },
+  ];
+  const answer = grokFinalText(`${events.map((event) => JSON.stringify(event)).join('\n')}\n깨진 줄`);
+  assert.equal(answer, '[보통] a.mjs:1 - 지적\n[낮음] b.mjs:2 - 지적');
+  assert.ok(isReview(answer));
+  assert.equal(grokFinalText('json이 아닌 출력'), '');
 });
 
 test('run은 리뷰어의 cwd에서 프로그램을 돌린다', async () => {
