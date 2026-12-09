@@ -8,12 +8,15 @@
 2. 수락 화면에 나온 명령 한 줄을 터미널에 붙여넣는다.
 3. 쓰는 프로그램에서 로그인 버튼을 한 번 누른다.
 
-먼저 결론: 셋까지 줄이려면 v1(저장소 안의 스크립트)과 v2(npm 패키지, 수락 화면의 명령, 일회용 코드)가 모두 있어야 한다. v1만으로는 "저장소를 받은 폴더에서 명령 한 줄, 프로그램에서 로그인 한 번"까지 간다. 프로그램이 스스로 묻는 신뢰 확인(Claude Code의 서버 승인, Codex·Gemini CLI의 폴더와 훅 신뢰)은 명령이 대신하지 않는다. 대신하려면 그 프로그램의 보안 확인을 건너뛰어야 하기 때문이다. 그래서 Codex와 Gemini CLI는 3단계 안에 "믿는다" 한두 번이 더 남는다.
+대상(2026-12-09 사람이 정함): 새 흐름은 Claude Code와 Cursor(Grok Build)만 다룬다. Cursor는 2026-11-30에 Grok Build로 이름이 바뀌었고(`docs/agent-tools.md`), 터미널(`grok`)과 데스크톱 앱(Agents Window) 두 얼굴이 있다. Codex와 Gemini CLI는 지금 방식 그대로 둔다. 저장소의 `.codex/`, `.gemini/` 파일과 README의 Codex·Gemini CLI 안내, `docs/agent-tools.md`의 해당 절은 고치지 않고, 명령도 그 둘을 건드리지 않는다.
+
+먼저 결론: 셋까지 줄이려면 v1(저장소 안의 스크립트)과 v2(npm 패키지, 수락 화면의 명령, 일회용 코드)가 모두 있어야 한다. v1만으로는 "저장소를 받은 폴더에서 명령 한 줄, 프로그램에서 로그인 한 번"까지 간다. 프로그램이 스스로 묻는 신뢰 확인(Claude Code의 서버 승인, Grok Build의 `/hooks-trust`)은 명령이 대신하지 않는다. 대신하려면 그 프로그램의 보안 확인을 건너뛰어야 하기 때문이다. 그래서 Grok Build는 3단계 안에 "믿는다" 한 번이 더 남는다.
 
 ## 정해진 것
 
 사용자가 요청에서 정한 것이다.
 
+- 대상은 Claude Code와 Cursor(Grok Build)다. Codex와 Gemini CLI는 지금 방식 그대로 둔다.
 - 기존 로그인·토큰·보안 장치를 약하게 하지 않는다. 검사를 건너뛰는 선택지(`--yes` 같은 것)를 두지 않는다.
 - 토큰과 비밀 값을 명령줄 인자, 로그, 설정 파일의 평문에 남기지 않는다. 훅 자격은 지금처럼 `credentials.mjs`가 `~/.garlic/credentials.json`(0600)에 둔다.
 - 사용자 홈 폴더의 다른 프로그램 설정은 무엇을 바꾸는지 보여 주고 확인받은 뒤에만 바꾼다. 이미 있는 설정 파일은 덮어쓰지 않고 합친다.
@@ -31,11 +34,11 @@
 | 2. 링크를 열고 초대받은 메일로 로그인해 수락한다 | 수락하는 사람이 초대받은 사람인지 서버가 본다 | 못 한다. 새 3단계의 1번으로 남는다 |
 | 3. `GARLIC_SERVER`를 넣고 터미널을 새로 연다 | 두 가지 용도다. ① `login.mjs`가 처음 보는 서버에 로그인하지 않게 하는 확인(`confirmServer`). ② `claim-check.mjs`가 `GARLIC_TOKEN`을 보낼 서버를 정하는 것 | 대신한다. 다만 이 값은 ③ 사람과 훅이 저장소의 주소를 대 보는 고정값("확인한 서버")이기도 하다(README, `setup-check`, `init-project`의 `rules.md`, `docs/agent-tools.md`). ①과 ③은 명령이 "맞습니까?"에서 사람이 맞다고 한 주소를 `~/.garlic/servers.json`에 적어 대신한다(아래 "확인한 서버"). ②는 사람 없이 도는 실행에만 필요해서 그대로 둔다 |
 | 4. `claude plugin install garlic@garlic-team --scope project` | 저장소 설정(`.claude/settings.json`)은 플러그인을 켜기만 하고 내려받지 않는다 | 대신한다. Claude Code가 깔려 있으면 명령이 같은 CLI를 부른다 |
-| 5. Claude Code에서 `.mcp.json` 서버를 승인하고 `/mcp`에서 로그인한다. Codex·Gemini CLI·Cursor는 방법이 다르다 | 승인은 Claude Code가 저장소의 서버를 처음 쓸 때 묻는 보안 확인이다. 로그인 토큰은 각 프로그램이 받아 보관한다 | 승인은 못 한다(아래 "하지 않는 것"). 로그인은 Claude Code와 Codex만 셸 명령(`claude mcp login garlic`, `codex mcp login garlic`)이 있어서 명령이 이어서 띄울 수 있다. Gemini CLI와 Grok Build는 프로그램 안에서만 된다 |
+| 5. Claude Code에서 `.mcp.json` 서버를 승인하고 `/mcp`에서 로그인한다. Cursor(Grok Build)는 방법이 다르다 | 승인은 Claude Code가 저장소의 서버를 처음 쓸 때 묻는 보안 확인이다. 로그인 토큰은 각 프로그램이 받아 보관한다 | 승인은 못 한다(아래 "하지 않는 것"). 로그인은 Claude Code만 셸 명령(`claude mcp login garlic`)이 있어서 명령이 이어서 띄울 수 있다. Grok Build는 프로그램 안에서만 된다 |
 | 6. `garlic:login` 스킬로 훅 로그인, `garlic:setup-check` 스킬로 점검 | 훅은 프로그램의 MCP 토큰을 꺼내 쓰지 못해서 따로 로그인한다(`docs/agent-login.md`의 "훅의 자격" 안 C) | 대신한다. `login.mjs`의 `login()`을 그대로 부른다. 점검은 `setup-check`의 1~5번(파일, 자격, Node·git, 두 훅)만 셸에서 된다. 6~7번(`brief`, `list_settings`)은 MCP 도구라 프로그램 안에서만 된다 |
 | 7. 일은 Cursor에서 하고, 같은 브랜치에 에이전트 둘을 돌리지 않는다 | 이 저장소의 작업 방식이다 | 설정할 것이 없다. 명령이 마지막에 한 줄로 알린다 |
 
-Codex와 Gemini CLI의 추가 단계(README 97~98행)도 같다. 저장소 신뢰와 훅 신뢰는 프로그램이 묻는 것이라 명령이 대신하지 않고, 로그인은 Codex만 셸에서 된다.
+Codex와 Gemini CLI의 단계(README 95~98행)는 이번에 고치지 않는다.
 
 ## 명령이 하는 일
 
@@ -43,7 +46,7 @@ Codex와 Gemini CLI의 추가 단계(README 97~98행)도 같다. 저장소 신�
 
 ### 1. 깔린 프로그램 찾기
 
-`PATH`에서 `claude`, `codex`, `gemini`, `grok`을 찾고 `--version`을 10초 제한으로 부른다. 윈도우는 `PATHEXT`로 `.exe`, `.cmd`를 찾는다(아래 "윈도우"). Grok Build의 데스크톱 앱(Agents Window)은 CLI가 아니라 찾지 못할 수 있다. 데스크톱 앱이 깔렸는지 알아내는 방법은 문서에 없어서 확인 못 함이다. 찾지 못한 프로그램은 표에 "없음"으로 적고 건너뛴다.
+`PATH`에서 `claude`와 `grok`을 찾고 `--version`을 10초 제한으로 부른다. 윈도우는 `PATHEXT`로 `.exe`, `.cmd`를 찾는다(아래 "윈도우"). Grok Build의 데스크톱 앱(Agents Window)은 CLI가 아니라 찾지 못할 수 있다. 데스크톱 앱이 깔렸는지 알아내는 방법은 문서에 없어서 확인 못 함이다. 찾지 못한 프로그램은 표에 "없음"으로 적고 건너뛴다.
 
 ### 2. 서버 주소 확인과 계획
 
@@ -58,20 +61,18 @@ Codex와 Gemini CLI의 추가 단계(README 97~98행)도 같다. 저장소 신�
 
 ### 3. 프로그램별 MCP 설정
 
-저장소에 Garlic 파일이 있는 경우와 없는 경우를 나눈다. 네 프로그램의 파일이 모두 있는 것은 이 저장소뿐이다. `init-project`로 만든 저장소에는 `.mcp.json`, `.claude/settings.json`, `.claude/rules/garlic.md`, `.claude/agents/`만 있다(`init-project` 스킬의 "만드는 파일"). 그리고 v1 명령(`plugin/setup/setup.mjs`)은 이 저장소에만 있다. 그래서 v1은 이 저장소만 다루고, 다른 저장소는 v2(npm)에서 다룬다.
+저장소에 Garlic 파일이 있는 경우와 없는 경우를 나눈다. `.mcp.json`과 `.cursor/mcp.json`이 둘 다 있는 것은 이 저장소뿐이다. `init-project`로 만든 저장소에는 `.mcp.json`, `.claude/settings.json`, `.claude/rules/garlic.md`, `.claude/agents/`만 있다(`init-project` 스킬의 "만드는 파일"). 그리고 v1 명령(`plugin/setup/setup.mjs`)은 이 저장소에만 있다. 그래서 v1은 이 저장소만 다루고, 다른 저장소는 v2(npm)에서 다룬다.
 
 | | 저장소에 파일이 있을 때 | 없을 때(v2) |
 | --- | --- | --- |
 | Claude Code | `.mcp.json`이 있다(이 저장소와 `init-project` 저장소). 쓰지 않는다. 처음 열 때 승인을 묻는다 | `claude mcp add --transport http --scope local garlic <주소>`. `~/.claude.json`의 이 폴더 항목에 들어간다 |
-| Codex | `.codex/config.toml`이 있다. 쓰지 않는다. 믿는 저장소에서만 읽는다 | `codex mcp add garlic --url <주소>`. `~/.codex/config.toml`에 들어간다 |
-| Gemini CLI | `.gemini/settings.json`이 있다. 쓰지 않는다. 믿는 폴더에서만 붙는다 | `gemini mcp add --transport http -s user garlic <주소>`. `~/.gemini/settings.json`에 들어간다 |
-| Grok Build | 터미널(TUI)은 `.mcp.json`과 `.cursor/mcp.json`을 같이 읽는다. Agents Window는 `.cursor/mcp.json`을 읽는다. 쓰지 않는다 | `grok mcp add --transport http garlic <주소>` |
+| Grok Build | 터미널(TUI)은 `.mcp.json`과 `.cursor/mcp.json`을 같이 읽는다. Agents Window는 `.cursor/mcp.json`을 읽는다. 쓰지 않는다. `init-project` 저장소에는 `.cursor/mcp.json`이 없어서 터미널만 `.mcp.json`으로 붙는다 | `grok mcp add --transport http garlic <주소>`(사용자 전체). 또는 터미널은 저장소의 `.mcp.json`을 같이 읽으므로 `init-project`가 만드는 파일 하나로 Claude Code와 같이 붙는다 |
 
 설정 파일을 직접 고치지 않고 각 프로그램의 CLI로 더한다. 합치는 일을 프로그램이 하므로 다른 항목을 지우지 않는다. 더하기 전에 `claude mcp get garlic`처럼 이미 있는지 본다. 같은 이름이 다른 주소로 있으면 바꾸지 않고 멈춘다.
 
-v2의 열린 문제: Codex(`~/.codex/config.toml`), Gemini CLI(`-s user`), Grok Build는 사용자 전체 설정에 더하게 되어 모든 폴더에 붙는다. 두 프로젝트에 속한 사람은 둘째에서 같은 이름에 막히고, 첫 프로젝트의 서버가 다른 저장소에도 붙어 `brief`, `claim_area`, `log_work`가 엉뚱한 프로젝트로 간다. Claude Code만 `--scope local`이라 범위도 다르다. 후보는 이름을 `garlic-<키>`로 하는 것, Gemini CLI는 `-s project`(저장소의 `.gemini/settings.json`)로 하는 것, 사용자 전체 설정이 필요한 프로그램은 v2에서 빼는 것이다. v2 설계 때 정한다(갈림길 7).
+v2의 열린 문제: Grok Build에 `grok mcp add`로 더하면 사용자 전체 설정(`~/.grok/config.toml`)이라 모든 폴더에 붙는다. 두 프로젝트에 속한 사람은 둘째에서 같은 이름에 막히고, 첫 프로젝트의 서버가 다른 저장소에도 붙어 `brief`, `claim_area`, `log_work`가 엉뚱한 프로젝트로 간다. 후보는 이름을 `garlic-<키>`로 하는 것, 저장소 파일(`.mcp.json`, `.cursor/mcp.json`)로만 붙이는 것이다. v2 설계 때 정한다(갈림길 7).
 
-서버 주소를 설정에 직접 넣어 `GARLIC_SERVER`를 없앨 수 있나: 설정에는 이미 주소가 직접 들어 있다(네 파일, `plugin/plugin.test.mjs`가 같은지 본다). 하지만 `GARLIC_SERVER`를 그냥 빼면 안 된다. 이 값은 "저장소 밖에 사람이 따로 적어 둔 서버"라서, 누가 PR로 `.mcp.json`을 다른 서버로 바꿨을 때 사람이 대 보는 기준이다(README 5번, `setup-check` 2번, `init-project`의 `rules.md`). 코드에서는 `login.mjs`의 `confirmServer`와, `GARLIC_TOKEN` 길의 `refuseToSend`(`claim-check.mjs`, `session-start.mjs`, `news.mjs`가 부른다)가 읽는다. 사람 쪽 길(자격 파일)의 훅은 이 값을 보지 않고 `missingLogin`과 `moved()`만 본다. `moved()`는 같은 프로젝트 키가 다른 서버로 옮겨 갔을 때만 잡아서, 자격 파일이 비었거나 키까지 바뀌면 훅이 새 서버로 "`garlic:login`으로 로그인한다"고 권한다. 그래서 고정값을 환경 변수 대신 파일로 옮기고, 사람 쪽 훅에는 이 비교를 새로 더한다.
+서버 주소를 설정에 직접 넣어 `GARLIC_SERVER`를 없앨 수 있나: 설정에는 이미 주소가 직접 들어 있다(저장소의 네 설정 파일, `plugin/plugin.test.mjs`가 같은지 본다). 하지만 `GARLIC_SERVER`를 그냥 빼면 안 된다. 이 값은 "저장소 밖에 사람이 따로 적어 둔 서버"라서, 누가 PR로 `.mcp.json`을 다른 서버로 바꿨을 때 사람이 대 보는 기준이다(README 5번, `setup-check` 2번, `init-project`의 `rules.md`). 코드에서는 `login.mjs`의 `confirmServer`와, `GARLIC_TOKEN` 길의 `refuseToSend`(`claim-check.mjs`, `session-start.mjs`, `news.mjs`가 부른다)가 읽는다. 사람 쪽 길(자격 파일)의 훅은 이 값을 보지 않고 `missingLogin`과 `moved()`만 본다. `moved()`는 같은 프로젝트 키가 다른 서버로 옮겨 갔을 때만 잡아서, 자격 파일이 비었거나 키까지 바뀌면 훅이 새 서버로 "`garlic:login`으로 로그인한다"고 권한다. 그래서 고정값을 환경 변수 대신 파일로 옮기고, 사람 쪽 훅에는 이 비교를 새로 더한다.
 
 #### 확인한 서버 (`~/.garlic/servers.json`)
 
@@ -89,9 +90,8 @@ v2의 열린 문제: Codex(`~/.codex/config.toml`), Gemini CLI(`-s user`), Grok 
 ### 4. 플러그인과 훅
 
 - Claude Code: `claude plugin install garlic@garlic-team --scope project`를 부른다. 마켓은 저장소의 `.claude/settings.json`에 이미 등록돼 있다. 설치돼 있으면(`claude plugin list`) 건너뛴다.
-- Codex: 훅은 저장소의 `.codex/hooks.json`이다. Codex가 `/hooks`에서 사람이 믿어야 돌린다. 명령은 믿게 하지 않고 "Codex를 열면 `/hooks`에서 Garlic 훅 셋을 믿는다"고 알린다. Codex 플러그인으로 훅을 묶는 길은 문서에 "Hooks are supported only for plugins installed manually in Codex desktop"이라 CLI에는 쓰지 않는다.
-- Gemini CLI: 훅은 저장소의 `.gemini/settings.json`이다. 처음 보는 훅이면 Gemini CLI가 경고한다. 명령은 알리기만 한다. 다른 저장소용으로는 Gemini 확장(`gemini extensions install`, 확장의 `hooks/hooks.json`)이 후보다(v2 뒤).
-- Grok Build: 훅 연결 파일이 없다(`docs/agent-tools.md`). 이번 범위 밖이다.
+- Grok Build: 문서에 "Grok automatically reads Claude Code marketplaces, plugins, skills, MCPs, agents, hooks, and instruction files"와 "Claude Code (`.claude/settings.json`) and Cursor (`.cursor/hooks.json`) hook files are read as well"이 있다. 그래서 Claude Code용 플러그인과 저장소 훅을 Grok Build용으로 따로 만들지 않는다. 명령도 Grok Build용으로 따로 까는 것이 없다. Grok의 훅 종류는 `command`와 `http`라 우리 훅(`command`)은 종류로는 맞는다. 저장소의 훅을 처음 돌리기 전에 `/hooks-trust`로 믿어야 하고(문서: 이 결정은 `~/.grok/trusted_folders.toml`에 남고 저장소의 MCP와 LSP 서버도 같이 덮는다), 명령은 이것을 대신하지 않고 알리기만 한다.
+- Grok Build에서 확인 못 함: 우리 `plugin/hooks/hooks.json`의 `${CLAUDE_PLUGIN_ROOT}`를 채워 주는지(문서에는 `GROK_PLUGIN_ROOT`만 나온다), `Edit|Write|NotebookEdit` 매처가 Grok의 파일 수정 도구 이름과 맞는지, 훅 입력과 막는 답의 모양이 Claude Code와 같은지(문서의 막는 답은 `{"decision": "deny"}`와 종료 코드 2), `claude plugin install`로 깐 플러그인을 Grok이 읽는지, Agents Window도 훅을 돌리는지. 하나라도 안 되면 Grok Build에서는 파일 수정 전 훅이 돌지 않는다. v1의 사람 확인 목록에 넣는다. 안 되면 `plugin/hooks/codex.mjs`처럼 받은 값과 답을 바꿔 주는 얇은 연결 파일을 더한다(그때 따로 설계한다).
 
 ### 5. 훅 로그인을 같은 흐름에서
 
@@ -108,22 +108,18 @@ v2의 열린 문제: Codex(`~/.codex/config.toml`), Gemini CLI(`-s user`), Grok 
 | 프로그램 | 이제 할 일 |
 | --- | --- |
 | Claude Code | 저장소에서 `claude`를 열고 garlic 서버 사용을 승인한다. `/mcp`에서 garlic을 골라 로그인한다(또는 터미널에서 `claude mcp login garlic`) |
-| Codex | 저장소에서 `codex`를 열어 저장소를 믿고, `/hooks`에서 Garlic 훅 셋을 믿는다. 터미널에서 `codex mcp login garlic` |
-| Gemini CLI | 저장소에서 `gemini`를 열어 폴더를 믿고 훅 경고를 확인한다. `/mcp auth garlic` |
-| Grok Build | 터미널은 `/mcps`에서 garlic을 고르고 `i`로 로그인한다. Agents Window는 MCP 설정에서 garlic의 로그인을 누른다(버튼 이름은 문서에 없어 확인 못 함) |
+| Grok Build | 저장소에서 `grok`을 열고 `/hooks-trust`로 저장소를 믿는다. `/mcps`에서 garlic을 고르고 `i`로 로그인한다. Agents Window는 MCP 설정에서 garlic의 로그인을 누른다(버튼 이름은 문서에 없어 확인 못 함) |
 
-Claude Code와 Codex는 명령이 "지금 로그인할까요?"를 물어 그 자리에서 `claude mcp login garlic`, `codex mcp login garlic`을 띄울 수 있다. 토큰은 그 프로그램이 받아 보관하고 명령은 보지 않는다. 넣을지는 아래 갈림길 3이다.
+Claude Code는 명령이 "지금 로그인할까요?"를 물어 그 자리에서 `claude mcp login garlic`을 띄울 수 있다. Grok Build에는 이런 셸 명령이 문서에 없다. 토큰은 그 프로그램이 받아 보관하고 명령은 보지 않는다. 넣을지는 아래 갈림길 3이다.
 
 ## 각 프로그램의 MCP 로그인을 밖에서 넣을 수 있나
 
-사용자가 아는 것("각 프로그램이 토큰을 직접 보관해서 밖에서 넣어줄 수 없다")은 맞다. 다만 "로그인을 밖에서 시작"은 두 프로그램에서 된다.
+사용자가 아는 것("각 프로그램이 토큰을 직접 보관해서 밖에서 넣어줄 수 없다")은 맞다. 다만 "로그인을 밖에서 시작"은 Claude Code에서 된다.
 
 | 프로그램 | 토큰을 두는 곳(문서) | 밖에서 넣기 | 밖에서 시작 |
 | --- | --- | --- | --- |
 | Claude Code | "stored securely and refreshed automatically". 위치는 MCP 문서에 이름이 없다. 같은 문서의 client secret 설명은 "system keychain (macOS) or a credentials file" | 넣는 방법이 문서에 없다. `headers`의 `Authorization`이나 `headersHelper`는 OAuth 대신 그 값을 쓰게 하는 것이라 오래 쓰는 토큰을 설정에 두게 된다. 쓰지 않는다 | 된다. `claude mcp login <name>`. 이 컴퓨터의 Claude Code 2.1.339 `--help`에도 있다 |
-| Codex | `mcp_oauth_credentials_store = auto | file | keyring`. `file`의 위치는 문서에 없다 | `bearer_token_env_var`는 환경 변수의 오래 쓰는 토큰이라 사람에게 쓰지 않는다 | 된다. `codex mcp login <server-name>` |
-| Gemini CLI | `~/.gemini/mcp-oauth-tokens.json` | 파일이지만 모양이 문서에 없고, 넣으려면 명령이 `mcp` 범위 토큰을 받아 들고 있어야 한다. 하지 않는다 | 안 된다. 문서에 `/mcp auth`만 있다 |
-| Grok Build 터미널 | `~/.grok/mcp_credentials.json` | Gemini CLI와 같은 이유로 하지 않는다 | 따로 로그인 명령이 없다. 처음 쓸 때 브라우저가 열리고 `/mcps`에서 `i` |
+| Grok Build 터미널 | `~/.grok/mcp_credentials.json` | 파일이지만 모양이 문서에 없고, 넣으려면 명령이 `mcp` 범위 토큰을 받아 들고 있어야 한다. 하지 않는다 | 따로 로그인 명령이 없다. 처음 쓸 때 브라우저가 열리고 `/mcps`에서 `i` |
 | Grok Build Agents Window | 문서에 없다. 클라우드 에이전트는 Grok Build 서버가 맡는다 | 확인 못 함 | 확인 못 함 |
 
 ## 명령을 나눠 주는 방법
@@ -181,11 +177,11 @@ A를 만든다면 이렇게 한다.
 ## 윈도우
 
 - 셸: 명령은 Node 스크립트 하나다. sh나 PowerShell 스크립트를 두지 않는다. 붙여넣는 한 줄은 `npx …`나 `node …`라 PowerShell, CMD, Git Bash에서 같다.
-- 프로그램 부르기: npm으로 깐 `codex`, `gemini`는 `.cmd`다. Node는 `.cmd`를 셸 없이 부르지 못한다(2024년 보안 수정 뒤 `EINVAL`). `PATHEXT`로 찾아 `.cmd`면 `cmd.exe /d /s /c`로 부른다. cmd는 `&`, `|`, `^`, `%`, `"` 같은 글자를 특별하게 읽는데 지금의 주소 검사(`target()`, `unsafeOrigin()`, `new URL`)는 이것을 거르지 않는다. 그래서 cmd로 넘기는 인자는 따로 허용 글자 목록(영문자, 숫자, `:/._-@`)으로 검사하고, 벗어나면 부르지 않고 "손으로 이 명령을 돌린다"고 알린다. `.cmd` 파일 경로도 명령줄에 들어간다. 경로에는 `\`, 빈칸, 한글이 들 수 있어서 허용 목록 대신 큰따옴표로 감싸고, cmd가 따옴표 안에서도 특별하게 읽는 글자(`"`, `%`, `!`, `^`, `&`, `|`, `<`, `>`)가 있으면 부르지 않는다. `login.mjs`의 `openBrowser`가 `cmd`의 `start` 대신 `rundll32`를 쓰는 것과 같은 이유다. Claude Code의 기본 설치는 `claude.exe`라 바로 부르고, npm으로 깔아 `claude.cmd`면 같은 규칙으로 부른다(`garlic@garlic-team`의 `@` 때문에 허용 글자에 `@`를 넣었다).
+- 프로그램 부르기: npm으로 깐 프로그램은 `.cmd`일 수 있다. `grok`을 윈도우에 어떻게 까는지는 확인 못 함. Node는 `.cmd`를 셸 없이 부르지 못한다(2024년 보안 수정 뒤 `EINVAL`). `PATHEXT`로 찾아 `.cmd`면 `cmd.exe /d /s /c`로 부른다. cmd는 `&`, `|`, `^`, `%`, `"` 같은 글자를 특별하게 읽는데 지금의 주소 검사(`target()`, `unsafeOrigin()`, `new URL`)는 이것을 거르지 않는다. 그래서 cmd로 넘기는 인자는 따로 허용 글자 목록(영문자, 숫자, `:/._-@`)으로 검사하고, 벗어나면 부르지 않고 "손으로 이 명령을 돌린다"고 알린다. `.cmd` 파일 경로도 명령줄에 들어간다. 경로에는 `\`, 빈칸, 한글이 들 수 있어서 허용 목록 대신 큰따옴표로 감싸고, cmd가 따옴표 안에서도 특별하게 읽는 글자(`"`, `%`, `!`, `^`, `&`, `|`, `<`, `>`)가 있으면 부르지 않는다. `login.mjs`의 `openBrowser`가 `cmd`의 `start` 대신 `rundll32`를 쓰는 것과 같은 이유다. Claude Code의 기본 설치는 `claude.exe`라 바로 부르고, npm으로 깔아 `claude.cmd`면 같은 규칙으로 부른다(`garlic@garlic-team`의 `@` 때문에 허용 글자에 `@`를 넣었다).
 - 경로: `path.join`과 `os.homedir()`만 쓴다. 자격 폴더는 지금처럼 `HOME`이 없으면 `USERPROFILE`이다(`credentialsDir`).
 - 환경 변수: v1이 `GARLIC_SERVER`를 사람의 단계에서 빼므로 `setx`나 PowerShell 프로필을 다룰 일이 없다.
 - 파일 권한: `credentials.mjs`는 윈도우에서 chmod를 건너뛴다. `%USERPROFILE%` 아래 파일이 다른 사용자에게 막히는지는 확인 못 함.
-- 저장소 훅 명령: `.codex/hooks.json`의 `$(git rev-parse --show-toplevel)`와 `.gemini/settings.json`의 `$GEMINI_PROJECT_DIR`는 맥과 리눅스 셸 문법이다. 윈도우의 Codex와 Gemini CLI가 이 명령을 어느 셸로 돌리는지는 확인 못 함. v1의 점검이 이 훅을 직접 돌려 보고 안 되면 표에 적는다.
+- 저장소 훅 명령: 플러그인 훅은 `node`에 인수를 넘기는 모양이라 셸 문법이 없다. 윈도우의 Grok Build가 Claude Code 훅을 어떻게 돌리는지는 확인 못 함.
 - 실제 윈도우에서 돌려 보는 것은 사람이 한다.
 
 ## 실패와 다시 돌리기
@@ -199,7 +195,7 @@ A를 만든다면 이렇게 한다.
 
 ## 하지 않는 것
 
-- 프로그램의 신뢰 확인을 대신하지 않는다. Claude Code는 `~/.claude.json`의 `hasTrustDialogAccepted`, Codex는 `[projects]`의 `trust_level`로 신뢰를 미리 적을 수 있지만, 저장소가 바뀌었을 때 사람이 보는 마지막 확인을 없애는 것이라 쓰지 않는다.
+- 프로그램의 신뢰 확인을 대신하지 않는다. Claude Code는 `~/.claude.json`의 `hasTrustDialogAccepted`로, Grok Build는 `--trust`나 `~/.grok/trusted_folders.toml`로 신뢰를 미리 정할 수 있지만, 저장소가 바뀌었을 때 사람이 보는 마지막 확인을 없애는 것이라 쓰지 않는다.
 - `--yes`, `--skip-check` 같은 인자를 두지 않는다.
 - 토큰을 출력, 로그, 인자에 넣지 않는다. 명령의 출력에 토큰처럼 보이는 값(`garlic_`)이 없는지 시험이 본다.
 
@@ -210,12 +206,12 @@ v1(작게 쓸모 있는 것, 서버와 화면은 바꾸지 않는다):
 - `plugin/setup/setup.mjs`: 프로그램 찾기, 서버 확인, 계획과 한 번 확인, Claude Code 플러그인 설치, 훅 로그인(`login()`), 점검(`check.mjs`), 프로그램별 다음 할 일.
 - `plugin/hooks/check.mjs`: `setup-check` 1~5번을 옮긴 스크립트. 스킬은 이 스크립트를 부르게 바꾼다. 2번은 사람 길(`GARLIC_SERVER` 또는 확인한 서버)과 `GARLIC_TOKEN` 길(`GARLIC_SERVER`만)을 따로 본다.
 - 확인한 서버(`~/.garlic/servers.json`): `credentials.mjs`에 읽고 쓰는 함수, `login.mjs`의 `confirmServer`가 이 파일도 보게 하고 `--server` 로그인 성공 때 쓰게 한다. `claim-check.mjs`와 `session-start.mjs`의 사람 쪽 길에 주소 비교를 새로 더한다. 이 저장소의 `.claude/settings.json`에 `~/.garlic/**`의 `Edit`·`Write` 거절을, `init-project`의 설정 틀에 `Read`·`Edit`·`Write` 거절을 더한다. `init-project` 스킬의 `GARLIC_SERVER` 안내는 다른 저장소에 명령이 없는 동안(v2 전) 그대로 둔다.
-- `GARLIC_SERVER`를 사람이 넣는다고 가정하는 문서와 틀: `README.md`(온보딩과 "파일 수정 전 훅"의 토큰 문단), `plugin/skills/init-project/templates/rules.md`("`GARLIC_SERVER` 또는 확인한 서버"로, 두 길 모두 맞게), `plugin/skills/setup-check/SKILL.md`, `plugin/skills/login/SKILL.md`, `docs/agent-tools.md`, `docs/deploy.md`(서버 옮기기 9번).
+- `GARLIC_SERVER`를 사람이 넣는다고 가정하는 문서와 틀: `README.md`(온보딩과 "파일 수정 전 훅"의 토큰 문단), `plugin/skills/init-project/templates/rules.md`("`GARLIC_SERVER` 또는 확인한 서버"로, 두 길 모두 맞게), `plugin/skills/setup-check/SKILL.md`, `plugin/skills/login/SKILL.md`, `docs/agent-tools.md`(Cursor 절만), `docs/deploy.md`(서버 옮기기 9번). Codex·Gemini CLI 안내의 `GARLIC_SERVER`는 그 둘을 지금 방식대로 두므로 그대로다.
 - 저장소에 Garlic 파일이 있을 때만 돈다. 없으면 "이 폴더에 Garlic 설정이 없다"고 멈춘다.
-- README의 온보딩을 "초대 수락 → 저장소 폴더에서 `node plugin/setup/setup.mjs` → 프로그램에서 로그인"으로 고치고, 영어 소개에 실제로 되는 만큼만 한 줄 넣는다. `docs/agent-tools.md`의 "팀원이 할 일"도 맞춘다.
+- README의 온보딩을 "초대 수락 → 저장소 폴더에서 `node plugin/setup/setup.mjs` → 프로그램에서 로그인"으로 고치고, 영어 소개에 실제로 되는 만큼만 한 줄 넣는다. `docs/agent-tools.md`의 Cursor(Grok Build) 절도 맞춘다. Codex와 Gemini CLI 안내는 그대로 두고 "이 명령은 Claude Code와 Cursor(Grok Build)만 다룬다"는 한 줄만 붙인다.
 - `.github/workflows/test.yml`의 `hooks` 잡 목록에 새 시험을 더한다.
 
-v1에서 팀원의 단계: 초대 수락, 저장소를 받은 폴더에서 명령 한 줄(서버 확인 y와 브라우저 "붙이기" 한 번 포함), 프로그램에서 로그인. Codex와 Gemini CLI는 저장소·훅 신뢰가 더 있다.
+v1에서 팀원의 단계: 초대 수락, 저장소를 받은 폴더에서 명령 한 줄(서버 확인 y와 브라우저 "붙이기" 한 번 포함), 프로그램에서 로그인. Grok Build는 `/hooks-trust`가 더 있다.
 
 v2:
 
@@ -224,13 +220,15 @@ v2:
 - 일회용 코드(A). 훅 로그인의 브라우저 동의가 빠진다. Garlic 파일(`.mcp.json`)이 있는 저장소에서만 쓴다.
 - Garlic 파일이 없는 저장소는 MCP 설정만 더한다. `login()`의 `locateServer`와 훅의 `checkUrl`이 저장소의 `.mcp.json`만 읽어서, 그런 저장소에서는 서버 대 보기, 훅 로그인, 훅 자격이 쓸 데가 없다. 훅이 필요하면 먼저 `init-project`로 파일을 만든다.
 
-그 뒤: Gemini 확장과 Codex 플러그인으로 다른 저장소에도 훅 걸기, Grok Build 훅.
+그 뒤:
+
+- Claude Code의 훅 로그인 없애기: Claude Code 훅에는 `mcp_tool` 종류가 있어서 훅이 Claude Code가 로그인해 둔 MCP 연결로 Garlic 도구를 부를 수 있다. 실패하면 막는 `onFailure: "block"`이 v2.1.328부터 있다(예전 `docs/agent-login.md` 안 B를 버린 이유인 "연결이 안 되면 통과"가 풀렸다). 남은 문제는 훅 입력에 git 브랜치가 없어 "내 표시"를 가리지 못하는 것이다. 안은 가) 서버가 `claim_area`를 건 MCP 세션을 기억하고 같은 연결의 훅 호출을 그 세션의 표시로 본다(훅이 에이전트와 같은 MCP 세션을 쓰는지 확인 못 함), 나) 남의 표시는 막고 같은 사람의 다른 브랜치 표시는 경고만 한다(지금보다 약해져 사람이 정한다). Grok Build의 훅 종류에는 `mcp_tool`이 없어서 Grok Build는 지금의 `command` 훅과 훅 로그인을 그대로 쓴다.
 
 ## 시험 계획
 
 `node --test`에 더할 것(`plugin/setup/setup.test.mjs`, `plugin/hooks/check.test.mjs`):
 
-- 가짜 `PATH` 폴더에 가짜 `claude`, `codex`, `gemini`, `grok`을 두고 찾기. 없으면 건너뛰는지.
+- 가짜 `PATH` 폴더에 가짜 `claude`, `grok`을 두고 찾기. 없으면 건너뛰는지. `codex`, `gemini`가 있어도 건드리지 않는지.
 - 서버 확인: 아니오나 빈 입력이면 아무것도 바꾸지 않는다. 터미널이 아니면 멈춘다. 명령에 온 주소와 저장소 주소가 다르면 묻지 않고 멈춘다. `--yes` 같은 인자가 없다.
 - 다시 돌리기: 두 번째 실행에서 가짜 CLI의 쓰기 호출이 0번이다. 같은 이름이 다른 주소면 덮어쓰지 않는다.
 - 비밀: 가짜 서버가 준 토큰 값이 출력, 오류, 가짜 CLI에 넘긴 인자 어디에도 없다.
@@ -245,19 +243,17 @@ v2:
 
 - 맥: 새 클론에서 명령을 돌리고 Claude Code의 승인, `/mcp` 로그인, 파일 수정 전 훅이 남의 영역을 막는지.
 - 윈도우(PowerShell과 Git Bash): 같은 것. 브라우저가 열리는지, 자격 파일 위치.
-- Codex: 저장소 신뢰, `/hooks` 신뢰, `codex mcp login garlic`, 훅이 도는지.
-- Gemini CLI: 폴더 신뢰, 훅 경고, `/mcp auth garlic`. 유료나 Code Assist 계정이 있어야 한다.
-- Grok Build: 터미널과 Agents Window에서 저장소 설정을 읽는지, 로그인.
+- Grok Build: 터미널과 Agents Window에서 저장소의 MCP 설정을 읽는지, 로그인. `/hooks-trust` 뒤에 Garlic 플러그인의 훅(세션 시작, 메시지, 파일 수정 전)이 도는지, 파일 수정 전 훅이 남의 영역을 막는지(위 "Grok Build에서 확인 못 함"의 다섯 가지).
 
 ## 사람이 정할 것
 
 1. v1의 범위: 저장소 안 스크립트만(추천) / v1부터 npm까지.
 2. 나눠 주는 방법: npm(추천, 이름 `garlic-setup` 또는 `create-garlic`) / GitHub에서 바로.
-3. Claude Code와 Codex의 MCP 로그인을 명령이 이어서 띄울지: 띄운다(추천, 사람이 프로그램을 열기 전에 로그인이 끝난다) / 안내만 한다.
+3. Claude Code의 MCP 로그인을 명령이 이어서 띄울지: 띄운다(추천, 사람이 프로그램을 열기 전에 로그인이 끝난다) / 안내만 한다.
 4. 일회용 코드를 넣을지와 받는 방법: v2에 A를 넣고 코드는 프롬프트로 받는다(추천) / 명령 인자로 받는다 / 넣지 않는다(브라우저 동의 한 번이 남는다).
 5. 설치 코드의 하루 한도: 메모리에서 사람마다 24시간 20개, 서버를 다시 띄우면 초기화(추천) / DB에 두고 변경 파일을 더한다.
 6. 할 일 #50(시작 안내와 README 정리)과 README를 같이 고칠지. 겹치는 곳이 README의 같은 절이다.
-7. v2에서 사용자 전체 설정에 더하는 프로그램(Codex, Gemini CLI, Grok Build)의 이름과 범위: `garlic-<키>` / 프로젝트 범위만 / v2에서 뺀다. v2 설계 때 정한다.
+7. v2에서 Grok Build를 사용자 전체 설정(`grok mcp add`)에 더할 때의 이름: `garlic-<키>` / 저장소 파일로만 붙인다(추천, `.mcp.json`과 `.cursor/mcp.json`). v2 설계 때 정한다.
 
 ## 확인한 것과 못 한 것
 
@@ -270,20 +266,18 @@ v2:
 
 확인 못 함:
 
-- Codex, Gemini CLI, Grok Build를 실제로 돌려 보는 것. 이 클라우드 세션에는 없다.
+- Grok Build를 실제로 돌려 보는 것. 이 클라우드 세션에는 없다.
 - Claude Code가 아직 승인하지 않은 `.mcp.json` 서버에 `claude mcp login garlic`이 되는지.
-- Claude Code MCP 토큰의 정확한 저장 위치, Codex `file` 저장소의 위치, Grok Build Agents Window의 토큰 위치와 로그인 버튼 이름.
+- Claude Code MCP 토큰의 정확한 저장 위치, Grok Build Agents Window의 토큰 위치와 로그인 버튼 이름.
 - 윈도우 전부(훅 명령의 셸, 자격 파일 권한, `.cmd` 부르기).
 - npm의 비슷한 이름 거절, `@garlic` 조직, `npx github:`의 `prepare`와 하위 폴더.
 
-## 확인한 문서 (2026-12-08)
+## 확인한 문서 (2026-12-08, 표시한 것은 2026-12-09)
 
 - Claude Code MCP: https://code.claude.com/docs/en/mcp (범위와 파일, `claude mcp login`, `.mcp.json` 승인, 환경 변수 펼치기, 토큰 보관 문장, `headersHelper`와 신뢰)
 - Claude Code 설치: https://code.claude.com/docs/en/setup (윈도우 기본 설치, Git for Windows는 고르는 것)
-- Codex MCP: https://learn.chatgpt.com/docs/extend/mcp?surface=cli (`codex mcp add --url`, `codex mcp login`, 프로젝트 설정은 믿는 저장소만)
-- Codex 설정 예: https://learn.chatgpt.com/ko-KR/docs/config-file/config-sample (`mcp_oauth_credentials_store`, `trust_level`)
-- Codex 플러그인: https://developers.openai.com/codex/plugins/build.md (훅은 데스크톱에서 손으로 깐 플러그인만, 설치해도 훅을 믿지 않음)
-- Gemini CLI MCP: https://geminicli.com/docs/tools/mcp-server/ (`gemini mcp add`, `/mcp auth`, 토큰 파일, 2026-06-18 Antigravity CLI 안내)
-- Gemini CLI 확장: https://geminicli.com/docs/extensions/reference.md (`extensions install`, `hooks/hooks.json`, `--consent`)
 - Grok Build MCP: https://docs.grok.com/build/features/mcp-servers (`~/.grok/config.toml`, `.mcp.json`·`.cursor/mcp.json` 호환, `grok mcp add`, `~/.grok/mcp_credentials.json`)
 - Grok Build Agents Window: https://docs.grok.com/build/agents-window/mcp (`.cursor/mcp.json`, `~/.cursor/mcp.json`, 돌아오는 주소)
+- Grok Build 훅: https://docs.grok.com/build/features/hooks.md (2026-12-09. `.grok/hooks/`, Claude Code·Cursor 훅 파일도 읽음, 종류 `command`·`http`, 막는 답, `/hooks-trust`)
+- Grok Build 플러그인: https://docs.grok.com/build/features/skills-plugins-marketplaces (2026-12-09. Claude Code 마켓·플러그인·훅을 자동으로 읽음, `GROK_PLUGIN_ROOT`)
+- Claude Code 훅: https://code.claude.com/docs/en/hooks (2026-12-09. `mcp_tool` 훅, `onFailure`, 훅 입력 필드)
