@@ -9,6 +9,6 @@ PR을 만든 도구와 다른 회사의 모델에게도 리뷰를 받으려고, 
 
 1. PR 브랜치를 푸시하고 CI가 통과한 뒤 `node .claude/skills/cross-review/review.mjs`를 돌린다. 지금 브랜치의 PR에 댓글이 달린다. 다른 PR이면 `--pr <번호>`를 붙인다.
 2. 지적마다 코드를 읽어 맞는지 따진다. 맞으면 고쳐서 커밋하고, 커밋이 바뀌었으니 다시 돌린다. 틀리면 PR에 이유를 한 줄로 답한다.
-3. 머지는 사람이 한다. 에이전트는 CI와 교차 리뷰가 통과해도 `gh pr merge`를 하지 않는다. `.claude/hooks/merge-guard.mjs`는 Claude Code의 Bash 훅(`.claude/settings.json`)에서만 그 명령을 막는다. Cursor, Codex, Gemini CLI에는 이 훅이 없다. 사람이 머지하려면 지금 커밋에 대한 교차 리뷰 댓글이 있고 Gemini나 Codex 가운데 하나가 성공해야 한다. 사람 머지는 GitHub 화면이라 훅을 타지 않는다. Claude 리뷰는 덧붙이는 리뷰라 혼자 성공해도 그 조건이 되지 않는다. 답이 "지적 없음" 한 줄이거나 모든 줄이 `[높음|보통|낮음] 파일:줄 - 지적` 모양일 때만 성공으로 센다. 역할을 묻는 답처럼 리뷰가 아닌 답은 실패다.
+3. 머지는 사람이 한다. 에이전트는 CI와 교차 리뷰가 통과해도 `gh pr merge`를 하지 않는다. `.claude/hooks/merge-guard.mjs`는 Claude Code의 Bash 훅(`.claude/settings.json`)에서만 그 명령을 막는다. Cursor, Codex, Gemini CLI에는 이 훅이 없다. 사람이 머지하려면 지금 커밋에 대한 교차 리뷰 댓글이 있고 Gemini나 Codex 가운데 하나가 성공해야 한다. 사람 머지는 GitHub 화면이라 훅을 타지 않는다. Claude 리뷰는 덧붙이는 리뷰라 혼자 성공해도 그 조건이 되지 않는다. 예외는 하나다. Gemini와 Codex가 모두 사용량 한도(`RESOURCE_EXHAUSTED`, `quota reached`, `hit your usage limit`)로만 실패했으면 Claude 리뷰를 센다. 댓글에 "한도 예외"라고 적히고, 한도가 풀리면 다시 돌려 다른 회사 리뷰를 받는 것이 낫다. 답이 "지적 없음" 한 줄이거나 모든 줄이 `[높음|보통|낮음] 파일:줄 - 지적` 모양일 때만 성공으로 센다. 역할을 묻는 답처럼 리뷰가 아닌 답은 실패다.
 
 리뷰어가 실패하면 댓글에 이유와 고치는 방법이 적힌다. Antigravity와 Claude Code 로그인, Codex 모델처럼 계정에 달린 것은 사람이 고친다.

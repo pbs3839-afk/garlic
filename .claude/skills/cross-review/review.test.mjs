@@ -110,6 +110,26 @@ test('Claude의 리뷰는 머지 조건(ok)에 세지 않고, 그것만 성공�
   assert.doesNotMatch(all, /덧붙이는 리뷰/);
 });
 
+test('다른 회사 리뷰어가 모두 한도로만 실패하면 Claude 리뷰를 머지 조건에 센다', () => {
+  const [gemini, codex, claude] = reviewers('diff 본문', '/tmp/out.md');
+  const result = (reviewer, ok, output) => ({ name: reviewer.name, vendor: reviewer.vendor, ok, output });
+  const geminiQuota = result(gemini, false, 'error: Individual quota reached. Resets in 116h.\nAGY_ERROR: {"status":"RESOURCE_EXHAUSTED"}');
+  const codexQuota = result(codex, false, 'ERROR: You’ve hit your usage limit. Upgrade to Plus to continue using Codex');
+  const both = report({ head: 'abc123', cut: false, results: [geminiQuota, codexQuota, result(claude, true, '지적 없음')] });
+  assert.match(both, /ok=1 -->/);
+  assert.match(both, /한도 예외/);
+
+  const oneOther = report({ head: 'abc123', cut: false, results: [geminiQuota, result(codex, false, 'command not found'), result(claude, true, '지적 없음')] });
+  assert.match(oneOther, /ok=0 -->/);
+  assert.doesNotMatch(oneOther, /한도 예외:/);
+
+  const claudeFailed = report({ head: 'abc123', cut: false, results: [geminiQuota, codexQuota, result(claude, true, '역할을 알려 주세요.')] });
+  assert.match(claudeFailed, /ok=0 -->/);
+
+  const cut = report({ head: 'abc123', cut: true, results: [geminiQuota, codexQuota, result(claude, true, '지적 없음')] });
+  assert.match(cut, /ok=0 -->/);
+});
+
 test('Codex는 저장소 지침(AGENTS.md), 훅, Garlic 도구 없이 돈다', () => {
   const [, codex] = reviewers('diff 본문', '/tmp/out.md');
   const after = (flag, value) => codex.args.some((arg, i) => arg === flag && codex.args[i + 1] === value);
