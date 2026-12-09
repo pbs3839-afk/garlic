@@ -45,7 +45,7 @@ public class NewsService {
 		String project = caller.project();
 		record Line(long at, long order, String text) {
 		}
-		// 새것부터 MAX개만 고른다. 넘치는 것은 오래된 쪽이라 "외 N건"으로 센다. 훅은 받은 now부터 다시 묻기 때문에
+		// 새것부터 MAX개만 고른다. 넘치는 것은 오래된 쪽이라 "이전 N건"으로 센다. 훅은 받은 now부터 다시 묻기 때문에
 		// 새것을 빼고 넘기면 그 일은 다시는 알리지 못한다.
 		List<Line> found = new ArrayList<>();
 		for (NewsItemChangeDto r : this.news.itemChanges(project, since, now, MAX)) {
