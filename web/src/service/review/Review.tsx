@@ -96,7 +96,10 @@ export function Review({ project }: { project: ProjectDetail }) {
 
   const hasSetting = (data?.items ?? []).some((x) => x.setting);
   useEffect(() => {
-    if (!hasSetting || !canDecide) return;
+    if (!hasSetting || !canDecide) {
+      setChoicesError(''); // 세팅 항목이 다 빠지면 그 쓰임을 받지 못했다는 알림도 내린다.
+      return;
+    }
     let live = true;
     setChoicesError('');
     api.settingChoices(project.key).then(
@@ -126,11 +129,15 @@ export function Review({ project }: { project: ProjectDetail }) {
     }
   }
 
+  // 다른 항목으로 옮길 때만 보기로 돌린다. 이력을 다시 불러와도(detailRound) 열어 둔 반려 칸은 닫지 않는다.
+  useEffect(() => {
+    setMode('view');
+    setError('');
+  }, [item?.id]);
+
   useEffect(() => {
     setDetail(null);
     setDetailError('');
-    setMode('view');
-    setError('');
     if (!item) return;
     let live = true;
     api.item(project.key, item.id).then(

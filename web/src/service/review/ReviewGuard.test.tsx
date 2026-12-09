@@ -97,6 +97,37 @@ describe('승인 화면의 받지 못함', () => {
   });
 });
 
+describe('받지 못함 알림과 반려 칸', () => {
+  test('세팅 항목이 다 빠지면 쓰임을 받지 못했다는 알림도 내린다', async () => {
+    const api = createServiceMock({ scenario: 'owner', delayMs: 0 });
+    await api.addItem('game', { kind: 'setting', title: 'unslop 스킬', summary: '요약이에요.', body: '출처: 시험', reason: '', roles: ['common'] });
+    failOnce(api, 'settingChoices');
+    const user = openWith('/p/game/review', api);
+    await screen.findByText(/세팅의 쓰임\(필수, 선택, 묶음\)을 받지 못했어요/);
+
+    await user.click(await screen.findByRole('button', { name: /unslop 스킬/ }));
+    await screen.findByRole('heading', { level: 2, name: 'unslop 스킬' });
+    await user.keyboard('a');
+    await screen.findByRole('heading', { level: 2, name: FIRST });
+    expect(screen.queryByRole('button', { name: /unslop 스킬/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/세팅의 쓰임\(필수, 선택, 묶음\)을 받지 못했어요/)).not.toBeInTheDocument();
+  });
+
+  test('이력을 다시 불러와도 열어 둔 반려 칸을 닫지 않는다', async () => {
+    const api = createServiceMock({ scenario: 'owner', delayMs: 0 });
+    failOnce(api, 'item');
+    const user = openWith('/p/game/review', api);
+    await screen.findByRole('heading', { level: 2, name: FIRST });
+    await screen.findByText('서버가 잠깐 답하지 않아요.');
+
+    await user.keyboard('r');
+    await user.type(await screen.findByLabelText('반려 이유'), '근거가 없어요');
+    await user.click(screen.getByRole('button', { name: '다시 불러오기' }));
+    expect(await screen.findByRole('heading', { level: 3, name: '이력' })).toBeInTheDocument();
+    expect(screen.getByLabelText('반려 이유')).toHaveValue('근거가 없어요');
+  });
+});
+
 describe('반려 이유', () => {
   test('반려 이유를 서버에 보내지 않는다고 가짜 화면 표시 없이도 알린다', async () => {
     const api = createServiceMock({ scenario: 'owner', delayMs: 0 });
