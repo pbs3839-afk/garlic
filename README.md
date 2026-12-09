@@ -83,11 +83,11 @@ License: MIT (see `LICENSE`, with the listed exceptions).
 
 1. 팀장(프로젝트 주인)에게 구글 메일을 알려 준다. 팀장이 Garlic 화면의 "팀원"에서 초대 링크를 만들어 건넨다. 구글 로그인이 아직 테스트 상태라, 팀장이 구글 클라우드의 테스트 사용자에도 그 메일을 넣어야 로그인된다.
 2. 받은 링크를 열고, 초대받은 메일의 구글 계정으로 로그인해서 수락한다. 수락하면 에이전트 연결 화면으로 간다.
-3. 커넥터 주소를 넣고 로그인한다. 주소는 `/p/garlic/mcp`로 끝난다. 토큰은 적지 않는다. 에이전트가 받아 두고 사람은 보지 않는다.
-   - Claude Code: 이 저장소에서는 `.mcp.json`의 `garlic`을 쓸지 물으면 승인하고, `/mcp`에서 garlic을 골라 구글로 로그인하고 "붙이기"를 누른다. 다른 저장소에서는 `claude mcp add --transport http garlic <커넥터 주소>`를 한 번 돌리고 `/mcp`에서 로그인한다. claude.ai(웹, 데스크톱 앱, 모바일)는 설정 → 커넥터에서 "사용자 지정 커넥터 추가"를 누르고, 이름은 Garlic, 주소는 그 커넥터 주소를 넣는다. claude.ai로 돌아가는 로그인은 에이전트 연결 화면에서 "Claude 연결 시작"을 누른 뒤 10분 안에 한다.
-   - Cursor: 데스크톱은 `.cursor/mcp.json`을 읽고 MCP 설정에서 garlic의 로그인을 누른다. 클라우드 에이전트는 저장소 파일을 읽지 않는다. 에이전트 연결 화면에서 "Cursor 연결 시작"을 누른 뒤 10분 안에 cursor.com/agents의 MCP 메뉴에 같은 주소를 더하고 로그인한다. 헤더는 넣지 않는다(`docs/agent-tools.md`).
-   - Codex: 저장소 폴더에서 Codex를 처음 열 때 이 저장소를 믿는다고 정한다. `.codex/config.toml`의 주소가 `.mcp.json`과 같은지 본다. `codex mcp login garlic`으로 로그인하고 `/mcp`에서 `garlic`이 붙었는지 본다.
-   - Gemini CLI: 저장소 폴더를 믿는다고 정한다. `.gemini/settings.json`의 주소가 `.mcp.json`과 같은지 본다. `/mcp auth garlic`으로 로그인한 뒤 `/mcp`에서 `garlic`이 CONNECTED인지 본다. 무료 개인 구글 계정은 Gemini CLI 대신 Antigravity CLI로 옮겨 가서 쓸 수 없을 수 있다.
+3. 커넥터 주소를 넣고 로그인한다. 주소는 `/p/garlic/mcp`로 끝난다. 토큰은 적지 않는다. 에이전트가 받아 두고 사람은 보지 않는다. 승인하거나 저장소를 믿기 전에, 저장소에 적힌 커넥터 주소가 에이전트 연결 화면의 커넥터 주소와 같은지 본다. `GARLIC_SERVER`를 이미 넣어 두었으면 그 값은 커넥터 주소에서 `/p/garlic/mcp` 앞부분과 같아야 한다. 다르면 승인하지 않고 사람에게 알린다. 설정 파일은 PR 하나로 같이 바뀔 수 있어서, 파일끼리 비교해서는 안 된다.
+   - Claude Code: 이 저장소에서는 `.mcp.json`의 `garlic`을 쓸지 묻는다. 주소가 같을 때만 승인하고, `/mcp`에서 garlic을 골라 구글로 로그인하고 "붙이기"를 누른다. 다른 저장소에서는 에이전트 연결 화면의 주소로 `claude mcp add --transport http garlic <커넥터 주소>`를 한 번 돌리고 `/mcp`에서 로그인한다. claude.ai(웹, 데스크톱 앱, 모바일)는 설정 → 커넥터에서 "사용자 지정 커넥터 추가"를 누르고, 이름은 Garlic, 주소는 그 화면의 커넥터 주소를 넣는다. claude.ai로 돌아가는 로그인은 에이전트 연결 화면에서 "Claude 연결 시작"을 누른 뒤 10분 안에 한다.
+   - Cursor: 데스크톱은 `.cursor/mcp.json`을 읽는다. 주소가 같을 때만 MCP 설정에서 garlic의 로그인을 누른다. 클라우드 에이전트는 저장소 파일을 읽지 않는다. 에이전트 연결 화면에서 "Cursor 연결 시작"을 누른 뒤 10분 안에 cursor.com/agents의 MCP 메뉴에 화면의 커넥터 주소를 더하고 로그인한다. 헤더는 넣지 않는다(`docs/agent-tools.md`).
+   - Codex: 주소가 같을 때만 이 저장소를 믿는다고 정한다. `codex mcp login garlic`으로 로그인하고 `/mcp`에서 `garlic`이 붙었는지 본다.
+   - Gemini CLI: 주소가 같을 때만 저장소 폴더를 믿는다고 정한다. `/mcp auth garlic`으로 로그인한 뒤 `/mcp`에서 `garlic`이 CONNECTED인지 본다. 무료 개인 구글 계정은 Gemini CLI 대신 Antigravity CLI로 옮겨 가서 쓸 수 없을 수 있다.
 
 일은 Cursor에서 한다. 이 저장소에는 파트별 에이전트 파일을 두지 않는다. 같은 브랜치에서 에이전트 둘을 동시에 돌리지 않는다. 역할은 `AGENTS.md`대로 고치는 곳으로 정한다. 서버와 `plugin/`은 backend, `web/`은 frontend, `docs/`는 docs, 화면 시안은 design이다. 지침은 `AGENTS.md` 한 곳이다. `CLAUDE.md`와 `GEMINI.md`는 그 파일을 불러오기만 한다.
 
