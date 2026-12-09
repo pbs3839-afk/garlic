@@ -72,7 +72,7 @@ public class AddItemTool {
 		KindRuleDto kind = this.settings.kind(project, kindKey)
 			.orElseThrow(() -> Inputs.unknownKind(kindKey, this.settings.kindKeys(project), "kind"));
 		List<String> roles = Inputs.roles(roleKeys, this.settings.roleKeys(project), "roles");
-		ItemRules.checkLengths(title, summary);
+		ItemRules.checkLengths(title, summary, body, reason);
 		if (kind.needsReason() && reason == null) {
 			throw new Rejection(kind.label() + "에는 이유가 필요하다.", "reason에 왜 이렇게 정했는지와 버린 대안을 적어 다시 부른다.");
 		}

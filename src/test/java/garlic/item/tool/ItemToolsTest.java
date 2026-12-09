@@ -395,6 +395,26 @@ class ItemToolsTest {
 		assertThat(this.jdbc.queryForObject("SELECT count(*) FROM items WHERE replaces = ?", Long.class, old)).isEqualTo(1);
 	}
 
+	@Test
+	void 본문은_20000자_이유는_2000자까지_받고_넘으면_지금_글자_수를_알려_주며_거절한다() throws Exception {
+		Map<String, Object> longBody = TestItems.item("본문 길이 경계", "term", "s", "common");
+		longBody.put("body", "가".repeat(20_001));
+		ToolResult bodyRefused = add(KIM, this.kim, longBody);
+		assertThat(bodyRefused.isError()).isTrue();
+		assertThat(bodyRefused.text()).contains("본문은 20000자까지예요(지금 20001자)");
+
+		Map<String, Object> longReason = TestItems.item("이유 길이 경계", "decision", "s", "common");
+		longReason.put("reason", "가".repeat(2_001));
+		ToolResult reasonRefused = add(KIM, this.kim, longReason);
+		assertThat(reasonRefused.isError()).isTrue();
+		assertThat(reasonRefused.text()).contains("이유는 2000자까지예요(지금 2001자)");
+
+		longBody.put("body", "가".repeat(20_000));
+		TestItems.added(add(KIM, this.kim, longBody));
+		longReason.put("reason", "가".repeat(2_000));
+		TestItems.added(add(KIM, this.kim, longReason));
+	}
+
 	private ToolResult add(String token, String session, Map<String, Object> arguments) throws Exception {
 		return this.mcp.callTool("game", token, session, "add_item", arguments);
 	}

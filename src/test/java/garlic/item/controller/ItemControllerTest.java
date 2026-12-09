@@ -309,6 +309,26 @@ class ItemControllerTest {
 		assertThat(titles(this.briefs.reference("hitems10", "frontend", 20))).contains("배포 전에 알린다");
 	}
 
+	@Test
+	void 본문은_20000자_이유는_2000자까지_받는다() throws Exception {
+		TestTeam team = team("hitems11");
+		String path = items("hitems11");
+		Map<String, Object> longBody = item("term", "본문 길이 시험", "요약", List.of("common"));
+		longBody.put("body", "가".repeat(20_001));
+		HttpResponse<String> refused = team.kim().post(path, longBody);
+		assertThat(error(refused, 400)).isEqualTo("invalid");
+		assertThat(refused.body()).contains("본문은 20000자까지예요(지금 20001자)");
+		Map<String, Object> longReason = item("term", "이유 길이 시험", "요약", List.of("common"));
+		longReason.put("reason", "가".repeat(2_001));
+		assertThat(error(team.kim().post(path, longReason), 400)).isEqualTo("invalid");
+		assertThat(this.jdbc.queryForObject("SELECT count(*) FROM items WHERE project = 'hitems11'", Integer.class)).isZero();
+
+		longBody.put("body", "가".repeat(20_000));
+		ok(team.kim().post(path, longBody));
+		longReason.put("reason", "가".repeat(2_000));
+		ok(team.kim().post(path, longReason));
+	}
+
 	private TestTeam team(String key) throws Exception {
 		return TestTeam.make(this.port, key);
 	}
