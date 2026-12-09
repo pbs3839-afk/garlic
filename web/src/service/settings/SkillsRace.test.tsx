@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { openWith } from '../app/testing';
 import type { SettingChoices } from '../data/api';
 import { createServiceMock, type ServiceMock } from '../data/mock';
+import { githubUrl } from './Skills';
 
 async function optionalSetting(api: ServiceMock, title: string) {
   const added = await api.addItem('game', { kind: 'setting', title, summary: `${title} 요약이에요.`, body: '출처: 시험', reason: '', roles: ['common'] });
@@ -39,5 +40,18 @@ describe('세팅 고르기의 늦은 답', () => {
 
     expect(within(cardOf('unslop 스킬')).getByRole('switch', { name: '내가 쓰기' })).toHaveAttribute('aria-checked', 'true');
     expect(within(cardOf('impeccable 스킬')).getByRole('switch', { name: '내가 쓰기' })).toHaveAttribute('aria-checked', 'true');
+  });
+});
+
+describe('릴리스 노트 링크', () => {
+  test('https://github.com/ 아래 주소만 링크로 쓴다', () => {
+    expect(githubUrl('https://github.com/acme/skill/releases/tag/v2')).toBe(true);
+    expect(githubUrl('javascript:alert(1)')).toBe(false);
+    expect(githubUrl('http://github.com/acme/skill')).toBe(false);
+    expect(githubUrl('https://github.com.evil.example/x')).toBe(false);
+    expect(githubUrl('https://evil.example/github.com/')).toBe(false);
+    expect(githubUrl('https://user@github.com/x')).toBe(false);
+    expect(githubUrl(null)).toBe(false);
+    expect(githubUrl('')).toBe(false);
   });
 });

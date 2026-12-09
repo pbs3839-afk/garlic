@@ -182,8 +182,8 @@ function SettingList({ project }: { project: ProjectDetail }) {
         {update && (
           <p className="setting-update">
             새 버전 있음: {update.pinned} → {update.latest}
-            {update.notesUrl && (
-              <a href={update.notesUrl} target="_blank" rel="noreferrer">
+            {githubUrl(update.notesUrl) && (
+              <a href={update.notesUrl!} target="_blank" rel="noreferrer">
                 릴리스 노트
               </a>
             )}
@@ -326,3 +326,16 @@ function SettingList({ project }: { project: ProjectDetail }) {
   );
 }
 
+/**
+ * 서버가 준 주소는 https://github.com/ 아래일 때만 링크로 쓴다.
+ * 릴리스 노트 주소는 서버가 GitHub에서 받아 넘기는 값이라, 다른 주소나 javascript: 같은 값은 링크로 만들지 않는다.
+ */
+export function githubUrl(value: string | null | undefined): boolean {
+  if (!value) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.host === 'github.com' && url.username === '' && url.password === '';
+  } catch {
+    return false;
+  }
+}

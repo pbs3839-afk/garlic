@@ -46,7 +46,7 @@ npm run dev:mock
 - 승인, 팀 지식, 작업 기록, 작업 중 표시는 `/api/projects/{키}` 아래의 `reviews`, `items`(`status`, `kind`, `role`, `q`, `offset`, `limit`로 거른다), `items/{id}`, `items/{id}/approve`, `items/{id}/reject`, `PATCH items/{id}`, `claims`, `claims/{id}/release`, `logs`다. 읽기는 그 프로젝트에 자리가 있는 사람 모두가 하고, 승인, 반려, 고치기, 강제 해제는 승인자와 주인만 한다. 팀원이 부르면 서버가 403(`approver_only`)으로 거절하고 화면은 그 문장을 그대로 보인다. 자리가 없는 프로젝트는 404다.
 - 파트와 분류의 이름표는 `GET /api/projects/{키}`의 `roles`, `kinds`로 만든다. 거르기 칸과 직접 적기에는 켜 둔 파트만 보인다.
 - 바꾸는 요청에는 읽었을 때의 `updatedAt`을 같이 보낸다. 409가 오면 문장을 보이고 목록을 다시 불러온다.
-- 서버는 거절을 `{ "error", "message" }`로 주고, 화면은 `message`를 그대로 보인다. 서버가 준 글은 글자로만 보이고 링크 주소로 쓰지 않는다.
+- 서버는 거절을 `{ "error", "message" }`로 주고, 화면은 `message`를 그대로 보인다. 서버가 준 글은 글자로만 보이고 링크 주소로 쓰지 않는다. 하나 예외는 세팅의 새 버전 알림에 붙는 릴리스 노트 주소(`notesUrl`)다. `https://github.com/` 아래 주소일 때만 링크로 두고, 아니면 링크를 그리지 않는다(`settings/Skills.tsx`의 `githubUrl`).
 - 서버에 아직 없는 기능은 `MissingFeature`에 이름을 두고 진짜 구현의 `missing`에 넣는다. 화면은 그 기능을 부르지 않는다.
 
 ## 가짜 구현
