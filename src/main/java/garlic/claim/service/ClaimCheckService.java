@@ -30,7 +30,7 @@ public class ClaimCheckService {
 	public ClaimCheckResponse check(Caller caller, ClaimCheckRequest check) {
 		String project = caller.project();
 		String owner = caller.member();
-		String path = Inputs.text(check.path());
+		String path = ClaimRules.normalize(Inputs.text(check.path()));
 		String branch = Inputs.text(check.branch());
 		ClaimRules.checkPath(path, "path");
 		ClaimRules.checkBranch(branch, "branch");
