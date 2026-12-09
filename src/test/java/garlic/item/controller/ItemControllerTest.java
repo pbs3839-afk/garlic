@@ -318,16 +318,42 @@ class ItemControllerTest {
 		longBody.put("body", "가".repeat(20_001));
 		HttpResponse<String> refused = team.kim().post(path, longBody);
 		assertThat(error(refused, 400)).isEqualTo("invalid");
-		assertThat(refused.body()).contains("본문은 20000자까지예요(지금 20001자)");
+		assertThat(refused.body()).contains("본문은 20000자까지예요(지금 20001자)").contains("본문에는 그 경로를 적어 주세요");
 		Map<String, Object> longReason = item("term", "이유 길이 시험", "요약", List.of("common"));
 		longReason.put("reason", "가".repeat(2_001));
-		assertThat(error(team.kim().post(path, longReason), 400)).isEqualTo("invalid");
+		HttpResponse<String> reasonRefused = team.kim().post(path, longReason);
+		assertThat(error(reasonRefused, 400)).isEqualTo("invalid");
+		assertThat(reasonRefused.body()).contains("이유는 2000자까지예요(지금 2001자)").contains("버린 대안만 줄여 적어 주세요");
 		assertThat(this.jdbc.queryForObject("SELECT count(*) FROM items WHERE project = 'hitems11'", Integer.class)).isZero();
 
 		longBody.put("body", "가".repeat(20_000));
 		ok(team.kim().post(path, longBody));
 		longReason.put("reason", "가".repeat(2_000));
 		ok(team.kim().post(path, longReason));
+	}
+
+	@Test
+	void 웹의_입력_거절은_화면의_칸_이름으로_고칠_방법을_알린다() throws Exception {
+		TestTeam team = team("hitems13");
+		String path = items("hitems13");
+
+		HttpResponse<String> noRoles = team.kim().post(path, item("term", "역할 없음", "요약", List.of()));
+		assertThat(error(noRoles, 400)).isEqualTo("invalid");
+		assertThat(noRoles.body()).contains("받는 파트를 하나 이상 골라 주세요.");
+
+		HttpResponse<String> unknownRole = team.kim().post(path, item("term", "없는 역할", "요약", List.of("nobody")));
+		assertThat(error(unknownRole, 400)).isEqualTo("invalid");
+		assertThat(unknownRole.body()).contains("이 프로젝트에 없거나 꺼 둔 파트예요(nobody). 파트를 다시 골라 주세요.");
+
+		HttpResponse<String> longTitle = team.kim().post(path, item("term", "가".repeat(121), "요약", List.of("common")));
+		assertThat(error(longTitle, 400)).isEqualTo("invalid");
+		assertThat(longTitle.body()).contains("제목은 1~120자예요(지금 121자). 한 문장으로 된 사실로 줄여 주세요.");
+
+		HttpResponse<String> longSummary = team.kim().post(path, item("term", "긴 요약", "가".repeat(301), List.of("common")));
+		assertThat(error(longSummary, 400)).isEqualTo("invalid");
+		assertThat(longSummary.body()).contains("요약은 1~300자예요(지금 301자). 두 문장 이내로 줄이고 나머지는 본문에 적어 주세요.");
+
+		assertThat(this.jdbc.queryForObject("SELECT count(*) FROM items WHERE project = 'hitems13'", Integer.class)).isZero();
 	}
 
 	@Test
