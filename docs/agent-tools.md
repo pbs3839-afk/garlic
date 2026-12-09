@@ -15,7 +15,7 @@ Codex, Gemini CLI, Cursor(2026-11-30에 Grok Build로 이름이 바뀌었다)로
 | 파일 수정 전 훅(남의 영역 막기) | 된다 | 연결 파일을 만들었다. 실제 세션에서는 보지 않았다 | 연결 파일을 만들었다. 실제 세션에서는 보지 않았다 | 연결 파일이 없다 |
 | 내 표시가 만료됐다는 알림 | 에이전트에게 간다 | 에이전트에게 간다 | 사람에게만 보인다 | 훅이 없어 오지 않는다 |
 
-훅이 돌지 않으면 지침 문구만 남는다. 에이전트가 `claim_area`를 건너뛰고 남의 영역을 고쳐도 막히지 않는다.
+훅이 없어도 MCP 도구는 된다. 훅이 없으면 에이전트가 `claim_area`를 건너뛰고 남의 영역을 고쳐도 막히지 않고, 승인이나 할 일 변경을 메시지마다 밀어 주지 않는다.
 
 ## 지침 파일을 한 벌로 두는 방법
 
@@ -49,26 +49,28 @@ Claude Code와 Codex는 저장소의 서버에 처음 붙을 때 사람에게 �
 
 ## 팀원이 할 일
 
-Claude Code와 같은 부분(초대, `GARLIC_SERVER`, 훅 로그인)은 `README.md`의 "Garlic으로 Garlic 개발하기"를 따른다. 훅 로그인은 `garlic:login` 스킬 대신 저장소 폴더에서 `node plugin/hooks/login.mjs --server <GARLIC_SERVER의 주소>`로 한다. 도구별로 다른 단계만 적는다.
+초대와 MCP 로그인(1단계)은 `README.md`의 "Garlic으로 Garlic 개발하기"를 따른다. 플러그인과 훅(2단계)은 선택이다. 훅을 쓸 때만 `GARLIC_SERVER`를 넣는다. 값은 README 2단계대로 에이전트 연결 화면의 커넥터 주소에서 서버 부분이고, 저장소 파일에서 베끼지 않는다. 훅 로그인은 `garlic:login` 스킬 대신 저장소 폴더에서 `node plugin/hooks/login.mjs --server <GARLIC_SERVER의 주소>`로 한 번 한다. 도구별로 다른 단계만 적는다.
 
 Codex:
 
-1. 저장소 폴더에서 Codex를 처음 열면 이 저장소를 믿을지 묻는다. `.codex/config.toml`의 주소가 `GARLIC_SERVER`와 같은지 보고 믿는다. 믿지 않으면 `.codex/config.toml`과 `.codex/hooks.json`을 읽지 않는다.
-2. TUI에서 `/hooks`를 열어 Garlic 훅 세 개를 믿는다고 정한다.
-3. `codex mcp login garlic`으로 구글 로그인을 하고 "붙이기"를 누른다. 사람 없이 도는 실행은 로그인 대신 `codex -c 'mcp_servers.garlic.bearer_token_env_var="GARLIC_TOKEN"'`로 연다.
-4. TUI에서 `/mcp`를 열어 `garlic`이 붙었는지 본다.
+1. 저장소 폴더에서 Codex를 처음 열면 이 저장소를 믿을지 묻는다. 믿기 전에 README 1단계대로, `.codex/config.toml`의 커넥터 주소가 에이전트 연결 화면의 주소와 같은지 본다. `GARLIC_SERVER`를 이미 넣어 두었으면 그 값은 커넥터 주소에서 `/p/garlic/mcp` 앞부분과 같아야 한다. 다르면 믿지 않는다. 믿지 않으면 `.codex/config.toml`과 `.codex/hooks.json`을 읽지 않는다.
+2. `codex mcp login garlic`으로 구글 로그인을 하고 "붙이기"를 누른다. 사람 없이 도는 실행은 로그인 대신 `codex -c 'mcp_servers.garlic.bearer_token_env_var="GARLIC_TOKEN"'`로 연다.
+3. TUI에서 `/mcp`를 열어 `garlic`이 붙었는지 본다.
+
+훅을 쓰려면 TUI에서 `/hooks`를 열어 Garlic 훅 세 개를 믿는다고 정한다. 훅이 바뀌면 다시 정한다. 실제 세션에서 훅이 도는 것은 아직 확인하지 못했다.
 
 Gemini CLI:
 
-1. 저장소 폴더에서 Gemini CLI를 열면 이 폴더를 믿을지 묻는다. `.gemini/settings.json`의 주소가 `GARLIC_SERVER`와 같은지 보고 믿는다. 믿지 않으면 저장소의 서버와 훅을 쓰지 않는다.
-2. 처음 보는 훅이라는 경고가 나오면 명령이 `plugin/hooks/gemini.mjs`인지 보고 허락한다.
-3. TUI에서 `/mcp auth garlic`으로 구글 로그인을 한다.
-4. `/mcp`를 열어 `garlic`이 CONNECTED인지 본다. `/memory show`로 `AGENTS.md`가 들어왔는지 본다.
+1. 저장소 폴더에서 Gemini CLI를 열면 이 폴더를 믿을지 묻는다. 믿기 전에 README 1단계대로, `.gemini/settings.json`의 커넥터 주소가 에이전트 연결 화면의 주소와 같은지 본다. `GARLIC_SERVER`를 이미 넣어 두었으면 그 값은 커넥터 주소에서 `/p/garlic/mcp` 앞부분과 같아야 한다. 다르면 믿지 않는다. 믿지 않으면 저장소의 서버와 훅을 쓰지 않는다.
+2. TUI에서 `/mcp auth garlic`으로 구글 로그인을 한다.
+3. `/mcp`를 열어 `garlic`이 CONNECTED인지 본다. `/memory show`로 `AGENTS.md`가 들어왔는지 본다.
+
+훅을 쓰려면 처음 보는 훅이라는 경고가 나올 때 명령이 `plugin/hooks/gemini.mjs`인지 보고 허락한다. 실제 세션에서 훅이 도는 것은 아직 확인하지 못했다.
 
 Cursor(Grok Build):
 
-1. 데스크톱 앱은 저장소의 `.cursor/mcp.json`을 읽는다. MCP 설정에서 `garlic`의 주소가 `GARLIC_SERVER`와 같은지 보고 켠 뒤 로그인을 누른다. 구글로 로그인하고 "붙이기"를 누른다. 돌아오는 주소는 `http://localhost:8787/callback`이다.
-2. 클라우드 에이전트는 저장소의 MCP 설정을 읽지 않는다. 먼저 Garlic의 에이전트 연결 화면 "Cursor 클라우드 에이전트에서 붙기"에서 "Cursor 연결 시작"을 누른다. 누른 뒤 10분 안에 Cursor에서 새로 시작한 로그인만 붙일 수 있다. 그다음 cursor.com/agents의 MCP 메뉴에서 서버를 더한다. 주소는 `.cursor/mcp.json`과 같은 `https://garlics.duckdns.org/p/garlic/mcp`이고 헤더는 넣지 않는다. 로그인을 누르면 Garlic 동의 화면의 "돌아갈 곳"에 "Cursor(Grok Build) 클라우드"가 나온다. 붙이면 Cursor 서버가 토큰을 맡아 두고, 그 뒤 클라우드 에이전트가 내 이름으로 도구를 부른다.
+1. 데스크톱 앱은 저장소의 `.cursor/mcp.json`을 읽는다. 켜기 전에 README 1단계대로, 그 주소가 에이전트 연결 화면의 커넥터 주소와 같은지 본다. `GARLIC_SERVER`를 이미 넣어 두었으면 그 값은 커넥터 주소에서 `/p/garlic/mcp` 앞부분과 같아야 한다. 같을 때만 로그인을 누른다. 구글로 로그인하고 "붙이기"를 누른다. 돌아오는 주소는 `http://localhost:8787/callback`이다.
+2. 클라우드 에이전트는 저장소의 MCP 설정을 읽지 않는다. 먼저 Garlic의 에이전트 연결 화면 "Cursor 클라우드 에이전트에서 붙기"에서 "Cursor 연결 시작"을 누른다. 누른 뒤 10분 안에 Cursor에서 새로 시작한 로그인만 붙일 수 있다. 그다음 cursor.com/agents의 MCP 메뉴에서 서버를 더한다. 주소는 에이전트 연결 화면의 커넥터 주소다. 헤더는 넣지 않는다. 지금 화면과 저장소 파일은 `https://garlics.duckdns.org/p/garlic/mcp`다. 로그인을 누르면 Garlic 동의 화면의 "돌아갈 곳"에 "Cursor(Grok Build) 클라우드"가 나온다. 붙이면 Cursor 서버가 토큰을 맡아 두고, 그 뒤 클라우드 에이전트가 내 이름으로 도구를 부른다.
 3. 로그인은 30일 쓰지 않거나 처음 붙인 지 90일이 지나면 끊긴다. 클라우드 에이전트의 PR에 Garlic 도구가 없었다고 적혀 있으면 cursor.com/agents에서 다시 로그인한다.
 
 ## 팀의 AI 세팅 받기

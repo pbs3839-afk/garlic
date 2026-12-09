@@ -21,8 +21,6 @@ When a team runs more than one coding agent on the same repository, each agent s
 
 **Approval flow.** Items that change how the team works are stored as proposals. An approver or the project owner accepts or rejects them on the web review screen. Until then `brief` lists them in a separate "pending" section that agents are told not to follow yet.
 
-**Hooks.** The Claude Code plugin in `plugin/` adds three hooks: a session-start briefing, a per-message notice when approvals or tasks change, and a pre-edit check that blocks editing an area another agent has claimed.
-
 ## Status
 
 - Running on a single AWS EC2 instance (Seoul) with Docker Compose: Spring Boot server, MySQL 8.4, Nginx with a Let's Encrypt certificate (HTTPS). Daily database backups go to S3.
@@ -35,10 +33,12 @@ When a team runs more than one coding agent on the same repository, each agent s
 
 | Client | Status |
 | --- | --- |
-| Claude Code | Supported. MCP over HTTP with browser sign-in, plus the plugin hooks |
+| Claude Code | Supported. MCP over HTTP with browser sign-in. The plugin hooks are optional |
 | Codex | MCP supported. Connected to the deployed server and called `brief` (2026-11-18). Repository hooks are wired but not yet verified in a live session |
 | Gemini CLI | Configuration provided (`.gemini/settings.json`). Not yet verified against the server |
 | Grok Build | Not tried yet. Its desktop and cloud agents support remote MCP servers with OAuth |
+
+**Hooks (optional).** The tools under What an agent can do work with only the MCP connector and a sign-in. The Claude Code plugin in `plugin/` is a separate install. It adds three hooks: a session-start reminder to call `brief`, a per-message notice when an item is approved or rejected or a task changes, and a pre-edit check that blocks an edit inside an area another agent has claimed. Without those hooks, the blocks and notices do not run. Codex and Gemini CLI hook files in this repository call the same scripts. A live session has not verified that those hooks run, and Grok Build has no hook wiring here.
 
 ## How it is built
 
@@ -75,30 +75,44 @@ License: MIT (see `LICENSE`, with the listed exceptions).
 
 ## Garlic으로 Garlic 개발하기
 
-이 저장소의 에이전트도 Garlic 서버의 `garlic` 프로젝트에 붙어서 일한다. 시작할 때 `brief`로 팀이 정한 것과 넘겨받은 일을 받고, 고치기 전에 `claim_area`로 영역을 잡고, 끝나면 `log_work`로 남긴다. 새로 정할 것은 제안으로 올라가고 사람이 승인 화면에서 승인한다. 한 사람이 한 번만 하면 된다.
+이 저장소의 에이전트도 Garlic 서버의 `garlic` 프로젝트에 붙어서 일한다. 시작할 때 `brief`로 팀이 정한 것과 넘겨받은 일을 받고, 고치기 전에 `claim_area`로 영역을 잡고, 끝나면 `log_work`로 남긴다. 새로 정할 것은 제안으로 올라가고 사람이 승인 화면에서 승인한다. 도구는 MCP로 부른다. 플러그인과 훅은 없어도 된다.
 
-다른 저장소에서 Garlic을 쓰는 팀은 초대를 수락한 뒤 에이전트 연결 화면 맨 위의 "Claude에 연결"만 하면 된다. 커넥터 주소 하나를 claude.ai나 Claude Code에 더하고 로그인한다. 플러그인과 저장소 파일은 고르는 것이다(`docs/agent-login.md`의 "사람이 붙이는 순서"). 이 저장소는 파일 수정 전 훅을 쓰려고 아래처럼 플러그인까지 설치한다.
+다른 저장소에서 Garlic을 쓰는 팀도 같다. 초대를 수락한 뒤 커넥터 주소 하나를 넣고 로그인한다(`docs/agent-login.md`의 "사람이 붙이는 순서"). 이 저장소는 그 주소가 `.mcp.json`, `.codex/config.toml`, `.gemini/settings.json`, `.cursor/mcp.json`에 이미 있고, 네 주소는 같다.
+
+### 1단계 · MCP만
 
 1. 팀장(프로젝트 주인)에게 구글 메일을 알려 준다. 팀장이 Garlic 화면의 "팀원"에서 초대 링크를 만들어 건넨다. 구글 로그인이 아직 테스트 상태라, 팀장이 구글 클라우드의 테스트 사용자에도 그 메일을 넣어야 로그인된다.
 2. 받은 링크를 열고, 초대받은 메일의 구글 계정으로 로그인해서 수락한다. 수락하면 에이전트 연결 화면으로 간다.
-3. 환경 변수 `GARLIC_SERVER`에 `.mcp.json`의 주소에서 `/p/garlic/mcp` 앞부분(`https://`로 시작하는 서버 주소)을 넣고 터미널을 새로 연다. 로그인 스크립트와 훅은 이 서버에만 로그인하고 자격을 보낸다.
-4. 저장소 폴더에서 플러그인을 한 번 설치한다. 저장소 설정(`.claude/settings.json`)은 플러그인을 켜기만 하고 내려받지는 않는다.
+3. 커넥터 주소를 넣고 로그인한다. 주소는 `/p/garlic/mcp`로 끝난다. 토큰은 적지 않는다. 에이전트가 받아 두고 사람은 보지 않는다. 승인하거나 저장소를 믿기 전에, 저장소에 적힌 커넥터 주소가 에이전트 연결 화면의 커넥터 주소와 같은지 본다. `GARLIC_SERVER`를 이미 넣어 두었으면 그 값은 커넥터 주소에서 `/p/garlic/mcp` 앞부분과 같아야 한다. 다르면 승인하지 않고 사람에게 알린다. 설정 파일은 PR 하나로 같이 바뀔 수 있어서, 파일끼리 비교해서는 안 된다.
+   - Claude Code: 이 저장소에서는 `.mcp.json`의 `garlic`을 쓸지 묻는다. 주소가 같을 때만 승인하고, `/mcp`에서 garlic을 골라 구글로 로그인하고 "붙이기"를 누른다. 다른 저장소에서는 에이전트 연결 화면의 주소로 `claude mcp add --transport http garlic <커넥터 주소>`를 한 번 돌리고 `/mcp`에서 로그인한다. claude.ai(웹, 데스크톱 앱, 모바일)는 설정 → 커넥터에서 "사용자 지정 커넥터 추가"를 누르고, 이름은 Garlic, 주소는 그 화면의 커넥터 주소를 넣는다. claude.ai로 돌아가는 로그인은 에이전트 연결 화면에서 "Claude 연결 시작"을 누른 뒤 10분 안에 한다.
+   - Cursor: 데스크톱은 `.cursor/mcp.json`을 읽는다. 주소가 같을 때만 MCP 설정에서 garlic의 로그인을 누른다. 클라우드 에이전트는 저장소 파일을 읽지 않는다. 에이전트 연결 화면에서 "Cursor 연결 시작"을 누른 뒤 10분 안에 cursor.com/agents의 MCP 메뉴에 화면의 커넥터 주소를 더하고 로그인한다. 헤더는 넣지 않는다(`docs/agent-tools.md`).
+   - Codex: 주소가 같을 때만 이 저장소를 믿는다고 정한다. `codex mcp login garlic`으로 로그인하고 `/mcp`에서 `garlic`이 붙었는지 본다.
+   - Gemini CLI: 주소가 같을 때만 저장소 폴더를 믿는다고 정한다. `/mcp auth garlic`으로 로그인한 뒤 `/mcp`에서 `garlic`이 CONNECTED인지 본다. 무료 개인 구글 계정은 Gemini CLI 대신 Antigravity CLI로 옮겨 가서 쓸 수 없을 수 있다.
+
+일은 Cursor에서 한다. 이 저장소에는 파트별 에이전트 파일을 두지 않는다. 같은 브랜치에서 에이전트 둘을 동시에 돌리지 않는다. 역할은 `AGENTS.md`대로 고치는 곳으로 정한다. 서버와 `plugin/`은 backend, `web/`은 frontend, `docs/`는 docs, 화면 시안은 design이다. 지침은 `AGENTS.md` 한 곳이다. `CLAUDE.md`와 `GEMINI.md`는 그 파일을 불러오기만 한다.
+
+### 2단계 · 플러그인(선택)
+
+플러그인과 저장소 훅을 켜면 MCP 도구와 별개로 세 가지가 더해진다. 파일 수정 전 훅은 다른 에이전트가 잡은 영역의 수정을 막는다. 메시지마다 도는 훅은 지난 메시지 뒤에 승인되거나 반려된 항목과 바뀐 할 일을 알린다(`POST /p/프로젝트 키/claims/news`). 세션 시작 훅은 `brief`를 부르라는 문장을 넣는다. 훅이 `brief`를 대신 부르지는 않는다. 플러그인 없이 MCP만 쓰면 도구는 그대로다. 남의 영역 수정은 막히지 않고, 승인이나 할 일 변경은 메시지마다 오지 않는다. 서버 안내는 그때 에이전트에게, 겹친 영역은 고치지 말고 사람에게 알리라고, 사람이 새 메시지를 보내면 그 일과 관련될 때 `brief`를 다시 부르라고 적는다.
+
+이 저장소에는 훅 설정이 들어 있다. 쓰려면 아래를 한 번 한다. `GARLIC_SERVER`는 훅과 로그인 스크립트가 토큰을 보낼 서버를 정하는 값이라, MCP만 쓸 때는 넣지 않아도 된다.
+
+1. 환경 변수 `GARLIC_SERVER`에는 에이전트 연결 화면의 커넥터 주소에서 `/p/garlic/mcp` 앞부분(`https://`로 시작하는 서버 주소)을 넣고 터미널을 새로 연다. 저장소 파일에서 베끼지 않는다. 1단계와 2단계 사이에 주소가 바뀐 PR이 들어가도, 기준은 그 화면이다. 로그인 스크립트와 훅은 이 서버에만 로그인하고 자격을 보낸다.
+2. 저장소 폴더에서 플러그인을 한 번 설치한다. 저장소 설정(`.claude/settings.json`)은 플러그인을 켜기만 하고 내려받지는 않는다.
 
    ```bash
    claude plugin install garlic@garlic-team --scope project
    ```
 
-5. Claude Code를 열면 `.mcp.json`의 `garlic` 서버를 쓸지 묻는다. 주소가 `GARLIC_SERVER`와 같은지 보고 승인한다. `/mcp`에서 garlic을 골라 구글로 로그인하고 "붙이기"를 누른다. 토큰은 Claude Code가 받아 두고 사람은 보지 않는다. Codex는 `codex mcp login garlic`, Gemini CLI는 `/mcp auth garlic`이다. Cursor는 MCP 설정에서 garlic의 로그인을 누르고, 클라우드 에이전트는 cursor.com/agents의 MCP 메뉴에 같은 주소를 더해 로그인한다(`docs/agent-tools.md`).
-6. 파일 수정 전 훅용으로 `garlic:login` 스킬을 한 번 돌린다. 그다음 `garlic:setup-check` 스킬로 점검한다.
-7. 일은 Cursor에서 한다. 이 저장소에는 파트별 에이전트 파일을 두지 않는다. 같은 브랜치에서 에이전트 둘을 동시에 돌리지 않는다.
+3. 파일 수정 전 훅용으로 `garlic:login` 스킬을 한 번 돌린다. 그다음 `garlic:setup-check` 스킬로 점검한다.
 
-5번과 6번의 `garlic:login`은 Claude Code의 단계다. Codex나 Gemini CLI를 쓰면 5번 대신 아래를 하고, 6번의 훅 로그인은 저장소 폴더에서 `node plugin/hooks/login.mjs --server <GARLIC_SERVER의 주소>`로 한 번 한다. 지침은 `AGENTS.md` 한 곳이다. `CLAUDE.md`와 `GEMINI.md`는 그 파일을 불러오기만 한다. 도구마다 안 되는 것은 `docs/agent-tools.md`에 있다.
+`garlic:login`은 Claude Code의 단계다. Codex나 Gemini CLI는 저장소 폴더에서 `node plugin/hooks/login.mjs --server <GARLIC_SERVER의 주소>`로 한 번 한다. 도구마다 안 되는 것은 `docs/agent-tools.md`에 있다.
 
-- Codex: 저장소 폴더에서 Codex를 처음 열 때 이 저장소를 믿는다고 정한다. `.codex/config.toml`의 주소가 `GARLIC_SERVER`와 같은지 먼저 본다. 그다음 TUI의 `/hooks`에서 Garlic 훅 세 개를 믿는다고 정하고, `codex mcp login garlic`으로 로그인하고 `/mcp`에서 `garlic`이 붙었는지 본다.
-- Gemini CLI: 저장소 폴더를 믿는다고 정한다. `.gemini/settings.json`의 주소가 `GARLIC_SERVER`와 같은지 먼저 본다. 훅 경고가 나오면 명령이 `plugin/hooks/gemini.mjs`인지 보고 허락하고, `/mcp auth garlic`으로 로그인한 뒤 `/mcp`에서 `garlic`이 CONNECTED인지 본다. 무료 개인 구글 계정은 Gemini CLI 대신 Antigravity CLI로 옮겨 가서 쓸 수 없을 수 있다.
-- 역할은 `AGENTS.md`대로 고치는 곳으로 정한다. 서버와 `plugin/`은 backend, `web/`은 frontend, `docs/`는 docs, 화면 시안은 design이다.
+- Codex: TUI의 `/hooks`에서 Garlic 훅 세 개를 믿는다고 정한다. 훅이 바뀌면 다시 정한다.
+- Gemini CLI: 훅 경고가 나오면 명령이 `plugin/hooks/gemini.mjs`인지 보고 허락한다.
+- Cursor에는 이 훅 연결이 없다.
 
-확인하지 못한 것: 팀원의 컴퓨터에서 GitHub 마켓으로 플러그인을 설치하는 것, 윈도우, Codex와 Gemini CLI의 실제 세션에서 훅이 도는 것, Gemini CLI로 붙는 것. Codex는 서버 설정을 명령줄로 넘겨 붙여서 `brief`를 불러 봤다.
+확인하지 못한 것: 팀원의 컴퓨터에서 GitHub 마켓으로 플러그인을 설치하는 것, 윈도우, Codex와 Gemini CLI의 실제 세션에서 훅이 도는 것, Gemini CLI로 붙는 것, Cursor로 붙는 것. Codex는 서버 설정을 명령줄로 넘겨 붙여서 `brief`를 불러 봤다. 저장소의 `.codex/config.toml`로 붙는 것은 보지 않았다.
 
 ## 규칙과 세팅 파일
 
@@ -264,7 +278,7 @@ MySQL 8.4다. 2026-11-16에 SQLite에서 바꿨다. 서버가 뜰 때 Flyway가 
 | --- | --- | --- |
 | `McpConnectionTest` | 10 | 토큰 없음 401, 틀림 401, 들어갈 수 없는 프로젝트 403, 키 형식 404, `brief`가 토큰의 주인과 주소의 프로젝트를 안다 |
 | `ItemToolsTest` | 19 | `add_item`, `get_item`, `search_items`를 MCP로 불러 본다. 거절 문장, 프로젝트끼리 섞이지 않는 것, 거절된 호출이 DB에 남지 않는 것 |
-| `BriefToolTest` | 16 | `brief`를 MCP로 불러 본다. 역할 없이 부르면 파트와 저장소와 파트 경로를 주고 꺼진 파트의 경로는 빼는 것, 저장소와 경로가 길어도 머리말은 정한 만큼만 싣는 것, MCP 연결을 열면 서버 안내(`mcp-instructions.properties`)에 brief부터 부르라고 적힌 것, 구역의 순서, 내 역할에 넘긴 작업, 지금 작업 중인 영역에 살아 있는 표시만 나오는 것, 사람이 승인한 항목만 지켜야 할 것에 넣는 것, 다른 역할과 다른 프로젝트의 항목이 섞이지 않는 것, 모두에게 보이는 역할의 항목은 어느 역할로 불러도 나오는 것, 6,000자 안으로 줄이는 것, 맡은 일이 많아도 최근 바뀐 것을 남기는 것, 맡은 일은 가져간 때가 늦은 것부터 싣는 것, 하나도 못 실으면 오래됐다고 하지 않는 것 |
+| `BriefToolTest` | 16 | `brief`를 MCP로 불러 본다. 역할 없이 부르면 파트와 저장소와 파트 경로를 주고 꺼진 파트의 경로는 빼는 것, 저장소와 경로가 길어도 머리말은 정한 만큼만 싣는 것, MCP 연결을 열면 서버 안내(`mcp-instructions.properties`)에 brief부터 부르라고 적힌 것, 겹친 영역은 고치지 말고 사람에게 알리라는 것, 사람이 새 메시지를 보내면 관련될 때 brief를 다시 부르라는 것, 구역의 순서, 내 역할에 넘긴 작업, 지금 작업 중인 영역에 살아 있는 표시만 나오는 것, 사람이 승인한 항목만 지켜야 할 것에 넣는 것, 다른 역할과 다른 프로젝트의 항목이 섞이지 않는 것, 모두에게 보이는 역할의 항목은 어느 역할로 불러도 나오는 것, 6,000자 안으로 줄이는 것, 맡은 일이 많아도 최근 바뀐 것을 남기는 것, 맡은 일은 가져간 때가 늦은 것부터 싣는 것, 하나도 못 실으면 오래됐다고 하지 않는 것 |
 | `BriefTextTest` | 8 | `brief`의 글을 줄이는 규칙. 맨 아래 구역부터 줄이고 남은 건수를 적는다. 최근 바뀐 것은 5건을 남긴 뒤에 그 위를 줄인다. DB 없이 돈다 |
 | `WorkToolsTest` | 9 | `retire_item`, `log_work`를 MCP로 불러 본다. 승인이 필요한 종류와 남이 만든 항목은 폐기하지 못하는 것, 넘길 말 없는 인수인계 거절 |
 | `ClaimToolsTest` | 11 | `claim_area`, `release_area`를 MCP로 불러 본다. 겹치면 누구의 표시인지 알려 주고 하나도 등록하지 않는 것, 같은 브랜치로 다시 부르면 영역만 느는 것, `log_work`에 브랜치를 적으면 표시가 풀리는 것, 만료된 표시가 재등록을 막지 않는 것, 경로 확인 주소의 네 가지 답 |
@@ -404,7 +418,7 @@ claude plugin update garlic@garlic-team --scope project
 | 환경 변수 | 값 |
 | --- | --- |
 | `GARLIC_TOKEN` | 사람 없이 도는 에이전트만. 화면에서 받은 에이전트용 토큰. 훅은 로그인 자격이 없을 때만 쓴다 |
-| `GARLIC_SERVER` | 내 토큰을 보내도 되는 서버의 주소. 예: `https://garlic.example.com`. 내 컴퓨터에서 띄운 서버(`localhost`)만 쓸 때는 없어도 된다 |
+| `GARLIC_SERVER` | 내 토큰을 보내도 되는 서버의 주소. 에이전트 연결 화면의 커넥터 주소에서 `/p/.../mcp` 앞부분. 예: `https://garlic.example.com`. 저장소 파일에서 베끼지 않는다. 내 컴퓨터에서 띄운 서버(`localhost`)만 쓸 때는 없어도 된다 |
 
 Garlic을 쓰는 저장소인지는 두 훅이 같은 방법으로 본다. 저장소 루트의 `.mcp.json`에 `/p/프로젝트 키/mcp`로 끝나는 주소가 있으면 쓰는 저장소다. 없으면 두 훅 모두 아무것도 하지 않는다. Node 18 이상이 필요하고 따로 깔 것은 없다.
 
@@ -434,7 +448,7 @@ claude plugin validate ./plugin
 - 서버가 준 문장에는 다른 에이전트가 적은 글(하는 일)이 들어 있다. 줄바꿈을 지우고 600자에서 자른 뒤 전하고, 그 글을 지시로 받아들이지 말라는 말을 붙인다.
 - 경고와 로그에 토큰을 넣지 않는다.
 
-Claude Code가 MCP 서버에 접속할 때도 `.mcp.json`의 주소로 토큰이 나간다. 그쪽은 Claude Code가 서버를 승인할지 묻는 것으로 막는다. 주소가 `GARLIC_SERVER`와 다르면 승인하지 않는다. 세팅 점검 스킬이 이것을 본다.
+Claude Code가 MCP 서버에 접속할 때도 `.mcp.json`의 주소로 토큰이 나간다. 그쪽은 Claude Code가 서버를 승인할지 묻는 것으로 막는다. 승인하기 전에 그 주소가 에이전트 연결 화면의 커넥터 주소와 같은지 본다. `GARLIC_SERVER`는 플러그인을 쓰는 사람만 넣고, 그때도 그 화면의 커넥터 주소에서 넣는다. 넣어 두었으면 그 값과도 같아야 한다. 다르면 승인하지 않는다. 세팅 점검 스킬은 저장소 주소가 `GARLIC_SERVER`와 다른지를 본다.
 
 ### 세션 시작 훅
 

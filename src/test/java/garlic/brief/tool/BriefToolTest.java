@@ -422,13 +422,18 @@ class BriefToolTest {
 	}
 
 	@Test
-	void MCP_연결을_열면_서버_안내에_brief부터_부르라고_적혀_있다() throws Exception {
+	void MCP_연결을_열면_서버_안내에_brief와_겹친_영역과_다시_부르기가_적혀_있다() throws Exception {
 		project("b17");
 		HttpResponse<String> response = this.mcp.post("b17", KIM, null, McpTestClient.INITIALIZE);
 		assertThat(this.mcp.result(response).get("instructions").asString()).contains("brief")
 			.contains("role 없이 brief")
 			.contains("claim_area")
-			.contains("log_work");
+			.contains("log_work")
+			.contains("겹쳐서 거절")
+			.contains("내 브랜치가 아닌 살아 있는 표시")
+			.contains("고치지 않고 사람에게 알린다")
+			.contains("사람이 새 메시지를 보내면")
+			.contains("brief를 다시 부른다");
 	}
 
 	private void project(String key) {
