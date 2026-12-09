@@ -370,6 +370,7 @@ class AccountControllerTest {
 
 		assertThat(boss.post("/api/projects/agent1/agent-tokens/" + id + "/revoke", null).statusCode()).isEqualTo(200);
 		assertThat(mcp.post("agent1", token, null, McpTestClient.INITIALIZE).statusCode()).isEqualTo(401);
+		assertThat(error(boss.get("/api/projects/agent1/agent-tokens/" + id + "/connection"), 409)).isEqualTo("revoked");
 	}
 
 	@Test
