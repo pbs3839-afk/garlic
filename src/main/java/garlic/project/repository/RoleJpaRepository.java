@@ -19,10 +19,11 @@ interface RoleJpaRepository extends JpaRepository<RoleEntity, SettingKey> {
 	List<RoleEntity> findByProjectAndForAllTrueOrderByCode(String project);
 
 	@Modifying(flushAutomatically = true, clearAutomatically = true)
-	@Query("update RoleEntity r set r.label = :label, r.active = :active, r.forAll = :forAll, r.updatedBy = :by, "
+	@Query("update RoleEntity r set r.label = :label, r.active = :active, r.forAll = :forAll, r.suggestSkills = :suggestSkills, r.updatedBy = :by, "
 			+ "r.updatedAt = :now where r.project = :project and r.code = :code")
 	int change(@Param("project") String project, @Param("code") String code, @Param("label") String label,
-			@Param("active") boolean active, @Param("forAll") boolean forAll, @Param("by") String by,
+			@Param("active") boolean active, @Param("forAll") boolean forAll,
+			@Param("suggestSkills") boolean suggestSkills, @Param("by") String by,
 			@Param("now") long now);
 
 }

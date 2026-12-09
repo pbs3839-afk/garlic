@@ -6,7 +6,7 @@ INSERT INTO roles(project, `key`, label, active, for_all, updated_by, updated_at
 INSERT INTO kinds(project, `key`, label, needs_approval, needs_reason, is_setting, active, updated_by, updated_at)
   SELECT :key, `key`, label, needs_approval, needs_reason, is_setting, active, :by, :now FROM kinds WHERE project = :from;
 INSERT INTO project_history(project, target, `key`, changed_by, snapshot, changed_at)
-  SELECT project, 'role', `key`, updated_by, JSON_OBJECT('label', label, 'active', active, 'for_all', for_all), updated_at
+  SELECT project, 'role', `key`, updated_by, JSON_OBJECT('label', label, 'active', active, 'for_all', for_all, 'suggest_skills', suggest_skills), updated_at
   FROM roles WHERE project = :key;
 INSERT INTO project_history(project, target, `key`, changed_by, snapshot, changed_at)
   SELECT project, 'kind', `key`, updated_by, JSON_OBJECT('label', label, 'needs_approval', needs_approval,

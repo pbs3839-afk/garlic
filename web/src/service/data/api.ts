@@ -60,6 +60,8 @@ export interface Labeled {
 export interface RoleDef extends Labeled {
   forAll: boolean;
   active: boolean;
+  /** 이 파트의 에이전트가 GitHub에서 스킬을 찾아 추천하는지. 기본은 꺼짐이에요. */
+  suggestSkills: boolean;
 }
 
 export interface KindDef extends Labeled {
@@ -395,6 +397,21 @@ export interface ReviewItem {
   replaces: Replaces | null;
   /** AI 세팅 종류의 항목인지. 서버가 kinds.is_setting으로 정해요. */
   setting: boolean;
+  /** 에이전트가 GitHub에서 찾아 추천한 세팅이면 그 출처와 근거예요. */
+  recommendation: Recommendation | null;
+}
+
+/** recommend_setting으로 올라온 세팅의 출처. url은 커밋에 고정한 파일 주소예요. */
+export interface Recommendation {
+  role: string;
+  tool: string;
+  repo: string;
+  path: string;
+  url: string;
+  commitSha: string;
+  stars: number;
+  pushedAt: number;
+  license: string;
 }
 
 export interface Reviews {

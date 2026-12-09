@@ -216,7 +216,7 @@ public class ProjectRepository {
 
 	@Transactional
 	public void changeRole(String project, RoleDto role, String by, long now) {
-		if (this.roles.change(project, role.key(), role.label(), role.active(), role.forAll(), by, now) > 0) {
+		if (this.roles.change(project, role.key(), role.label(), role.active(), role.forAll(), role.suggestSkills(), by, now) > 0) {
 			write(ProjectSql.ROLE_HISTORY, project, role.key());
 		}
 	}

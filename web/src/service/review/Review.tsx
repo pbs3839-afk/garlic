@@ -28,7 +28,9 @@ const REQUIRED: SettingUse = { mode: 'required', groupId: null };
 /** 바꾸려던 세팅의 쓰임을 이어받아요. 없으면 필수예요. */
 function startingUse(item: ReviewItem, choices: SettingChoices | null): SettingUse {
   const old = item.replaces === null ? undefined : choices?.options.find((o) => o.itemId === item.replaces!.id);
-  return old ? { mode: old.mode, groupId: old.groupId } : REQUIRED;
+  if (old) return { mode: old.mode, groupId: old.groupId };
+  // 에이전트가 GitHub에서 찾아 추천한 세팅은 선택 세팅으로 시작해요. 서버도 비워 보내면 선택으로 둬요.
+  return item.recommendation ? { mode: 'optional', groupId: null } : REQUIRED;
 }
 
 function typing(target: EventTarget | null) {
@@ -148,7 +150,7 @@ export function Review({ project }: { project: ProjectDetail }) {
     setNotice('');
     const at = index;
     try {
-      // 사람이 쓰임을 고르지 않았으면 비워 보낸다. 서버가 바꾸려던 세팅의 쓰임을 이어받고, 없으면 필수로 둔다.
+      // 사람이 쓰임을 고르지 않았으면 비워 보낸다. 서버가 바꾸려던 세팅의 쓰임을 이어받고, 없으면 필수로 둔다(추천은 선택).
       const chosen = item.setting && chosenUse?.id === item.id ? chosenUse.use : undefined;
       if (kind === 'approve') await api.approveItem(project.key, item.id, item.updatedAt, chosen);
       else await api.rejectItem(project.key, item.id, item.updatedAt);

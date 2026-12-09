@@ -204,6 +204,9 @@ export function Settings({ project, onSaved }: { project: ProjectDetail; onSaved
               <p className="settings-help">
                 파트는 항목을 받아 보는 쪽이에요. 지우지 않고 꺼요. 끄면 그 파트의 에이전트는 항목을 받지 않아요. 저장하지 않은 새 줄만 뺄 수 있어요.
               </p>
+              <p className="settings-help">
+                스킬 추천을 켜면 그 파트의 에이전트가 GitHub에서 이 프로젝트에 맞는 스킬을 찾아 추천해요. 추천은 승인 화면에 올라오고, 승인해야 세팅이 돼요. 검색어로는 저장소 언어와 파트 키 같은 기술 낱말만 GitHub로 보내요.
+              </p>
               <SettingsTable<RoleDef>
                 what="파트"
                 idPrefix="roles"
@@ -213,12 +216,13 @@ export function Settings({ project, onSaved }: { project: ProjectDetail; onSaved
                 flags={[
                   { field: 'forAll', head: '모두에게 보임' },
                   { field: 'active', head: '사용' },
+                  { field: 'suggestSkills', head: '스킬 추천' },
                 ]}
                 savingFlag={savingFlag}
                 onLabel={(key, name) => setRoles((rows) => rows.map((row) => (row.key === key ? { ...row, label: name } : row)))}
                 onFlag={(key, field, value) => void flip('roles', key, field, value)}
                 onRemove={(key) => setRoles((rows) => rows.filter((row) => row.key !== key))}
-                onAdd={(key, name) => setRoles((rows) => [...rows, { key, label: name, forAll: false, active: true }])}
+                onAdd={(key, name) => setRoles((rows) => [...rows, { key, label: name, forAll: false, active: true, suggestSkills: false }])}
               />
               {saveBar('roles', '파트 저장')}
               {outcome('roles')}

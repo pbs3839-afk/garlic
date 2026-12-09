@@ -1,7 +1,7 @@
 import { useState, type Ref } from 'react';
-import { hoursBetween, waited } from '../../common/format';
+import { ago, hoursBetween, waited } from '../../common/format';
 import { Skeleton, type Labels } from '../../common/labels';
-import type { GroupPick, ItemDetail, ReviewItem, SettingGroup, SettingUse } from '../data/api';
+import type { GroupPick, ItemDetail, Recommendation, ReviewItem, SettingGroup, SettingUse } from '../data/api';
 import { Chip, Kind } from '../parts/Chips';
 import { Compare } from '../parts/Compare';
 import { Callout, ErrorText } from '../parts/Feedback';
@@ -54,6 +54,7 @@ export function ReviewDetail(props: ReviewDetailProps) {
       <div className="detail-scroll">
         <div className="detail-meta">
           <Kind kind={item.kind}>{labels.kind(item.kind)}</Kind>
+          {item.recommendation && <Chip className="recommended-chip">추천</Chip>}
           <span>항목(#{item.id})</span>
           <span>
             {item.author}의 {item.via === 'agent' ? '에이전트' : '손'}가 올림 · {waited(hoursBetween(item.createdAt, now))} 기다림
@@ -91,6 +92,8 @@ export function ReviewDetail(props: ReviewDetailProps) {
             after={{ label: '승인하면 · 이 제안', title: item.title, text: item.summary }}
           />
         )}
+
+        {item.recommendation && <RecommendationFacts recommendation={item.recommendation} labels={labels} now={now} />}
 
         <dl className="facts-list">
           {item.body && (
@@ -191,5 +194,33 @@ function RejectBox() {
       <p className="help">반려하면 이 제안은 폐기로 바뀌고 되살릴 수 없어요.</p>
       <Undecided n={16}>반려 이유를 서버에 남겨 에이전트에게 돌려줄지. 지금은 저장하지 않아요</Undecided>
     </div>
+  );
+}
+
+/** 에이전트가 GitHub에서 찾아 추천한 세팅의 출처와 근거. 원문은 Garlic에 없고 링크로만 열어요. */
+function RecommendationFacts({ recommendation: r, labels, now }: { recommendation: Recommendation; labels: Labels; now: number }) {
+  return (
+    <section className="recommendation-box" aria-label="추천 근거">
+      <Callout tone="warn">
+        바깥 저장소의 스킬이에요. Garlic은 원문을 붙이지 않았어요. 승인하기 전에 출처를 열어 원문을 읽어 주세요. 승인하기 전에는 아무 에이전트도 쓰지 않아요.
+      </Callout>
+      <dl className="facts-list">
+        <dt>출처</dt>
+        <dd>
+          <a href={r.url} target="_blank" rel="noopener noreferrer">
+            {r.repo}/{r.path}
+          </a>
+          <span className="muted small"> · 커밋 {r.commitSha.slice(0, 7)}에 고정</span>
+        </dd>
+        <dt>저장소</dt>
+        <dd>
+          별 {r.stars}개 · 라이선스 {r.license} · 마지막 커밋 {ago(now, r.pushedAt)}
+        </dd>
+        <dt>추천한 쪽</dt>
+        <dd>
+          {labels.role(r.role)} 파트 에이전트({r.tool})
+        </dd>
+      </dl>
+    </section>
   );
 }

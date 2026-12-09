@@ -75,7 +75,7 @@ const DAY = 86_400_000;
 const HOUR = 3_600_000;
 const MIN = 60_000;
 
-const role = (key: string, label: string, forAll = false): RoleDef => ({ key, label, forAll, active: true });
+const role = (key: string, label: string, forAll = false): RoleDef => ({ key, label, forAll, active: true, suggestSkills: false });
 const kind = (key: string, label: string, needsApproval: boolean, needsReason = false): KindDef => ({
   key,
   label,

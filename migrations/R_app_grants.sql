@@ -54,7 +54,11 @@ REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON projects FROM 'garlic_app_rol
 GRANT SELECT, INSERT, UPDATE (label, space_id, updated_by, updated_at, closed_by, closed_at, repos, part_paths) ON projects TO 'garlic_app_role';
 
 REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON roles FROM 'garlic_app_role';
-GRANT SELECT, INSERT, UPDATE (label, active, for_all, updated_by, updated_at) ON roles TO 'garlic_app_role';
+GRANT SELECT, INSERT, UPDATE (label, active, for_all, suggest_skills, updated_by, updated_at) ON roles TO 'garlic_app_role';
+
+-- 스킬 추천 기록과 바깥으로 보낸 검색어는 쓰고 끝난다(0033).
+REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON setting_recommendations FROM 'garlic_app_role';
+GRANT SELECT, INSERT ON setting_recommendations TO 'garlic_app_role';
 
 REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON setting_groups FROM 'garlic_app_role';
 GRANT SELECT, INSERT, UPDATE (label, pick, updated_by, updated_at) ON setting_groups TO 'garlic_app_role';
@@ -69,6 +73,9 @@ GRANT SELECT, INSERT, UPDATE (picked, updated_via, updated_at) ON setting_picks 
 REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON setting_watches FROM 'garlic_app_role';
 GRANT SELECT, INSERT, UPDATE (owner, repo, pinned, latest, notes_url, outcome, checked_at, detail)
   ON setting_watches TO 'garlic_app_role';
+
+REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON skill_searches FROM 'garlic_app_role';
+GRANT SELECT, INSERT ON skill_searches TO 'garlic_app_role';
 
 REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON spaces FROM 'garlic_app_role';
 GRANT SELECT, INSERT, UPDATE (name) ON spaces TO 'garlic_app_role';

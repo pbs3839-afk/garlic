@@ -144,7 +144,8 @@ public class ProjectSettingsService {
 		for (RoleEditRequest row : rows(given, "파트")) {
 			String key = key(row.key(), "파트", roles.keySet());
 			roles.put(key, new RoleDto(key, label(row.label(), "파트 " + key + "의 이름"),
-					flag(row.forAll(), "파트 " + key + "의 forAll"), flag(row.active(), "파트 " + key + "의 active")));
+					flag(row.forAll(), "파트 " + key + "의 forAll"), flag(row.active(), "파트 " + key + "의 active"),
+					Boolean.TRUE.equals(row.suggestSkills())));
 		}
 		if (roles.values().stream().noneMatch(RoleDto::active)) {
 			throw ApiError.invalid("켜 둔 파트가 하나도 없어요. 파트를 하나 이상 켜 주세요.");
