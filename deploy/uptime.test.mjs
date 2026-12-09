@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { healthUrl, message, previousState, probe, run } from './uptime.mjs';
+import { STEP, healthUrl, message, previousState, probe, run } from './uptime.mjs';
 
 const MCP = JSON.stringify({ mcpServers: { garlic: { type: 'http', url: 'https://garlic.example/p/garlic/mcp' } } });
 const HOOK = 'https://discord.com/api/webhooks/1/abc';
 const NOW = '2026-12-09T00:00:00Z';
 
-function fakeFetch({ health = [], runs = [], runsStatus = 200, hook = 204 }) {
+function fakeFetch({ health = [], runs = [], runsStatus = 200, hook = 204, failedStep = {} }) {
   const calls = [];
   const fetch = async (url, options = {}) => {
     calls.push({ url, options });
@@ -18,6 +18,11 @@ function fakeFetch({ health = [], runs = [], runsStatus = 200, hook = 204 }) {
     }
     if (url.includes('/actions/workflows/uptime.yml/runs')) {
       return { ok: runsStatus === 200, status: runsStatus, json: async () => ({ workflow_runs: runs }) };
+    }
+    const jobs = url.match(/\/actions\/runs\/(\d+)\/jobs$/);
+    if (jobs) {
+      const step = failedStep[jobs[1]] ?? STEP;
+      return { ok: true, status: 200, json: async () => ({ jobs: [{ steps: [{ name: 'checkout', conclusion: step === 'checkout' ? 'failure' : 'success' }, { name: STEP, conclusion: step === STEP ? 'failure' : 'skipped' }] }] }) };
     }
     if (url === HOOK) return { ok: hook < 300, status: hook };
     throw new Error(`모르는 주소: ${url}`);
@@ -56,10 +61,19 @@ test('두 번 다 200이 아니어야 멈췄다고 본다', async () => {
   assert.deepEqual(await probe('https://garlic.example/healthz', { fetch: fakeFetch({ health: ['error', 503] }).fetch, wait }), { up: false, seen: '503' });
 });
 
-test('직전 상태는 지금 실행을 빼고 성공이나 실패로 끝난 가장 최근 실행으로 안다', () => {
-  assert.equal(previousState([{ id: 9, conclusion: 'failure' }, { id: 8, conclusion: 'cancelled' }, { id: 7, conclusion: 'success' }], 9), 'up');
-  assert.equal(previousState([{ id: 8, conclusion: 'failure' }], 9), 'down');
-  assert.equal(previousState([], 9), null);
+test('직전 상태는 지금 실행을 빼고 성공이나 이 스크립트가 실패한 가장 최근 실행으로 안다', async () => {
+  const health = async (run) => run.id !== 6;
+  assert.equal(await previousState([{ id: 9, conclusion: 'failure' }, { id: 8, conclusion: 'cancelled' }, { id: 7, conclusion: 'success' }], 9, health), 'up');
+  assert.equal(await previousState([{ id: 8, conclusion: 'failure' }], 9, health), 'down');
+  assert.equal(await previousState([{ id: 6, conclusion: 'failure' }, { id: 5, conclusion: 'success' }], 9, health), 'up');
+  assert.equal(await previousState([{ id: 8, conclusion: 'failure' }], 9, async () => null), null);
+  assert.equal(await previousState([], 9, health), null);
+});
+
+test('checkout 같은 다른 단계에서 끝난 실행은 직전 상태로 치지 않는다', async () => {
+  const { fetch, calls } = fakeFetch({ health: [502, 502], runs: [{ id: 8, conclusion: 'failure' }, { id: 7, conclusion: 'success' }], failedStep: { 8: 'checkout' } });
+  assert.equal(await run(context(fetch).options), 1);
+  assert.match(posts(calls)[0].content, /답하지 않아요/);
 });
 
 test('멈출 때와 돌아올 때만 글을 만든다', () => {

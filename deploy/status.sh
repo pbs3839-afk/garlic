@@ -62,11 +62,16 @@ else
 		lines+=("${service}: ${state}, 다시 뜬 횟수 ${restarts}")
 		[ "$state" = running ] || worry=true
 	done
-	logs=$(docker compose logs --no-color --no-log-prefix --since 24h garlic 2> /dev/null || true)
-	errors=$(grep -c -E '^[^ ]+ +ERROR ' <<< "$logs" || true)
-	warnings=$(grep -c -E '^[^ ]+ +WARN ' <<< "$logs" || true)
-	lines+=("지난 24시간 서버 오류 ${errors}건, 경고 ${warnings}건")
-	[ "$errors" -eq 0 ] || worry=true
+	# 지금 컨테이너의 로그만 센다. 배포로 컨테이너를 다시 만든 날은 그 전 로그가 빠져 적게 나온다.
+	if logs=$(docker compose logs --no-color --no-log-prefix --since 24h garlic 2> /dev/null); then
+		errors=$(grep -c -E '^[^ ]+ +ERROR ' <<< "$logs" || true)
+		warnings=$(grep -c -E '^[^ ]+ +WARN ' <<< "$logs" || true)
+		lines+=("지난 24시간 서버 오류 ${errors}건, 경고 ${warnings}건(지금 컨테이너가 뜬 뒤만 셌어요)")
+		[ "$errors" -eq 0 ] || worry=true
+	else
+		lines+=("서버 로그를 읽지 못했어요")
+		worry=true
+	fi
 fi
 
 if $worry; then

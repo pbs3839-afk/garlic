@@ -19,7 +19,7 @@ function write(file, text, mode) {
   if (mode) fs.chmodSync(file, mode);
 }
 
-function fakes({ disk = 43, memoryKb = 600 * 1024, states = {}, logs = '' } = {}) {
+function fakes({ disk = 43, memoryKb = 600 * 1024, states = {}, logs = '', logsFail = false } = {}) {
   write(path.join(bin, 'df'), `#!/bin/bash\necho "Filesystem 1024-blocks Used Available Capacity Mounted"\necho "/dev/root 20000000 8600000 11400000 ${disk}% /"\n`, 0o755);
   write(path.join(home, 'meminfo'), `MemTotal: 2000000 kB\nMemAvailable: ${memoryKb} kB\n`);
   write(path.join(home, 'logs.txt'), logs);
@@ -34,7 +34,7 @@ function fakes({ disk = 43, memoryKb = 600 * 1024, states = {}, logs = '' } = {}
     if (states[service] !== '') lines.push(`  [ "$4" = id-${service} ] && echo "${states[service] ?? 'running 0'}"`);
   }
   lines.push('  exit 0', 'fi');
-  lines.push('if [ "$1 $2" = "compose logs" ]; then cat "$FAKE_HOME/logs.txt"; fi');
+  lines.push(`if [ "$1 $2" = "compose logs" ]; then ${logsFail ? 'exit 1' : 'cat "$FAKE_HOME/logs.txt"'}; fi`);
   write(path.join(bin, 'docker'), `${lines.join('\n')}\n`, 0o755);
   write(path.join(bin, 'curl'), '#!/bin/bash\nfor a in "$@"; do last="$a"; done\nwhile [ $# -gt 0 ]; do if [ "$1" = --data-raw ]; then printf "%s" "$2" > "$FAKE_HOME/body.json"; fi; shift; done\necho "$last" > "$FAKE_HOME/url.txt"\n', 0o755);
 }
@@ -68,7 +68,7 @@ test('괜찮은 날은 수치만 담아 백업 알림 채널로 보낸다', () =
   assert.deepEqual(body.allowed_mentions, { parse: [] });
   assert.match(body.content, /^갈릭 서버 하루 상태: 괜찮아요 \(/);
   assert.match(body.content, /\n- 디스크: 43% 썼어요\n- 남은 메모리: 600MB\n- mysql: running, 다시 뜬 횟수 0\n/);
-  assert.match(body.content, /지난 24시간 서버 오류 0건, 경고 1건$/);
+  assert.match(body.content, /지난 24시간 서버 오류 0건, 경고 1건\(지금 컨테이너가 뜬 뒤만 셌어요\)$/);
   assert.doesNotMatch(body.content, /a@b\.c|거절/);
   assert.equal(fs.readFileSync(path.join(home, 'url.txt'), 'utf8').trim(), HOOK);
 });
@@ -82,6 +82,7 @@ test('오류, 꽉 찬 디스크, 멈춘 컨테이너, 없는 컨테이너가 있
     { states: { nginx: null } },
     { states: { mysql: 'exited 0' } },
     { states: { garlic: '' } },
+    { logsFail: true },
   ]) {
     fs.rmSync(path.join(home, 'body.json'), { force: true });
     fakes(options);

@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 
 const WEBHOOK = /^https:\/\/(discord|discordapp)\.com\/api\/webhooks\//;
 const WORKFLOW = 'uptime.yml';
+export const STEP = 'health';
 
 export function healthUrl(mcpJson) {
   const url = JSON.parse(mcpJson)?.mcpServers?.garlic?.url;
@@ -29,11 +30,15 @@ export async function probe(url, { fetch, wait, tries = 2, gapMs = 30_000, timeo
   return { up: false, seen };
 }
 
-export function previousState(runs, currentId) {
+// 실패한 실행은 이 스크립트의 스텝(STEP)이 실패했을 때만 "멈췄다"로 본다. checkout 같은 다른 단계에서 끝난 실행은 건너뛴다.
+export async function previousState(runs, currentId, stepFailed) {
   for (const run of runs) {
     if (run.id === currentId) continue;
     if (run.conclusion === 'success') return 'up';
-    if (run.conclusion === 'failure') return 'down';
+    if (run.conclusion !== 'failure') continue;
+    const failed = await stepFailed(run);
+    if (failed === null) return null;
+    if (failed) return 'down';
   }
   return null;
 }
@@ -48,21 +53,31 @@ export function message(result, previous, now) {
   return null;
 }
 
-// 실행 목록을 읽지 못하면 null이다. 그때는 직전 상태를 모르니 멈췄으면 알리고, 돌아왔으면 알리지 않는다.
-async function recentRuns(env, fetch) {
+async function github(env, fetch, path) {
   const api = env.GITHUB_API_URL || 'https://api.github.com';
   if (!env.GITHUB_REPOSITORY || !env.GH_TOKEN) return null;
   try {
-    const response = await fetch(`${api}/repos/${env.GITHUB_REPOSITORY}/actions/workflows/${WORKFLOW}/runs?status=completed&per_page=10`, {
+    const response = await fetch(`${api}/repos/${env.GITHUB_REPOSITORY}/${path}`, {
       headers: { Authorization: `Bearer ${env.GH_TOKEN}`, Accept: 'application/vnd.github+json' },
       signal: AbortSignal.timeout(10_000),
     });
-    if (!response.ok) return null;
-    const body = await response.json();
-    return Array.isArray(body?.workflow_runs) ? body.workflow_runs : null;
+    return response.ok ? await response.json() : null;
   } catch {
     return null;
   }
+}
+
+// 실행 목록을 읽지 못하면 null이다. 그때는 직전 상태를 모르니 멈췄으면 알리고, 돌아왔으면 알리지 않는다.
+async function recentRuns(env, fetch) {
+  const body = await github(env, fetch, `actions/workflows/${WORKFLOW}/runs?status=completed&per_page=10`);
+  return Array.isArray(body?.workflow_runs) ? body.workflow_runs : null;
+}
+
+// 그 실행에서 이 스크립트의 스텝이 실패했나. 읽지 못하면 null이다.
+async function stepFailed(env, fetch, run) {
+  const body = await github(env, fetch, `actions/runs/${run.id}/jobs`);
+  if (!Array.isArray(body?.jobs)) return null;
+  return body.jobs.some((job) => Array.isArray(job.steps) && job.steps.some((step) => step.name === STEP && step.conclusion === 'failure'));
 }
 
 // 보냈거나 보낼 곳이 없으면 true, 보내다 실패하면 false다.
@@ -95,7 +110,7 @@ export async function run({ env, fetch, wait, log, now, mcpJson, probeOptions = 
   log(`상태: ${result.up ? '답한다' : '답하지 않는다'} (${result.seen})`);
   const runs = await recentRuns(env, fetch);
   if (runs === null) log('직전 실행을 읽지 못했다.');
-  const previous = runs === null ? null : previousState(runs, Number(env.GITHUB_RUN_ID));
+  const previous = runs === null ? null : await previousState(runs, Number(env.GITHUB_RUN_ID), (past) => stepFailed(env, fetch, past));
   const text = message(result, previous, now);
   const told = text ? await notify(env.GARLIC_OPS_DISCORD_WEBHOOK, text, { fetch, log }) : true;
   const announced = told ? result.up : previous !== 'down';
