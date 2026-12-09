@@ -38,7 +38,7 @@ public class NewProjectService {
 	private static final Set<String> RESERVED = Set.of("admin", "api", "auth", "new", "login", "start", "projects",
 			"mcp", "p", "invite", "preview", "assets", "admin-app", "static", "server", "system");
 
-	static final int OWNED_MAX = 20;
+	public static final int OWNED_MAX = 20;
 
 	private final UserRepository users;
 
