@@ -49,7 +49,7 @@ Claude Code와 Codex는 저장소의 서버에 처음 붙을 때 사람에게 �
 
 ## 팀원이 할 일
 
-초대와 MCP 로그인(1단계)은 `README.md`의 "Garlic으로 Garlic 개발하기"를 따른다. 플러그인과 훅(2단계)은 선택이다. 훅을 쓸 때만 `GARLIC_SERVER`를 넣고, 훅 로그인은 `garlic:login` 스킬 대신 저장소 폴더에서 `node plugin/hooks/login.mjs --server <GARLIC_SERVER의 주소>`로 한 번 한다. 도구별로 다른 단계만 적는다.
+초대와 MCP 로그인(1단계)은 `README.md`의 "Garlic으로 Garlic 개발하기"를 따른다. 플러그인과 훅(2단계)은 선택이다. 훅을 쓸 때만 `GARLIC_SERVER`를 넣는다. 값은 README 2단계대로 에이전트 연결 화면의 커넥터 주소에서 서버 부분이고, 저장소 파일에서 베끼지 않는다. 훅 로그인은 `garlic:login` 스킬 대신 저장소 폴더에서 `node plugin/hooks/login.mjs --server <GARLIC_SERVER의 주소>`로 한 번 한다. 도구별로 다른 단계만 적는다.
 
 Codex:
 

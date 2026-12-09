@@ -97,7 +97,7 @@ License: MIT (see `LICENSE`, with the listed exceptions).
 
 이 저장소에는 훅 설정이 들어 있다. 쓰려면 아래를 한 번 한다. `GARLIC_SERVER`는 훅과 로그인 스크립트가 토큰을 보낼 서버를 정하는 값이라, MCP만 쓸 때는 넣지 않아도 된다.
 
-1. 환경 변수 `GARLIC_SERVER`에 `.mcp.json`의 주소에서 `/p/garlic/mcp` 앞부분(`https://`로 시작하는 서버 주소)을 넣고 터미널을 새로 연다. 로그인 스크립트와 훅은 이 서버에만 로그인하고 자격을 보낸다.
+1. 환경 변수 `GARLIC_SERVER`에는 에이전트 연결 화면의 커넥터 주소에서 `/p/garlic/mcp` 앞부분(`https://`로 시작하는 서버 주소)을 넣고 터미널을 새로 연다. 저장소 파일에서 베끼지 않는다. 1단계와 2단계 사이에 주소가 바뀐 PR이 들어가도, 기준은 그 화면이다. 로그인 스크립트와 훅은 이 서버에만 로그인하고 자격을 보낸다.
 2. 저장소 폴더에서 플러그인을 한 번 설치한다. 저장소 설정(`.claude/settings.json`)은 플러그인을 켜기만 하고 내려받지는 않는다.
 
    ```bash
@@ -418,7 +418,7 @@ claude plugin update garlic@garlic-team --scope project
 | 환경 변수 | 값 |
 | --- | --- |
 | `GARLIC_TOKEN` | 사람 없이 도는 에이전트만. 화면에서 받은 에이전트용 토큰. 훅은 로그인 자격이 없을 때만 쓴다 |
-| `GARLIC_SERVER` | 내 토큰을 보내도 되는 서버의 주소. 예: `https://garlic.example.com`. 내 컴퓨터에서 띄운 서버(`localhost`)만 쓸 때는 없어도 된다 |
+| `GARLIC_SERVER` | 내 토큰을 보내도 되는 서버의 주소. 에이전트 연결 화면의 커넥터 주소에서 `/p/.../mcp` 앞부분. 예: `https://garlic.example.com`. 저장소 파일에서 베끼지 않는다. 내 컴퓨터에서 띄운 서버(`localhost`)만 쓸 때는 없어도 된다 |
 
 Garlic을 쓰는 저장소인지는 두 훅이 같은 방법으로 본다. 저장소 루트의 `.mcp.json`에 `/p/프로젝트 키/mcp`로 끝나는 주소가 있으면 쓰는 저장소다. 없으면 두 훅 모두 아무것도 하지 않는다. Node 18 이상이 필요하고 따로 깔 것은 없다.
 
