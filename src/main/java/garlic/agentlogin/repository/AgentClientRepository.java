@@ -33,6 +33,12 @@ public class AgentClientRepository {
 		return this.clients.countBySourceAndCreatedAtGreaterThanEqual(source, since);
 	}
 
+	/** since 뒤에 만든 등록의 수. 쓰는지와 상관없이 센다. */
+	@Transactional(readOnly = true)
+	public int countCreated(long since) {
+		return this.clients.countByCreatedAtGreaterThanEqual(since);
+	}
+
 	/**
 	 * since 뒤에 쓴 등록 가운데 아직 세는 것의 수. 등록만 하고 토큰을 한 번도 받지 않은 것은 fresh 전에 만든 것이면 세지
 	 * 않는다. 등록은 누구나 할 수 있어서, 이런 것까지 세면 쓰지 않는 등록만으로 자리를 채울 수 있다.

@@ -16,6 +16,8 @@ interface AgentClientJpaRepository extends JpaRepository<AgentClientEntity, Long
 
 	int countBySourceAndCreatedAtGreaterThanEqual(String source, long since);
 
+	int countByCreatedAtGreaterThanEqual(long since);
+
 	@Query("select count(c) from AgentClientEntity c where c.lastUsedAt > :since and (c.createdAt >= :fresh "
 			+ "or exists (select l.id from AgentLoginEntity l where l.clientId = c.clientId))")
 	int countInUse(@Param("since") long since, @Param("fresh") long fresh);

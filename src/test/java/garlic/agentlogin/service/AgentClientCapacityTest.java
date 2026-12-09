@@ -3,6 +3,7 @@ package garlic.agentlogin.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import garlic.TestDb;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -30,6 +31,11 @@ class AgentClientCapacityTest {
 	@Autowired
 	private JdbcTemplate jdbc;
 
+	@BeforeEach
+	void clear() {
+		this.jdbc.update("DELETE FROM agent_clients WHERE client_id LIKE 'capacity-test-%'");
+	}
+
 	@Test
 	void 토큰을_한_번도_받지_않은_오래된_등록은_자리를_채우지_않는다() {
 		long now = System.currentTimeMillis();
@@ -38,6 +44,21 @@ class AgentClientCapacityTest {
 		assertThat(this.clients.full(now)).isFalse();
 
 		insert("new", AgentClientService.MAX_CLIENTS, now - 60_000L);
+
+		assertThat(this.clients.full(now)).isTrue();
+	}
+
+	@Test
+	void 삼십일_안에_만든_등록이_상한에_닿으면_쓰지_않는_등록이라도_받지_않는다() {
+		long now = System.currentTimeMillis();
+		insert("stale", AgentClientService.MAX_CLIENTS, now - 31 * 24 * HOUR);
+		for (int i = 0; i < AgentClientService.MAX_CREATED / AgentClientService.MAX_CLIENTS - 1; i++) {
+			insert("idle" + i, AgentClientService.MAX_CLIENTS, now - 2 * HOUR);
+		}
+
+		assertThat(this.clients.full(now)).isFalse();
+
+		insert("idle-last", AgentClientService.MAX_CLIENTS, now - 2 * HOUR);
 
 		assertThat(this.clients.full(now)).isTrue();
 	}
