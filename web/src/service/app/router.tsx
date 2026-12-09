@@ -155,6 +155,12 @@ export function useRoute(): Route {
   return parse(window.location.pathname, window.location.search);
 }
 
+/** 지금 주소의 검색 값 하나. 주소가 바뀌면(같은 화면 안에서도) 다시 그린다. */
+export function useSearchParam(name: string): string | null {
+  useLocation();
+  return new URLSearchParams(window.location.search).get(name);
+}
+
 interface LinkProps extends AnchorHTMLAttributes<HTMLAnchorElement> {
   to: string;
 }
