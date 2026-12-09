@@ -63,7 +63,7 @@ async function fakeGarlic(options = {}) {
   const state = { codes: new Map(), access: new Set(), refresh: new Map(), counter: 0 };
   const config = {
     authorize: 'approve',
-    check: { result: 'free' },
+    check: { result: 'mine' },
     checkStatus: 200,
     checkMessage: '로그인 토큰이 끝났거나 끊겼다.',
     refreshError: null,
@@ -336,6 +336,10 @@ test('훅은 GARLIC_TOKEN이 없으면 로그인 자격으로 경로 확인을 �
   const check = garlic.requests.find((r) => r.path === '/p/game/claims/check');
   assert.equal(check.headers.authorization, 'Bearer test-access-1');
   assert.deepEqual(JSON.parse(check.raw), { path: 'src/a.ts', branch: 'feat/login' });
+
+  garlic.config.check = { result: 'free' };
+  const free = await decide(edit(), env, fetch);
+  assert.match(free.hookSpecificOutput.additionalContext, /^이 파일\(src\/a\.ts\)은 작업 중 표시 밖이다\./);
 
   garlic.config.check = { result: 'taken', message: '이 파일은 lee의 표시(#3) 안에 있다.' };
   const denied = await decide(edit(), env, fetch);
