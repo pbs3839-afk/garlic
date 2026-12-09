@@ -48,4 +48,28 @@ class SecretsTest {
 		assertThat(Secrets.looksLikeSecret("password: Xv7Rt1aBkZ9qLm2")).isTrue();
 	}
 
+	@Test
+	void 값_전체가_자리_표시_모양이면_대소문자와_상관없이_넘긴다() {
+		assertThat(Secrets.looksLikeSecret("API_KEY=YOUR_API_KEY_HERE")).isFalse();
+		assertThat(Secrets.looksLikeSecret("token: replace-with-your-token")).isFalse();
+		assertThat(Secrets.looksLikeSecret("password=XXXXXXXXXXXXXXXX")).isFalse();
+		assertThat(Secrets.looksLikeSecret("secret=REDACTED-REDACTED")).isFalse();
+		assertThat(Secrets.looksLikeSecret("password: <your-password-here>")).isFalse();
+		assertThat(Secrets.looksLikeSecret("token=************")).isFalse();
+		assertThat(Secrets.looksLikeSecret("api_key=yourApiKeyHere")).isFalse();
+		assertThat(Secrets.looksLikeSecret("SECRET=dummy_secret_value")).isFalse();
+	}
+
+	@Test
+	void 자리_표시_낱말로_시작해도_다른_글자가_붙으면_잡는다() {
+		assertThat(Secrets.looksLikeSecret("password=YourCompany2024Secret!")).isTrue();
+		assertThat(Secrets.looksLikeSecret("token: your-prod-token-9f3kZ9qLm2")).isTrue();
+		assertThat(Secrets.looksLikeSecret("api_key=replace8f3kZ9qLm2Xv7")).isTrue();
+		assertThat(Secrets.looksLikeSecret("SECRET=fake-but-real-Xv7Rt1aBkZ9q")).isTrue();
+		assertThat(Secrets.looksLikeSecret("password=changeme2024Prod")).isTrue();
+		assertThat(Secrets.looksLikeSecret("password=xxxx8f3kZ9qLm2Xv")).isTrue();
+		// 앞의 값이 자리 표시여도 뒤에 진짜 값이 있으면 잡는다.
+		assertThat(Secrets.looksLikeSecret("token=your-token-here, password=Xv7Rt1aBkZ9qLm2")).isTrue();
+	}
+
 }
