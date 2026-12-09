@@ -69,6 +69,7 @@ export function trimDiff(diff, limit = DIFF_LIMIT) {
 }
 
 export const AGY_NOTE = '터미널 명령은 쓰지 않는다. 파일은 파일 읽기 도구로만 읽는다.';
+export const GROK_MODEL = 'grok-build';
 export const GROK_READ_ONLY = ['--sandbox', 'read-only', '--allow', 'Read', '--allow', 'Grep', '--deny', 'Edit', '--deny', 'Bash', '--deny', 'MCPTool', '--deny', 'WebFetch', '--deny', 'WebSearch', '--disable-web-search', '--no-subagents', '--no-memory', '--no-auto-update'];
 export const GROK_NO_EXTRAS = {
   GROK_CLAUDE_MCPS_ENABLED: '0',
@@ -116,10 +117,10 @@ export function reviewers(diff, outFile) {
       outFile,
     },
     {
-      name: 'Grok (Grok Build)',
+      name: `Grok (${GROK_MODEL})`,
       vendor: 'xai',
       command: 'grok',
-      args: ['-p', agyPrompt, ...GROK_READ_ONLY],
+      args: ['-p', agyPrompt, '--model', GROK_MODEL, ...GROK_READ_ONLY],
       env: { ...process.env, ...GROK_NO_EXTRAS },
       input: '',
       skip: tooLong ? `질문과 diff가 ${AGY_ARG_LIMIT}바이트를 넘어 명령 인자로 넘기지 않았다. grok은 프롬프트를 인자로 받고 macOS 인자 한도가 약 1MB다.` : undefined,

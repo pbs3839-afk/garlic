@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { AGY_ARG_LIMIT, AGY_NOTE, CLAUDE_EFFORT, CLAUDE_MODEL, CLAUDE_NO_HOOKS, CLAUDE_NO_MCP, CLAUDE_READ_TOOLS, CODEX_GARLIC_OFF, DIFF_LIMIT, MARKER, PROMPT, failureReason, isReview, parseArgs, report, reviewers, run, sameHead, trimDiff, withDeletedFiles, withoutParentSession } from './review.mjs';
+import { AGY_ARG_LIMIT, AGY_NOTE, CLAUDE_EFFORT, CLAUDE_MODEL, CLAUDE_NO_HOOKS, CLAUDE_NO_MCP, CLAUDE_READ_TOOLS, CODEX_GARLIC_OFF, DIFF_LIMIT, GROK_MODEL, MARKER, PROMPT, failureReason, isReview, parseArgs, report, reviewers, run, sameHead, trimDiff, withDeletedFiles, withoutParentSession } from './review.mjs';
 
 test('옵션을 읽고 모르는 옵션이나 값 없는 옵션은 거절한다', () => {
   assert.deepEqual(parseArgs([]), { pr: null, base: null, post: true });
@@ -75,6 +75,8 @@ test('Grok은 같은 질문을 인자로 받고 읽기 도구만 쓰며, MCP·�
   assert.deepEqual(grok.args.slice(0, 2), ['-p', gemini.args[1]]);
   const after = (flag, value) => grok.args.some((arg, i) => arg === flag && grok.args[i + 1] === value);
   assert.ok(after('--sandbox', 'read-only'));
+  assert.ok(after('--model', GROK_MODEL));
+  assert.match(GROK_MODEL, /^grok-/);
   for (const tool of ['Edit', 'Bash', 'MCPTool', 'WebFetch', 'WebSearch']) assert.ok(after('--deny', tool), tool);
   for (const name of ['GROK_CLAUDE_MCPS_ENABLED', 'GROK_CURSOR_MCPS_ENABLED', 'GROK_CLAUDE_HOOKS_ENABLED', 'GROK_CURSOR_HOOKS_ENABLED', 'GROK_CLAUDE_AGENTS_ENABLED', 'GROK_WRITE_FILE']) assert.equal(grok.env[name], '0', name);
 
