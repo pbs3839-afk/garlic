@@ -80,7 +80,6 @@ export function Projects({ closed }: { closed: string | null }) {
                           <code className="project-key">/p/{p.key}</code>
                           <span className="project-foot">
                             <RoleChip role={p.myRole} />
-                            {(p.waiting ?? 0) > 0 && <span className="waiting-chip">검토 대기 {p.waiting}건</span>}
                             <span className="project-go">
                               들어가기 <Icon name="arrow" size={16} />
                             </span>
