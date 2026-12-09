@@ -13,6 +13,9 @@
 // 다시 갱신한다. 다만 서버가 그 요청을 이미 처리했으면 새 갱신 토큰은 잃은 것이다. 다음 갱신은 옛 값을 보내게 되어,
 // 서버는 10초 안이면 거절만 하고(garlic.agent-login.rotation-grace) 그 뒤면 훔친 것으로 보고 연결을 끊는다. 둘 다 invalid_grant라
 // 훅이 항목을 지우고 다시 로그인하라고 알린다.
+// 훅 하나가 갱신까지 하면 잠금 대기(REFRESH_MS + 2초), 갱신(REFRESH_MS), 경로 확인(3초)이 이어지고, 401이면 한 번 더 한다.
+// 그래서 Codex(.codex/hooks.json)와 Gemini CLI(.gemini/settings.json)의 훅 제한을 Claude Code 기본값과 같은 60초로 둔다.
+// 갱신 중에 도구가 훅을 죽이면 새 갱신 토큰을 잃을 수 있어서다.
 // 토큰 값은 출력, 로그, 오류 문장에 넣지 않는다.
 
 import crypto from 'node:crypto';
@@ -22,7 +25,10 @@ import path from 'node:path';
 
 export const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
 
-/** 훅 전용 토큰의 범위. 경로 확인(/claims/check)만 연다. */
+/**
+ * 훅 전용 토큰의 범위. 서버는 이 범위의 토큰에 경로 확인(/claims/check)과 바뀐 소식(/claims/news)만 연다.
+ * 소식에는 프로젝트의 항목 제목과 사람 이름이 든다. 그 밖의 도구와 API는 열지 않는다(TokenFilter).
+ */
 export const SCOPE = 'claims';
 
 const PROJECT_KEY = /^[a-z0-9][a-z0-9_-]{0,39}$/;
@@ -33,8 +39,14 @@ export const REFRESH_MS = 10_000;
 /** 접근 토큰이 이만큼 안 남았으면 미리 갱신한다. */
 const EARLY_MS = 30_000;
 
-/** 잠금 파일이 이보다 오래됐으면 죽은 프로세스가 남긴 것으로 보고 지운다. */
-const STALE_LOCK_MS = 10_000;
+/**
+ * 잠금 파일이 이보다 오래 손대지 않았고 잡은 프로세스가 없으면 죽은 프로세스가 남긴 것으로 보고 지운다.
+ * 잡은 쪽은 LOCK_TOUCH_MS마다 잠금 파일의 시각을 새로 해서, 갱신(REFRESH_MS)이 길어져도 남이 빼앗지 않는다.
+ * 잡은 프로세스가 살아 있어도 LOCK_GIVE_UP_MS 동안 손대지 않았으면 멈춘 것으로 보고 지운다(pid가 재사용된 때 포함).
+ */
+export const STALE_LOCK_MS = 30_000;
+const LOCK_TOUCH_MS = 5_000;
+const LOCK_GIVE_UP_MS = 120_000;
 
 export function credentialsDir(env = process.env) {
   return path.join(env.HOME || env.USERPROFILE || os.homedir(), '.garlic');
@@ -207,14 +219,16 @@ export function remove(env, resource, ifRefreshToken) {
 
 /**
  * 자격 파일을 고치는 일을 한 번에 하나만 한다. deadline(ms 시각)까지 잠금을 못 잡으면 실패한다.
- * 잠금 파일에는 무작위 값을 쓰고, 지울 때는 그 값이 내가 쓴(오래된 잠금이면 내가 읽은) 값일 때만 지운다.
+ * 잠금 파일에는 pid와 무작위 값을 쓰고, 지울 때는 그 값이 내가 쓴(오래된 잠금이면 내가 읽은) 값일 때만 지운다.
  * 내 잠금이 오래돼 남이 지우고 다시 잡았으면 그 사람의 잠금을 지우지 않는다.
+ * 잡고 있는 동안 잠금 파일의 시각을 새로 해서, 오래 걸리는 갱신 중에 다른 프로세스가 잠금을 빼앗아
+ * 같은 갱신 토큰을 다시 쓰지 않게 한다.
  */
 export async function withLock(env, deadline, fn) {
   const dir = credentialsDir(env);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const lock = path.join(dir, 'credentials.lock');
-  const mine = crypto.randomBytes(16).toString('hex');
+  const mine = `${process.pid}:${crypto.randomBytes(16).toString('hex')}`;
   for (;;) {
     try {
       fs.writeFileSync(lock, mine, { flag: 'wx', mode: 0o600 });
@@ -225,7 +239,7 @@ export async function withLock(env, deadline, fn) {
       }
       try {
         const seen = fs.readFileSync(lock, 'utf8');
-        if (Date.now() - fs.statSync(lock).mtimeMs > STALE_LOCK_MS) {
+        if (staleLock(seen, Date.now() - fs.statSync(lock).mtimeMs)) {
           removeIf(lock, seen);
           continue;
         }
@@ -238,10 +252,43 @@ export async function withLock(env, deadline, fn) {
       await new Promise((resolve) => setTimeout(resolve, 25));
     }
   }
+  const touch = setInterval(() => {
+    try {
+      if (fs.readFileSync(lock, 'utf8') === mine) {
+        const now = new Date();
+        fs.utimesSync(lock, now, now);
+      }
+    } catch {
+      // 잠금이 없어졌다. 끝날 때 남의 잠금은 지우지 않는다.
+    }
+  }, LOCK_TOUCH_MS);
+  touch.unref?.();
   try {
     return await fn();
   } finally {
+    clearInterval(touch);
     removeIf(lock, mine);
+  }
+}
+
+/** 잠금 파일의 값(pid:무작위)과 손대지 않은 시간으로 지워도 되는 잠금인지 정한다. pid가 없는 옛 모양은 시간만 본다. */
+export function staleLock(content, ageMs) {
+  if (ageMs > LOCK_GIVE_UP_MS) {
+    return true;
+  }
+  if (ageMs <= STALE_LOCK_MS) {
+    return false;
+  }
+  const pid = Number(/^(\d+):/.exec(content)?.[1]);
+  return !(Number.isSafeInteger(pid) && pid > 0 && alive(pid));
+}
+
+function alive(pid) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === 'EPERM'; // 있지만 내 프로세스가 아니다.
   }
 }
 
