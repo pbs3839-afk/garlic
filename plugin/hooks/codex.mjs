@@ -24,6 +24,9 @@ import * as claim from './claim-check.mjs';
 import * as changes from './news.mjs';
 import * as start from './session-start.mjs';
 
+/** 패치를 막을 때 앞 파일의 알림 앞에 붙인다. 그 알림의 "수정은 막지 않았다"는 그 파일만 볼 때의 말이다. */
+const EARLIER = '패치 전체가 막혔다. 아래는 막히기 전에 본 파일의 알림이고, "막지 않았다"는 그 파일만 볼 때의 말이다.';
+
 const FILE_LINE = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/;
 
 /** 패치 글에 든 파일 경로. 같은 경로는 한 번만 넣는다. */
@@ -59,7 +62,8 @@ export async function claimCheck(input, env = process.env, fetchFn = fetch) {
       fetchFn,
     );
     if (output?.hookSpecificOutput?.permissionDecision === 'deny') {
-      const reason = [output.hookSpecificOutput.permissionDecisionReason, ...context].join('\n');
+      const earlier = context.length === 0 ? [] : [EARLIER, ...context];
+      const reason = [output.hookSpecificOutput.permissionDecisionReason, ...earlier].join('\n');
       return { ...output, hookSpecificOutput: { ...output.hookSpecificOutput, permissionDecisionReason: reason } };
     }
     systemMessage ??= output?.systemMessage;

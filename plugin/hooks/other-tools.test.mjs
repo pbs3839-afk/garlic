@@ -113,8 +113,9 @@ test('Codex: 모두 비어 있으면 통과시키고 영역마다 표시 밖이�
   const taken = server({ 'src/server/auth.ts': { result: 'taken', message: TAKEN } });
   const denied = await codex.claimCheck(patch(PATCH, 'codex-denied'), ENV, taken.fetchFn);
   assert.equal(denied.hookSpecificOutput.permissionDecision, 'deny');
-  const [reason, notice] = denied.hookSpecificOutput.permissionDecisionReason.split('\n');
+  const [reason, lead, notice] = denied.hookSpecificOutput.permissionDecisionReason.split('\n');
   assert.match(reason, /^이 파일은 lee의 표시\(#3\) 안에 있다/);
+  assert.match(lead, /^패치 전체가 막혔다\./);
   assert.match(notice, /^이 파일\(web\/src\/new\/Page\.tsx\)은 작업 중 표시 밖이다\./);
 
   const expired = server({
