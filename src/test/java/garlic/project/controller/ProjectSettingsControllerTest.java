@@ -124,7 +124,8 @@ class ProjectSettingsControllerTest {
 			row(body, "roles", "backend").put("suggestSkills", true);
 			row(body, "roles", "qa").put("forAll", true);
 			row(body, "roles", "docs").put("active", false);
-			add(body, "roles", Map.of("key", "security", "label", "보안", "forAll", false, "active", true));
+			add(body, "roles", Map.of("key", "security", "label", "보안", "forAll", false, "active", true,
+					"suggestSkills", false));
 			row(body, "kinds", "decision").put("needsReason", false);
 			row(body, "kinds", "term").put("needsApproval", true);
 			add(body, "kinds", Map.of("key", "api_contract", "label", "API 약속", "needsApproval", true,
@@ -230,8 +231,11 @@ class ProjectSettingsControllerTest {
 				body -> body.remove("updatedAt"),
 				body -> ((List<Map<String, Object>>) body.get("roles")).removeIf(r -> "qa".equals(r.get("key"))),
 				body -> ((List<Map<String, Object>>) body.get("kinds")).removeIf(r -> "term".equals(r.get("key"))),
-				body -> add(body, "roles", Map.of("key", "Bad-Key", "label", "x", "forAll", false, "active", true)),
-				body -> add(body, "roles", Map.of("key", "qa", "label", "또", "forAll", false, "active", true)),
+				body -> add(body, "roles", Map.of("key", "Bad-Key", "label", "x", "forAll", false, "active", true,
+						"suggestSkills", false)),
+				body -> add(body, "roles", Map.of("key", "qa", "label", "또", "forAll", false, "active", true,
+						"suggestSkills", false)),
+				body -> row(body, "roles", "qa").remove("suggestSkills"),
 				body -> row(body, "roles", "qa").put("label", ""),
 				body -> row(body, "kinds", "rule").remove("needsReason"),
 				body -> ((List<Map<String, Object>>) body.get("roles")).forEach(r -> r.put("active", false)),

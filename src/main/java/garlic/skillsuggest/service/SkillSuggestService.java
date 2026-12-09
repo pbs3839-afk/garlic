@@ -28,6 +28,7 @@ import garlic.item.dto.NewItemDto;
 import garlic.item.entity.ItemStatus;
 import garlic.item.repository.ItemRepository;
 import garlic.item.service.ItemRules;
+import garlic.member.repository.SeatRepository;
 import garlic.project.repository.ProjectRepository;
 import garlic.skillsuggest.dto.FoundSkills;
 import garlic.skillsuggest.dto.RecommendRequest;
@@ -67,6 +68,7 @@ public class SkillSuggestService {
 
 	public static final int DESCRIPTION_MAX = 200;
 
+	/** 검색 한 번에서 새로 읽는 저장소 수. 한 번의 찾기에 검색이 둘이면 둘 다 이만큼 읽는다. */
 	private static final int REPO_LOOKUPS_MAX = 15;
 
 	private static final int LANGUAGES_MAX = 3;
@@ -95,6 +97,8 @@ public class SkillSuggestService {
 
 	private final ItemRepository items;
 
+	private final SeatRepository people;
+
 	private final TransactionTemplate transaction;
 
 	private final DailyLimits limits;
@@ -102,11 +106,12 @@ public class SkillSuggestService {
 	private final Clock clock;
 
 	public SkillSuggestService(SkillSuggestRepository suggest, SkillLookup github, ProjectRepository settings,
-			ItemRepository items, TransactionTemplate transaction, DailyLimits limits, Clock clock) {
+			ItemRepository items, SeatRepository people, TransactionTemplate transaction, DailyLimits limits, Clock clock) {
 		this.suggest = suggest;
 		this.github = github;
 		this.settings = settings;
 		this.items = items;
+		this.people = people;
 		this.transaction = transaction;
 		this.limits = limits;
 		this.clock = clock;
@@ -116,6 +121,9 @@ public class SkillSuggestService {
 		requireSwitch(project, role);
 		requireGithub();
 		List<String> words = words(project, given);
+		if (searchesLeft(project) < 1) {
+			throw searchLimit();
+		}
 		return github(() -> {
 			List<String> languages = languages(project);
 			List<String> terms = new ArrayList<>(words);
@@ -125,17 +133,20 @@ public class SkillSuggestService {
 			}
 			List<List<String>> sent = new ArrayList<>();
 			Filter filter = new Filter(project);
-			requireSearches(project, 1);
-			List<SkillCandidate> found = search(project, person, role, terms, sent, filter);
-			if (found.size() < FEW && terms.size() > 1 && searchesLeft(project) > 0) {
-				List<SkillCandidate> more = search(project, person, role, List.of(terms.get(0)), sent, filter);
+			if (!reserveSearch(project, person, role, terms)) {
+				throw searchLimit();
+			}
+			List<SkillCandidate> found = search(terms, sent, filter);
+			if (found.size() < FEW && terms.size() > 1 && !filter.limited
+					&& reserveSearch(project, person, role, List.of(terms.get(0)))) {
+				List<SkillCandidate> more = search(List.of(terms.get(0)), sent, filter);
 				for (SkillCandidate candidate : more) {
 					if (found.size() < CANDIDATES_MAX && found.stream().noneMatch(c -> c.source().equals(candidate.source()))) {
 						found.add(candidate);
 					}
 				}
 			}
-			return new FoundSkills(languages, sent, found.stream().map(this::described).toList());
+			return new FoundSkills(languages, sent, found.stream().map(filter::described).toList());
 		});
 	}
 
@@ -153,7 +164,7 @@ public class SkillSuggestService {
 		if (reason.isEmpty() || Inputs.length(reason) > REASON_MAX) {
 			throw new Rejection("추천 이유는 1~" + REASON_MAX + "자다.", "reason에 이 팀의 일에 왜 맞는지 적어 다시 부른다.");
 		}
-		Secrets.checkNoSecrets(title, summary, reason);
+		Secrets.checkNoSecrets(title, summary, reason, source.fullName(), source.path());
 		List<String> roles = Inputs.roles(request.roles() == null || request.roles().isEmpty() ? List.of(role)
 				: request.roles(), this.settings.roleKeys(project), "roles");
 		String kind = this.suggest.settingKind(project)
@@ -165,10 +176,7 @@ public class SkillSuggestService {
 					"같은 스킬은 다시 올리지 않는다. 반려된 것도 다시 추천하지 않는다.");
 		}
 		long now = this.clock.millis();
-		if (this.suggest.recommendationsSince(project, now - DAY) >= RECOMMENDATIONS_PER_DAY) {
-			throw new Rejection("이 프로젝트에서 최근 24시간의 추천이 하루 한도(" + RECOMMENDATIONS_PER_DAY + "개)에 닿았다.",
-					"내일 다시 하고, 검토 대기의 추천을 사람이 먼저 보게 한다.");
-		}
+		requireRecommendations(project, now);
 		return github(() -> {
 			RepoInfo repo = this.github.repo(source.owner(), source.repo())
 				.orElseThrow(() -> new Rejection("GitHub에 없는 저장소다(" + source.fullName() + ").",
@@ -194,6 +202,8 @@ public class SkillSuggestService {
 			long now) {
 		try {
 			return this.transaction.execute(tx -> {
+				this.people.lockProject(project);
+				requireRecommendations(project, now);
 				this.limits.forAgent(DailyLimits.Kind.ITEMS, since -> this.items.countCreatedSince(project, since));
 				long id = this.items.insert(new NewItemDto(project, title, kind, ItemStatus.REVIEW, summary, body, reason,
 						person, null, roles, now));
@@ -208,16 +218,41 @@ public class SkillSuggestService {
 		}
 	}
 
-	private List<SkillCandidate> search(String project, String person, String role, List<String> terms,
-			List<List<String>> sent, Filter filter) {
+	private void requireRecommendations(String project, long now) {
+		if (this.suggest.recommendationsSince(project, now - DAY) >= RECOMMENDATIONS_PER_DAY) {
+			throw new Rejection("이 프로젝트에서 최근 24시간의 추천이 하루 한도(" + RECOMMENDATIONS_PER_DAY + "개)에 닿았다.",
+					"내일 다시 하고, 검토 대기의 추천을 사람이 먼저 보게 한다.");
+		}
+	}
+
+	/** 프로젝트를 잠그고 하루 한도 안이면 검색을 보내기 전에 남긴다. 한도에 닿았으면 남기지 않고 false다. */
+	private boolean reserveSearch(String project, String person, String role, List<String> terms) {
+		return Boolean.TRUE.equals(this.transaction.execute(tx -> {
+			this.people.lockProject(project);
+			if (searchesLeft(project) < 1) {
+				return false;
+			}
+			this.suggest.saveSearch(
+					new SkillSearchEntity(project, role, person, String.join(" ", terms), this.clock.millis()));
+			return true;
+		}));
+	}
+
+	private List<SkillCandidate> search(List<String> terms, List<List<String>> sent, Filter filter) {
 		long now = this.clock.millis();
-		this.suggest.saveSearch(new SkillSearchEntity(project, role, person, String.join(" ", terms), now));
 		List<SkillSource> hits = this.github.search(terms);
 		sent.add(List.copyOf(terms));
 		List<SkillCandidate> found = new ArrayList<>();
+		int lookups = 0;
 		for (SkillSource source : hits) {
 			if (filter.known(source)) {
 				continue;
+			}
+			if (!filter.read(source)) {
+				if (lookups >= REPO_LOOKUPS_MAX) {
+					continue;
+				}
+				lookups++;
 			}
 			Optional<RepoInfo> repo = filter.repo(source);
 			if (repo.isPresent() && problems(repo.get(), now).isEmpty()) {
@@ -233,25 +268,9 @@ public class SkillSuggestService {
 		return SEARCHES_PER_DAY - this.suggest.searchesSince(project, this.clock.millis() - DAY);
 	}
 
-	private void requireSearches(String project, int needed) {
-		if (searchesLeft(project) < needed) {
-			throw new Rejection("이 프로젝트에서 최근 24시간의 GitHub 검색이 하루 한도(" + SEARCHES_PER_DAY + "번)에 닿았다.",
-					"내일 다시 한다. 같은 검색을 되풀이하지 않는다.");
-		}
-	}
-
-	/** 후보의 SKILL.md에서 name과 description만 읽어 다듬는다. 읽지 못하면 비운다. */
-	private SkillCandidate described(SkillCandidate candidate) {
-		Optional<String> text;
-		try {
-			text = this.github.file(candidate.source(), candidate.repo().defaultBranch());
-		}
-		catch (GithubFailure e) {
-			text = Optional.empty();
-		}
-		Map<String, String> front = text.map(SkillSuggestService::frontmatter).orElse(Map.of());
-		return new SkillCandidate(candidate.source(), candidate.repo(), clean(front.get("name"), 60),
-				clean(front.get("description"), DESCRIPTION_MAX));
+	private static Rejection searchLimit() {
+		return new Rejection("이 프로젝트에서 최근 24시간의 GitHub 검색이 하루 한도(" + SEARCHES_PER_DAY + "번)에 닿았다.",
+				"내일 다시 한다. 같은 검색을 되풀이하지 않는다.");
 	}
 
 	private List<String> problems(RepoInfo repo, long now) {
@@ -445,8 +464,13 @@ public class SkillSuggestService {
 		}
 	}
 
-	/** 한 번의 찾기나 추천 안에서 이미 아는 출처와 읽은 저장소를 기억한다. */
+	/**
+	 * 한 번의 찾기나 추천 안에서 이미 아는 출처와 읽은 저장소를 기억한다. 검색 뒤 저장소나 파일을 읽다가 GitHub 호출 한도에 걸리면
+	 * 그 뒤로는 읽지 않고 읽지 못한 것으로 둔다. 이미 남긴 검색의 결과를 버리지 않으려는 것이다.
+	 */
 	private final class Filter {
+
+		private boolean limited;
 
 		private final Set<String> recommended;
 
@@ -464,19 +488,38 @@ public class SkillSuggestService {
 					|| this.bodies.stream().anyMatch(source::mentionedIn);
 		}
 
+		boolean read(SkillSource source) {
+			return this.repos.containsKey(source.fullName());
+		}
+
 		Optional<RepoInfo> repo(SkillSource source) {
-			String key = source.fullName();
-			if (!this.repos.containsKey(key) && this.repos.size() >= REPO_LOOKUPS_MAX) {
+			return this.repos.computeIfAbsent(source.fullName(),
+					k -> quietly(() -> SkillSuggestService.this.github.repo(source.owner(), source.repo())));
+		}
+
+		/** 후보의 SKILL.md에서 name과 description만 읽어 다듬는다. 읽지 못하면 비운다. */
+		SkillCandidate described(SkillCandidate candidate) {
+			Optional<String> text = quietly(
+					() -> SkillSuggestService.this.github.file(candidate.source(), candidate.repo().defaultBranch()));
+			Map<String, String> front = text.map(SkillSuggestService::frontmatter).orElse(Map.of());
+			return new SkillCandidate(candidate.source(), candidate.repo(), clean(front.get("name"), 60),
+					clean(front.get("description"), DESCRIPTION_MAX));
+		}
+
+		private <T> Optional<T> quietly(Supplier<Optional<T>> read) {
+			if (this.limited) {
 				return Optional.empty();
 			}
-			return this.repos.computeIfAbsent(key, k -> {
-				try {
-					return SkillSuggestService.this.github.repo(source.owner(), source.repo());
-				}
-				catch (GithubFailure e) {
-					return Optional.empty();
-				}
-			});
+			try {
+				return read.get();
+			}
+			catch (GithubRateLimit e) {
+				this.limited = true;
+				return Optional.empty();
+			}
+			catch (GithubFailure e) {
+				return Optional.empty();
+			}
 		}
 
 	}

@@ -177,6 +177,42 @@ class SkillSuggestTest {
 	}
 
 	@Test
+	void 저장소를_읽다가_호출_한도에_걸려도_이미_찾은_후보는_돌려준다() throws Exception {
+		Team team = team("sk7");
+		turnOn(team, "backend");
+		GITHUB.add("acme", "skills", "testing/SKILL.md", repo(120, false, false, NOW - DAY, "MIT"), "---\nname: testing\n---");
+		GITHUB.add("busy", "skills", "SKILL.md", repo(300, false, false, NOW - DAY, "MIT"), "");
+		GITHUB.add("later", "skills", "SKILL.md", repo(300, false, false, NOW - DAY, "MIT"), "");
+		GITHUB.busy.add("busy/skills");
+
+		ToolResult found = team.call("find_skills", Map.of("role", "backend", "words", List.of("java", "spring")));
+		assertThat(found.isError()).as(found.text()).isFalse();
+		assertThat(found.text()).contains("repo=acme/skills path=testing/SKILL.md").doesNotContain("busy/")
+			.doesNotContain("later/");
+		assertThat(GITHUB.repoReads).as("한도에 걸린 뒤로는 GitHub를 더 부르지 않는다").containsExactly("acme/skills", "busy/skills");
+		assertThat(found.text()).as("파일 읽기도 하지 않아 이름이 비어 있다").doesNotContain("이름(바깥 글): testing");
+		assertThat(GITHUB.searches).as("한도에 걸렸으면 다시 찾지 않는다").containsExactly(List.of("java", "spring"));
+	}
+
+	@Test
+	void 추천은_프로젝트마다_하루_10개까지다() throws Exception {
+		Team team = team("sk8");
+		turnOn(team, "frontend");
+		for (int i = 0; i < 10; i++) {
+			long id = team.boss().json(team.boss().post("/api/projects/sk8/items", Map.of("title", "세팅 " + i, "kind",
+					"setting", "summary", "요약", "body", "본문", "reason", "이유", "roles", List.of("frontend")))).get("id").asLong();
+			this.jdbc.update("INSERT INTO setting_recommendations(item_id, project, role, person, tool, owner, repo, path, "
+					+ "commit_sha, stars, pushed_at, license, created_at) VALUES (?, 'sk8', 'frontend', 'kim', 'claude', "
+					+ "'acme', 'skills', ?, ?, 80, ?, 'MIT', ?)", id, "n" + i + "/SKILL.md", SHA, NOW - DAY, NOW - 60_000);
+		}
+		GITHUB.add("acme", "skills", "react/SKILL.md", repo(80, false, false, NOW - DAY, "MIT"), "");
+		ToolResult over = team.call("recommend_setting", recommendation("frontend", "acme/skills", "react/SKILL.md"));
+		assertThat(over.isError()).isTrue();
+		assertThat(over.text()).contains("하루 한도(10개)");
+		assertThat(GITHUB.repoReads).as("한도에 닿았으면 GitHub를 부르지 않는다").isEmpty();
+	}
+
+	@Test
 	void 추천은_커밋에_고정해_검토_대기로_들어가고_승인하면_선택_세팅이_된다() throws Exception {
 		Team team = team("sk5");
 		turnOn(team, "frontend");
@@ -286,6 +322,10 @@ class SkillSuggestTest {
 
 		final List<String> broken = new ArrayList<>();
 
+		final List<String> busy = new ArrayList<>();
+
+		final List<String> repoReads = new ArrayList<>();
+
 		private final List<SkillSource> files = new ArrayList<>();
 
 		private final Map<String, RepoInfo> repos = new HashMap<>();
@@ -299,6 +339,8 @@ class SkillSuggestTest {
 			this.searches.clear();
 			this.languageReads.clear();
 			this.broken.clear();
+			this.busy.clear();
+			this.repoReads.clear();
 			this.files.clear();
 			this.repos.clear();
 			this.texts.clear();
@@ -337,6 +379,10 @@ class SkillSuggestTest {
 
 		@Override
 		public Optional<RepoInfo> repo(String owner, String repo) {
+			this.repoReads.add(owner + "/" + repo);
+			if (this.busy.contains(owner + "/" + repo)) {
+				throw new GithubRateLimit();
+			}
 			if (this.broken.contains(owner + "/" + repo)) {
 				throw new GithubFailure(502);
 			}
