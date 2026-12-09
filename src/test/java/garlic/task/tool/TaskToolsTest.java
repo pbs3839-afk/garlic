@@ -1,6 +1,10 @@
 package garlic.task.tool;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 
 import java.util.HashMap;
 import java.util.List;
@@ -14,6 +18,7 @@ import garlic.McpTestClient.ToolResult;
 import garlic.McpTestClient;
 import garlic.TestDb;
 import garlic.TestItems;
+import garlic.task.repository.TaskRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -24,6 +29,7 @@ import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT,
 		properties = "garlic.tokens=kim:test-token-kim:game|demo,lee:test-token-lee:game")
@@ -48,6 +54,9 @@ class TaskToolsTest {
 
 	@Autowired
 	private JdbcTemplate jdbc;
+
+	@MockitoSpyBean
+	private TaskRepository tasks;
 
 	private McpTestClient mcp;
 
@@ -271,6 +280,27 @@ class TaskToolsTest {
 		assertThat(this.jdbc.queryForList("SELECT status FROM tasks WHERE id IN (?, ?, ?)", String.class, frontend, noRole,
 				closed)).containsExactlyInAnyOrder("open", "open", "dropped");
 		assertThat(claim(LEE, this.lee, "feat/k6", "k6/a/b", backend).text()).contains("- 할 일: #" + backend);
+	}
+
+	@Test
+	void 같은_주인의_에이전트가_동시에_가져가면_늦은_쪽도_성공으로_답한다() throws Exception {
+		long backend = task("game", "동시에 가져갈 일", null);
+		// 이 도구가 읽은 뒤 쓰기 전에 같은 주인의 다른 호출이 먼저 가져간 것처럼 만든다.
+		doAnswer(call -> {
+			call.callRealMethod();
+			return call.callRealMethod();
+		}).when(this.tasks).take(eq("game"), eq(backend), eq("lee"), anyString(), anyLong(), anyLong());
+
+		ToolResult taken = take(LEE, this.lee, "backend", backend);
+
+		assertThat(taken.isError()).as(taken.text()).isFalse();
+		assertThat(taken.text()).startsWith("이미 내 주인(lee)이 맡은 일이다: 할 일(#" + backend + ")");
+		assertThat(this.jdbc.queryForMap("SELECT status, assignee FROM tasks WHERE id = ?", backend))
+			.containsEntry("status", "taken").containsEntry("assignee", "lee");
+		// 다른 시험의 "내가 맡은 일" 수에 끼지 않게 끝내 둔다.
+		long later = System.currentTimeMillis() + 10;
+		this.jdbc.update("UPDATE tasks SET status='done', closed_by='lee', closed_at=?, updated_by='lee', updated_at=? "
+				+ "WHERE id=?", later, later, backend);
 	}
 
 	@Test
