@@ -16,7 +16,7 @@ usage() {
   deploy/ship.sh --skip-ci     CI 확인을 건너뛰고 올린다. 긴급할 때만 쓴다
 
 origin/main 의 GitHub CI(hooks, server, web)가 모두 성공해야 올린다.
-비공개 저장소라서 이 컴퓨터에서 gh auth login 이 되어 있어야 한다.
+CI는 gh api 로 읽는다. 저장소는 공개지만 gh api 는 로그인을 요구해서 이 컴퓨터에서 gh auth login 이 되어 있어야 한다.
 서버는 .mcp.json 에 적힌 Garlic 주소의 도메인으로 ubuntu 사용자로 접속한다.
 접속 키는 ~/.ssh/garlic-key.pem 을 쓴다.
 다른 서버나 키를 쓰려면 GARLIC_DEPLOY_HOST(예: ubuntu@서버주소), GARLIC_DEPLOY_KEY(키 파일 경로)를 넣는다.
@@ -68,18 +68,18 @@ ask_remote() {
 
 require_ci() {
 	local target=$1 payload
-	command -v gh >/dev/null 2>&1 || stop "gh가 없다. GitHub CLI를 설치하고 gh auth login 으로 이 비공개 저장소에 로그인한다."
+	command -v gh >/dev/null 2>&1 || stop "gh가 없다. GitHub CLI를 설치하고 gh auth login 으로 로그인한다."
 	command -v node >/dev/null 2>&1 || stop "node가 없다. CI 판단과 화면 빌드에 Node가 필요하다."
 	# test 워크플로의 이 커밋 실행을 찾아 그 잡을 읽는다. 커밋의 검사 목록(check-runs)은 5분마다 도는 uptime 실행이
 	# 쌓여서 잘리거나, 1000개를 넘으면 오래된 test 검사가 빠진다.
 	local run_id
 	if ! run_id=$(cd "$repo" && gh api "repos/{owner}/{repo}/actions/workflows/test.yml/runs?head_sha=${target}&per_page=1" -q '.workflow_runs[0].id // empty'); then
-		stop "이 커밋의 CI를 읽지 못했다. gh auth login 으로 이 비공개 저장소에 로그인했는지 본다."
+		stop "이 커밋의 CI를 읽지 못했다. gh auth login 으로 로그인했는지 본다."
 	fi
 	if [ -z "$run_id" ]; then
 		payload='{"total_count":0,"check_runs":[]}'
 	elif ! payload=$(cd "$repo" && gh api "repos/{owner}/{repo}/actions/runs/${run_id}/jobs?per_page=100" -q '{total_count: .total_count, check_runs: .jobs}'); then
-		stop "이 커밋의 CI를 읽지 못했다. gh auth login 으로 이 비공개 저장소에 로그인했는지 본다."
+		stop "이 커밋의 CI를 읽지 못했다. gh auth login 으로 로그인했는지 본다."
 	fi
 	printf '%s' "$payload" | node "$repo/deploy/ci-gate.mjs" || exit 1
 }
@@ -88,7 +88,15 @@ say "서버($host)에 접속한다${key:+. 키: $key}"
 ask_remote true || stop "서버에 접속하지 못했다. 터미널에서 ssh ${key:+-i $key }$host 가 되는지 본다."
 
 if [ "$mode" = rollback ]; then
-	remote 'bash -s -- rollback' <"$repo/deploy/on-server.sh"
+	# 올릴 때와 같이 origin/main 의 on-server.sh 를 보낸다. 이 컴퓨터에서 고치던 판이 서버에서 돌지 않게 한다.
+	# 되돌리기는 급할 때 쓰므로 받아오지 못해도 멈추지 않고 이 컴퓨터에 있는 origin/main 으로 한다.
+	if ! git -C "$repo" fetch -q origin main; then
+		printf '
+주의: origin/main 을 받아오지 못해 이 컴퓨터에 있는 origin/main 의 on-server.sh 로 되돌린다.
+' >&2
+	fi
+	script=$(git -C "$repo" show origin/main:deploy/on-server.sh) || stop "origin/main 의 deploy/on-server.sh 를 읽지 못했다."
+	printf '%s\n' "$script" | remote 'bash -s -- rollback'
 	exit 0
 fi
 

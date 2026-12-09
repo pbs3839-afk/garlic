@@ -19,6 +19,7 @@ import garlic.item.dto.ItemChangeDto;
 import garlic.item.dto.ItemDto;
 import garlic.item.dto.ItemLineDto;
 import garlic.item.dto.ItemPageDto;
+import garlic.item.dto.ItemRowDto;
 import garlic.item.dto.ItemSearchDto;
 import garlic.item.dto.NewItemDto;
 import garlic.item.dto.SettingItemDto;
@@ -97,6 +98,12 @@ public class ItemRepository {
 	@Transactional(readOnly = true)
 	public Optional<Long> validWithTitle(String project, String title) {
 		return this.items.findValidIdWithTitle(project, title);
+	}
+
+	/** 이 항목을 대신하는 유효 항목의 번호. 유효 항목 가운데 한 항목을 대신하는 것은 하나뿐이다(uq_items_valid_replaces). */
+	@Transactional(readOnly = true)
+	public Optional<Long> validReplacing(String project, long replaces) {
+		return this.items.findValidIdReplacing(project, replaces);
 	}
 
 	@Transactional
@@ -227,6 +234,30 @@ public class ItemRepository {
 					+ "order by i.createdAt, i.id", Long.class)
 			.setParameter("project", project)
 			.getResultList();
+	}
+
+	@Transactional(readOnly = true)
+	public int countWaiting(String project) {
+		return this.entities
+			.createQuery("select count(i) from ItemEntity i where i.project = :project and i.status = '" + ItemStatus.REVIEW
+					+ "'", Long.class)
+			.setParameter("project", project)
+			.getSingleResult()
+			.intValue();
+	}
+
+	/** 승인 대기 항목 가운데 오래된 것부터 limit개. 첫 화면 요약용이라 역할은 싣지 않는다. */
+	@Transactional(readOnly = true)
+	public List<ItemRowDto> oldestWaiting(String project, int limit) {
+		return this.entities
+			.createQuery("select i from ItemEntity i where i.project = :project and i.status = '" + ItemStatus.REVIEW
+					+ "' order by i.createdAt, i.id", ItemEntity.class)
+			.setParameter("project", project)
+			.setMaxResults(limit)
+			.getResultList()
+			.stream()
+			.map(row -> row.toRow(List.of()))
+			.toList();
 	}
 
 	@Transactional

@@ -13,7 +13,6 @@
 .project-key { font-size: var(--text-sm); color: var(--muted); }
 .project-foot { display: flex; justify-content: space-between; align-items: center; gap: var(--space-4); margin-top: var(--space-8); padding-top: var(--space-7); border-top: 1px solid var(--line); }
 .project-go { display: inline-flex; align-items: center; gap: var(--space-2); font-size: var(--text-md); font-weight: 700; margin-left: auto; }
-.waiting-chip { font-size: var(--text-xs); font-weight: 800; border-radius: var(--radius-pill); padding: var(--space-1) var(--space-5); background: var(--navy); color: var(--lime); }
 /* 새 프로젝트 카드. 점선이다. */
 .project-card.new { box-shadow: none; border: 1.5px dashed var(--line-dash); background: transparent; align-content: center; }
 .project-card.new:hover { border-color: var(--navy); background: var(--panel); }

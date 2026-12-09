@@ -130,7 +130,7 @@ public class ClaimAreaTool {
 				}
 				long expiresAt = ClaimRules.extended(claim.createdAt(), claim.expiresAt(), now, hours);
 				if (expiresAt != claim.expiresAt() && this.claims.extend(id, expiresAt, now) == 0) {
-					throw new IllegalStateException("잠근 표시를 연장하지 못했다(#" + id + ").");
+					throw new Rejection("그 사이 표시가 풀렸다(#" + id + ").", "다시 부른다.");
 				}
 			}
 			List<String> already = mine.map(ClaimDto::areas).orElse(List.of());

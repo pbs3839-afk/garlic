@@ -32,6 +32,8 @@ import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.ai.mcp.annotation.context.McpSyncRequestContext;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Component
 public class BriefTool {
@@ -68,14 +70,20 @@ public class BriefTool {
 
 	private final Clock clock;
 
+	private final TransactionTemplate reads;
+
 	public BriefTool(BriefRepository briefs, ClaimRepository claims, ProjectRepository settings, TaskRepository tasks,
-			SettingWatch watches, Clock clock) {
+			SettingWatch watches, Clock clock, PlatformTransactionManager transactions) {
 		this.briefs = briefs;
 		this.claims = claims;
 		this.settings = settings;
 		this.tasks = tasks;
 		this.watches = watches;
 		this.clock = clock;
+		// 읽는 곳이 스무 군데쯤이라 트랜잭션 하나로 묶는다. 나누면 읽을 때마다 SET autocommit과 COMMIT이 붙는다.
+		// 한 트랜잭션 안의 읽기는 같은 때의 DB를 보므로 세는 수와 목록도 서로 맞는다.
+		this.reads = new TransactionTemplate(transactions);
+		this.reads.setReadOnly(true);
 	}
 
 	@McpTool(name = "brief",
@@ -86,7 +94,7 @@ public class BriefTool {
 			@McpToolParam(description = "내 역할의 영어 키. 예: backend. 모르면 비운다", required = false) String role,
 			@McpToolParam(description = "넘겨받은 작업과 최근 바뀐 것의 기간(일). 1~30, 비우면 7", required = false) Integer days) {
 		Caller caller = Caller.from(context.transportContext());
-		return Replies.run(() -> brief(caller, Inputs.text(role), days));
+		return Replies.run(() -> this.reads.execute(tx -> brief(caller, Inputs.text(role), days)));
 	}
 
 	private String brief(Caller caller, String role, Integer days) {

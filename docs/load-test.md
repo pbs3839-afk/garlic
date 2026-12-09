@@ -83,6 +83,16 @@ k6가 있어야 한다(https://grafana.com/docs/k6/latest/set-up/install-k6/). �
 - 400명에서는 처리량이 오히려 줄고(초당 134요청) 모든 호출의 p95가 3~9초다. `claims/check`의 p95가 훅의 3초 기다림을 넘어서, 파일을 고칠 때 확인하지 못했다는 경고가 자주 나온다.
 - 무너지는 곳은 CPU다. 200명부터 서버와 MySQL이 CPU 두 개를 다 썼다(5초마다 잰 값에서 서버 70~110%, MySQL 100~120%, 합쳐 200%). 서버의 일하는 스레드는 400명에서 Tomcat 한도인 200개에 닿았다. 서버 메모리(RSS)는 400명 뒤 680MB까지 올랐고, MySQL은 256MB 안팎이었다. 메모리가 2GB인 t3.small에서는 둘을 더해 1GB에 가깝다.
 - 0.05초를 넘는 SQL은 없었다(MySQL 느린 쿼리 기록). 쿼리 하나가 느린 것이 아니라 수가 많다. 세션 하나가 SQL 문장을 481개 보낸다. `brief` 한 번이 127개, `claims/check` 한 번이 31개, `search_items` 한 번이 25개다. `claims/check`의 31개 가운데 실제 조회와 갱신은 5개이고, 나머지는 작은 트랜잭션마다 붙는 `SET SESSION TRANSACTION READ ONLY/READ WRITE`, `SET autocommit`, `COMMIT`이다. 요청 하나를 트랜잭션 여러 개로 나누어 처리하기 때문이다. JDBC 주소에 `useLocalSessionState=true`를 붙여 봤지만 문장 수는 그대로였다.
+  - 고친 뒤(이 결과 다음): 토큰 확인은 토큰 찾기와 프로젝트 열림 확인을 트랜잭션 하나로 하고, 쓴 때(`last_used_at`)는 1분이 지났을 때만 적는다. `claims/check`, `brief`, `search_items`는 각각 트랜잭션 하나로 돈다. 읽기 전용을 DB에 알리지 않게 했다(`application.properties`의 `readOnlyPropagatesToServer=false`). 격리 수준(REPEATABLE READ)과 잠금은 그대로다. `RequestStatementsTest`가 MySQL 일반 기록으로 센 문장 수는 아래와 같다. 시험 DB는 항목이 거의 없어서 `brief`는 위의 127개와 바로 견줄 수 없다. 남은 것은 트랜잭션마다 붙는 `SET autocommit=0`, `COMMIT`, `SET autocommit=1`이다.
+
+    | 요청 | 고치기 전 | 고친 뒤 |
+    | --- | --- | --- |
+    | `claims/check`(남의 표시 없음) | 28 | 10 |
+    | `claims/check`(남의 표시 안) | 23 | 10 |
+    | `claims/check`(내 표시 안) | 23 | 10 |
+    | `claims/check`(내 표시를 늘림) | 27 | 12 |
+    | `brief` | 132 | 29 |
+    | `search_items` | 22 | 9 |
 
 `load` 프로필(10 → 30 → 50명, 5분)은 모든 선을 넘지 않았다. 요청 8,144개 가운데 실패 0, `brief` p95 73ms, `claims/check` p95 17ms였다. `spike`(10초 만에 5 → 150명)도 `brief` p95 0.76초, `claims/check` p95 0.11초로 선 안이었고, 요청 11,360개 가운데 6개가 실패했다(아래 교착).
 
@@ -92,7 +102,8 @@ k6가 있어야 한다(https://grafana.com/docs/k6/latest/set-up/install-k6/). �
 
 - 한쪽은 `claim_area`나 `log_work`의 `ClaimRepository.prepare`다. 프로젝트 행을 잠근 뒤 `SWEEP_EXPIRED`가 그 프로젝트의 만료된 표시를 `idx_claims_live` 인덱스로 찾아 바꾼다(인덱스 → 행 순서로 잠근다).
 - 다른 쪽은 `claims/check`의 `ClaimRepository.extend`다. 내 표시의 만료 시각을 행 번호로 늘린다(행 → 인덱스 순서로 잠근다). 프로젝트 행을 잠그지 않는다.
-- 둘이 같은 표시를 반대 순서로 잠그면 교착이 된다. 훅은 500을 받으면 확인하지 못했다고 경고하고 넘어가므로 파일 수정이 막히지는 않지만, 그 순간 남의 영역 확인이 빠진다. `extend`도 먼저 프로젝트 행을 잠그거나, 교착이면 한 번 다시 하는 식으로 고칠 수 있다. 이 PR에서는 고치지 않았다.
+- 둘이 같은 표시를 반대 순서로 잠그면 교착이 된다. 훅은 500을 받으면 확인하지 못했다고 경고하고 넘어가므로 파일 수정이 막히지는 않지만, 그 순간 남의 영역 확인이 빠진다.
+- 고친 뒤(이 결과 다음): `claims/check`가 내 표시의 만료를 늘릴 때 claim_area, log_work, release_area와 같이 프로젝트 행을 먼저 잠근다. 늘리기는 표시 하나에 1분에 한 번이라 확인 대부분은 잠그지 않고 읽기만 한다. 그래도 교착이나 잠금 기다림 시간 초과로 지면 처음부터 한 번 다시 한다. `ClaimCheckLockTest`가 확인과 claim_area를 4초 동안 몰아 부르는데, 고치기 전 코드에서는 다섯 번 가운데 한 번쯤 확인의 `extend`가 교착(1213)으로 졌다. 고친 뒤 다시 k6로 재지는 않았다.
 
 ### 한도
 

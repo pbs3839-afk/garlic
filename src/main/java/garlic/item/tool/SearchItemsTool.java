@@ -17,6 +17,8 @@ import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.ai.mcp.annotation.context.McpSyncRequestContext;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Component
 public class SearchItemsTool {
@@ -31,9 +33,14 @@ public class SearchItemsTool {
 
 	private final ProjectRepository settings;
 
-	public SearchItemsTool(ItemRepository items, ProjectRepository settings) {
+	private final TransactionTemplate reads;
+
+	public SearchItemsTool(ItemRepository items, ProjectRepository settings, PlatformTransactionManager transactions) {
 		this.items = items;
 		this.settings = settings;
+		// 종류, 역할 확인과 찾기를 트랜잭션 하나로 묶는다. 나누면 읽을 때마다 SET autocommit과 COMMIT이 붙는다.
+		this.reads = new TransactionTemplate(transactions);
+		this.reads.setReadOnly(true);
 	}
 
 	@McpTool(name = "search_items",
@@ -48,15 +55,16 @@ public class SearchItemsTool {
 					+ " 중 하나. 비우면 " + ItemStatus.VALID, required = false) String status,
 			@McpToolParam(description = "돌려줄 건수. 비우면 8, 최대 25", required = false) Integer limit) {
 		Caller caller = Caller.from(context.transportContext());
-		return Replies.run(() -> search(caller.project(), Inputs.text(query), Inputs.optional(kind),
-				Inputs.optional(role), Inputs.optional(status), limit));
+		return Replies.run(() -> this.reads.execute(tx -> search(caller.project(), Inputs.text(query), Inputs.optional(kind),
+				Inputs.optional(role), Inputs.optional(status), limit)));
 	}
 
 	private String search(String project, String query, String kind, String role, String status, Integer limit) {
 		if (query.replaceAll("(?U)\\s+", "").isEmpty()) {
 			throw new Rejection("검색어가 비어 있다.", "query에 찾을 낱말을 적어 다시 부른다.");
 		}
-		if (kind != null && this.settings.kind(project, kind).isEmpty()) {
+		// 꺼 둔 종류도 찾는다. 끄면 새로 넣지 못할 뿐, 이미 있는 항목은 남는다(웹 항목 목록과 같다).
+		if (kind != null && this.settings.kindEvenIfOff(project, kind).isEmpty()) {
 			throw Inputs.unknownKind(kind, this.settings.kindKeys(project), "kind");
 		}
 		if (role != null) {

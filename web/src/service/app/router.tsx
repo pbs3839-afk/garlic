@@ -30,9 +30,43 @@ export function currentPath(): string {
 
 const TABS: ProjectTab[] = ['tasks', 'connect', 'review', 'items', 'logs', 'skills', 'team', 'settings'];
 
+/**
+ * 로그인한 뒤 돌아갈 주소. 서버의 LoginPages.safeNext와 같은 규칙으로 거른다.
+ * 이 사이트 안의 주소만 받는다. 제어 문자나 "/%09/evil.example"처럼 풀면 다른 사이트가 되는 값은 버린다.
+ */
 export function safeNext(value: string | null): string | null {
-  if (value === null || !value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return null;
+  if (
+    value === null ||
+    value.length === 0 ||
+    value.length > 300 ||
+    !value.startsWith('/') ||
+    value.includes('//') ||
+    value.includes('\\') ||
+    !/^[A-Za-z0-9/_.~?=&%-]*$/.test(value) ||
+    value.includes('/.') ||
+    !safeEscapes(value)
+  ) {
+    return null;
+  }
+  if (typeof window === 'undefined') return value;
+  try {
+    const origin = window.location.origin;
+    if (new URL(value, origin).origin !== origin) return null;
+  } catch {
+    return null;
+  }
   return value;
+}
+
+/** %XX가 제대로 된 16진수이고, 제어 문자, ".", "/", "\\"를 숨기지 않았는지 본다. */
+function safeEscapes(value: string): boolean {
+  for (let at = value.indexOf('%'); at >= 0; at = value.indexOf('%', at + 1)) {
+    const hex = value.slice(at + 1, at + 3);
+    if (!/^[0-9A-Fa-f]{2}$/.test(hex)) return false;
+    const code = parseInt(hex, 16);
+    if (code < 0x20 || code === 0x7f || code === 0x2e || code === 0x2f || code === 0x5c) return false;
+  }
+  return true;
 }
 
 export function parse(fullPathname: string, search: string): Route {
@@ -50,7 +84,13 @@ export function parse(fullPathname: string, search: string): Route {
   if (path === '/connect-agent') return { name: 'connectAgent', request: query.get('request') || null };
   const project = /^\/p\/([^/]+)(?:\/([^/]+))?$/.exec(path);
   if (project) {
-    const key = decodeURIComponent(project[1]);
+    let key: string;
+    try {
+      key = decodeURIComponent(project[1]);
+    } catch {
+      // "/p/%E0"처럼 풀 수 없는 주소다. 그리는 중에 던지면 화면이 하얗게 되니 없는 주소로 본다.
+      return { name: 'notFound' };
+    }
     const tab = project[2];
     if (tab === undefined) return { name: 'project', key, tab: 'home' };
     if ((TABS as string[]).includes(tab)) return { name: 'project', key, tab: tab as ProjectTab };
@@ -113,6 +153,12 @@ function useLocation(): string {
 export function useRoute(): Route {
   useLocation();
   return parse(window.location.pathname, window.location.search);
+}
+
+/** 지금 주소의 검색 값 하나. 주소가 바뀌면(같은 화면 안에서도) 다시 그린다. */
+export function useSearchParam(name: string): string | null {
+  useLocation();
+  return new URLSearchParams(window.location.search).get(name);
 }
 
 interface LinkProps extends AnchorHTMLAttributes<HTMLAnchorElement> {

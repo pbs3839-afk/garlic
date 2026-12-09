@@ -18,7 +18,7 @@
 // 도구 이름과 입력값은 google-gemini/gemini-cli v0.68.0의 packages/core/src/tools/definitions/base-declarations.ts,
 // 출력을 읽는 방법은 packages/core/src/hooks/types.ts 에서 읽었다.
 // 셸 명령(run_shell_command)으로 파일을 고치는 것은 Claude Code 훅과 같이 막지 않는다.
-// 자격은 claim-check.mjs와 같다. GARLIC_TOKEN이 있으면 그것을, 없으면 훅 전용 로그인(login.mjs)의 ~/.garlic/credentials.json을 쓴다.
+// 자격은 claim-check.mjs와 같다. 훅 전용 로그인(login.mjs)의 ~/.garlic/credentials.json에 이 서버의 항목이 있으면 그것을, 없으면 GARLIC_TOKEN을 쓴다.
 
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';

@@ -12,6 +12,7 @@ import { More } from '../parts/More';
 import { PageHead, useDocumentTitle } from '../parts/Page';
 import { SearchBox } from '../parts/SearchBox';
 import { Tabs } from '../parts/Tabs';
+import { navigate, projectPath, useSearchParam } from '../app/router';
 import { KnowledgeAdd } from './KnowledgeAdd';
 import { KnowledgeDetail } from './KnowledgeDetail';
 
@@ -23,12 +24,13 @@ export function Knowledge({ project }: { project: ProjectDetail }) {
   const { api } = useService();
   const labels = labelsOf(project);
   const activeRoles = project.roles.filter((r) => r.active);
-  const initialQ = new URLSearchParams(window.location.search).get('q') ?? '';
+  // 찾는 말은 주소의 q가 정한다. 이 화면에 있을 때 맨 위 찾기 칸으로 다시 찾아도 따라간다.
+  const urlQ = useSearchParam('q') ?? '';
   const [kind, setKind] = useState('');
   const [status, setStatus] = useState<ItemStatus>('valid');
   const [role, setRole] = useState('');
-  const [q, setQ] = useState(initialQ);
-  const [typed, setTyped] = useState(initialQ);
+  const [q, setQ] = useState(urlQ);
+  const [typed, setTyped] = useState(urlQ);
   const [selected, setSelected] = useState<number | null>(null);
   const [detail, setDetail] = useState<ItemDetail | null>(null);
   const [detailError, setDetailError] = useState('');
@@ -45,6 +47,11 @@ export function Knowledge({ project }: { project: ProjectDetail }) {
     [api, project.key, status, kind, role, q],
   );
   const list = usePaged<ItemRow>(load);
+
+  useEffect(() => {
+    setQ(urlQ);
+    setTyped(urlQ);
+  }, [urlQ]);
 
   useEffect(() => {
     if (!list.loading) setSelected(list.items?.[0]?.id ?? null);
@@ -128,7 +135,10 @@ export function Knowledge({ project }: { project: ProjectDetail }) {
         role="search"
         onSubmit={(event) => {
           event.preventDefault();
-          setQ(typed.trim());
+          // 주소에도 남긴다. 그래야 맨 위 찾기 칸으로 앞의 말을 다시 찾아도 주소가 바뀌어 따라간다.
+          const next = typed.trim();
+          setQ(next);
+          navigate(projectPath(project.key, 'items') + (next ? `?q=${encodeURIComponent(next)}` : ''), { replace: true });
         }}
       >
         <SearchBox id="items-q" label="제목과 본문에서 찾기" placeholder="제목과 본문에서 찾기" value={typed} onChange={setTyped} />

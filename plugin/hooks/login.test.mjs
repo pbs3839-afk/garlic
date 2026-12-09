@@ -12,7 +12,7 @@ import path from 'node:path';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
 
 import { decide, SERVER_SAID } from './claim-check.mjs';
-import { credentialsDir, credentialsFile, readAll, REFRESH_MS, save, withLock } from './credentials.mjs';
+import { credentialsDir, credentialsFile, readAll, REFRESH_MS, save, STALE_LOCK_MS, staleLock, withLock } from './credentials.mjs';
 import { login, serverArg, status } from './login.mjs';
 import { decide as sessionStart } from './session-start.mjs';
 
@@ -271,6 +271,19 @@ test('다시 로그인하면 자격을 바꾸고 옛 연결을 끊는다', async
   const revoked = garlic.requests.find((r) => r.path === '/oauth/revoke').form;
   assert.deepEqual(revoked, { token: 'test-refresh-1', client_id: 'client-old' });
   assert.equal(readAll(env)[garlic.resource].refreshToken, 'test-refresh-2');
+});
+
+test('받은 토큰을 자격 파일에 저장하지 못하면 바로 끊고 알린다', async () => {
+  // 자격 파일 자리에 비지 않은 폴더가 있어 rename이 실패한다.
+  fs.mkdirSync(path.join(credentialsFile(env), 'x'), { recursive: true });
+
+  await assert.rejects(
+    login({ cwd: repo, env, server: garlic.origin, open: browser().open, print: () => {} }),
+    /자격 파일\(.*\)에 쓰지 못했다.*받은 토큰은 저장하지 않고 끊었다/,
+  );
+  const revoked = garlic.requests.filter((r) => r.path === '/oauth/revoke');
+  assert.equal(revoked.length, 1);
+  assert.match(revoked[0].form.token, /^test-refresh-/);
 });
 
 test('state가 틀린 돌아옴은 받지 않고, 기다리다 끝낸다', async () => {
@@ -538,7 +551,7 @@ test('잠금 파일은 내가 쓴 값일 때만 지우고, 오래된 잠금은 �
 
   // 내 잠금을 누가 지우고 다시 잡았다. 끝날 때 그 사람의 잠금을 지우지 않는다.
   await withLock(env, Date.now() + 1000, async () => {
-    assert.match(fs.readFileSync(lock, 'utf8'), /^[0-9a-f]{32}$/);
+    assert.match(fs.readFileSync(lock, 'utf8'), new RegExp(`^${process.pid}:[0-9a-f]{32}$`));
     fs.writeFileSync(lock, 'someone-else');
   });
   assert.equal(fs.readFileSync(lock, 'utf8'), 'someone-else');
@@ -555,6 +568,34 @@ test('잠금 파일은 내가 쓴 값일 때만 지우고, 오래된 잠금은 �
   });
   assert.equal(ran, true);
   assert.equal(fs.existsSync(lock), false);
+
+  // 살아 있는 프로세스의 잠금은 오래돼도 빼앗지 않는다. 그 pid가 없으면 빼앗는다.
+  fs.writeFileSync(lock, `${process.pid}:aaaa`);
+  fs.utimesSync(lock, old, old);
+  await assert.rejects(withLock(env, Date.now() + 100, async () => {}), /잠겨 있다/);
+  fs.writeFileSync(lock, '999999999:aaaa');
+  fs.utimesSync(lock, old, old);
+  await withLock(env, Date.now() + 1000, async () => {});
+  assert.equal(fs.existsSync(lock), false);
+});
+
+test('오래된 잠금의 기준은 갱신 시간보다 넉넉히 길고, 멈춘 프로세스의 잠금은 끝내 정리한다', () => {
+  assert.ok(STALE_LOCK_MS >= REFRESH_MS * 2);
+  assert.equal(staleLock('999999999:aaaa', STALE_LOCK_MS - 1), false);
+  assert.equal(staleLock('999999999:aaaa', STALE_LOCK_MS + 1), true);
+  assert.equal(staleLock(`${process.pid}:aaaa`, STALE_LOCK_MS + 1), false);
+  assert.equal(staleLock(`${process.pid}:aaaa`, 10 * 60_000), true);
+  assert.equal(staleLock('0123abcd', STALE_LOCK_MS + 1), true);
+});
+
+test('잠금을 잡은 동안 잠금 파일의 시각을 새로 해 남이 빼앗지 않게 한다', async () => {
+  const lock = path.join(credentialsDir(env), 'credentials.lock');
+  const old = new Date(Date.now() - 60_000);
+  await withLock(env, Date.now() + 1000, async () => {
+    fs.utimesSync(lock, old, old);
+    await new Promise((resolve) => setTimeout(resolve, 5_500));
+    assert.ok(Date.now() - fs.statSync(lock).mtimeMs < 2_000);
+  });
 });
 
 test('갱신은 경로 확인의 3초와 따로 기다린다', async () => {

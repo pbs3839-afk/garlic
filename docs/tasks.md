@@ -40,7 +40,7 @@
 | `taken_at` | 담당자가 가져간 시각 |
 | `created_by`, `created_via`, `created_at` | 만든 사람과 경로(`human`, `agent`), 시각 |
 | `created_tool` | `create_task`를 부른 프로그램의 이름(Claude, Codex, Gemini 같은 것). 사람이 화면에서 만들면 비어 있다. 바꾸지 못한다(서버 계정에 UPDATE 권한이 없다). `0023_task_tools.sql`, 결정 #8 |
-| `taken_tool` | `take_task`로 가져간 프로그램의 이름. 사람이 화면에서 가져가면 비어 있고, 내려놓으면 담당과 같이 비워진다. 가져갈 때와 내려놓을 때만 서버 코드(`Tasks.take`, `Tasks.release`)가 바꾼다 |
+| `taken_tool` | `take_task`로 가져간 프로그램의 이름. 사람이 화면에서 가져가면 비어 있고, 내려놓으면 담당과 같이 비워진다. 가져갈 때와 내려놓을 때만 서버 코드(`TaskRepository.take`, `TaskRepository.release`)가 바꾼다 |
 | `updated_by`, `updated_at` | 마지막으로 바꾼 사람과 시각. 409 확인에 쓴다 |
 | `closed_by`, `closed_at` | 끝내거나 취소한 사람과 시각 |
 

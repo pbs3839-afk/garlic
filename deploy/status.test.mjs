@@ -104,3 +104,14 @@ test('웹훅이 없거나 디스코드 주소가 아니면 화면에만 찍는�
     assert.equal(sent(), null);
   }
 });
+
+test('.env 의 값을 Compose처럼 양끝의 같은 따옴표를 벗겨 읽는다', () => {
+  for (const quoted of [`"${HOOK}"`, `'${HOOK}'`]) {
+    fs.rmSync(path.join(home, 'url.txt'), { force: true });
+    write(path.join(dir, '.env'), `GARLIC_BACKUP_DISCORD_WEBHOOK=${quoted}\n`);
+    fakes();
+    const result = run();
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(fs.readFileSync(path.join(home, 'url.txt'), 'utf8').trim(), HOOK, quoted);
+  }
+});

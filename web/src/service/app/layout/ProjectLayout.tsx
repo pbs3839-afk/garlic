@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { Skeleton } from '../../../common/labels';
 import type { ProjectDetail } from '../../data/api';
 import { useOnProjectChanged } from '../../data/changes';
@@ -79,14 +79,16 @@ export function ProjectLayout({ projectKey, tab, children }: ProjectLayoutProps)
   const waiting = overview.data?.waiting.count ?? 0;
   useOnProjectChanged(overview.reload);
 
+  // 다른 프로젝트로 옮기면 useLoad가 새 답을 받을 때까지 앞 프로젝트의 값을 쥐고 있다.
+  // 그 값으로 새 프로젝트의 화면을 그리거나 새 프로젝트의 404를 가리지 않게, 키가 같은 값만 쓴다.
+  const current = project.data?.key === projectKey ? project.data : undefined;
+
+  // 서버는 닫은 프로젝트를 404로 답한다(ProjectService.detail은 closed를 늘 false로 준다). 닫힌 화면은 따로 두지 않는다.
   let body: ReactNode;
-  if (project.loading && !project.data) {
-    body = (
-      <main className="page">
-        <Skeleton label="프로젝트를 불러오는 중이에요" />
-      </main>
-    );
-  } else if (project.error && !project.data) {
+  if (current) {
+    // 화면마다 쥔 값(발급한 토큰, 초대 링크, 고른 제안)이 다른 프로젝트로 넘어가지 않게 키마다 새로 그린다.
+    body = <Fragment key={projectKey}>{children(current, project.reload)}</Fragment>;
+  } else if (project.error && !project.loading) {
     body = (
       <main className="page">
         <PageTitle>{project.status === 404 ? '프로젝트를 찾지 못했어요' : '프로젝트를 불러오지 못했어요'}</PageTitle>
@@ -96,20 +98,12 @@ export function ProjectLayout({ projectKey, tab, children }: ProjectLayoutProps)
         </p>
       </main>
     );
-  } else if (project.data?.closed) {
+  } else {
     body = (
       <main className="page">
-        <PageTitle>닫은 프로젝트예요</PageTitle>
-        <p>
-          프로젝트({project.data.key})는 닫혀 있어요. 에이전트 토큰은 더 통하지 않고, 적어 둔 것은 지우지 않고 남아 있어요.
-        </p>
-        <p>
-          <Link to="/projects">내 프로젝트 목록으로</Link>
-        </p>
+        <Skeleton label="프로젝트를 불러오는 중이에요" />
       </main>
     );
-  } else if (project.data) {
-    body = children(project.data, project.reload);
   }
 
   const moreOn = !TABBAR.includes(tab);

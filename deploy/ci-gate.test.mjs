@@ -172,17 +172,18 @@ function runShip(args, { live = OTHER, input = 'n\n', body = passed(), ghStatus 
   const gitLog = path.join(home, 'git.log');
   const sshLog = path.join(home, 'ssh.log');
   const ghLog = path.join(home, 'gh.log');
+  const sentScript = path.join(home, 'sent-script.sh');
   const guard = path.join(home, 'guard.log');
   const checksFile = path.join(home, 'checks.json');
   fs.writeFileSync(checksFile, typeof body === 'string' ? body : JSON.stringify(body));
   const record = (file) => `printf '%s\\n' "$*" >> "${file}"`;
   writeFake(
     path.join(bin, 'git'),
-    `#!/bin/bash\n${record(gitLog)}\ncase "$*" in\n  *rev-parse*) printf '%s\\n' "$GARLIC_TEST_SHA" ;;\n  *fetch*) ;;\n  *) exit 1 ;;\nesac\n`,
+    `#!/bin/bash\n${record(gitLog)}\ncase "$*" in\n  *rev-parse*) printf '%s\\n' "$GARLIC_TEST_SHA" ;;\n  *fetch*) exit \"\${GARLIC_TEST_FETCH_STATUS:-0}\" ;;\n  *show\\ origin/main:deploy/on-server.sh*) printf 'echo from-origin-main\\n' ;;\n  *) exit 1 ;;\nesac\n`,
   );
   writeFake(
     path.join(bin, 'ssh'),
-    `#!/bin/bash\n${record(sshLog)}\ncase "$*" in\n  *sed*) printf '%s\\n' "$GARLIC_TEST_LIVE" ;;\nesac\nif [[ "$*" == *bash\\ -s* ]]; then cat >/dev/null; fi\nexit 0\n`,
+    `#!/bin/bash\n${record(sshLog)}\ncase "$*" in\n  *sed*) printf '%s\\n' "$GARLIC_TEST_LIVE" ;;\nesac\nif [[ "$*" == *bash\\ -s* ]]; then cat >"${sentScript}"; fi\nexit 0\n`,
   );
   if (includeGh) {
     writeFake(
@@ -211,7 +212,7 @@ function runShip(args, { live = OTHER, input = 'n\n', body = passed(), ghStatus 
     },
   });
   const read = (file) => (fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '');
-  return { result, ghLog: read(ghLog), guard: read(guard), sshLog: read(sshLog) };
+  return { result, ghLog: read(ghLog), guard: read(guard), sshLog: read(sshLog), gitLog: read(gitLog), sent: read(sentScript) };
 }
 
 function assertNoDeploy(run) {
@@ -276,6 +277,23 @@ test('되돌리기는 CI를 보지 않는다', () => {
   assert.equal(run.ghLog, '');
 });
 
+test('되돌리기도 작업 폴더가 아닌 origin/main 의 on-server.sh 를 보낸다', () => {
+  const run = runShip(['--rollback'], { input: '' });
+  assert.equal(run.result.status, 0, run.result.stderr);
+  assert.match(run.gitLog, /fetch -q origin main/);
+  assert.match(run.gitLog, /show origin\/main:deploy\/on-server\.sh/);
+  assert.equal(run.sent, 'echo from-origin-main\n');
+});
+
+test('되돌리기는 origin/main 을 받아오지 못해도 이 컴퓨터의 origin/main 으로 이어 간다', () => {
+  const run = runShip(['--rollback'], { input: '', extraEnv: { GARLIC_TEST_FETCH_STATUS: '128' } });
+  assert.equal(run.result.status, 0, run.result.stderr);
+  assert.match(run.result.stderr, /받아오지 못해/);
+  assert.match(run.gitLog, /show origin\/main:deploy\/on-server\.sh/);
+  assert.equal(run.sent, 'echo from-origin-main\n');
+  assert.match(run.sshLog, /rollback/);
+});
+
 test('이미 같은 판이 올라가 있으면 CI를 보지 않는다', () => {
   const run = runShip([], { live: SHA, input: '' });
   assertNoDeploy(run);
@@ -298,7 +316,7 @@ test('gh 가 CI를 읽지 못하면 로그인 안내 후 멈춘다', () => {
   const run = runShip([], { input: 'y\n', ghStatus: 1 });
   assertNoDeploy(run);
   assert.equal(run.result.status, 1);
-  assert.match(run.result.stderr, /멈췄다: 이 커밋의 CI를 읽지 못했다\. gh auth login 으로 이 비공개 저장소에 로그인했는지 본다/);
+  assert.match(run.result.stderr, /멈췄다: 이 커밋의 CI를 읽지 못했다\. gh auth login 으로 로그인했는지 본다/);
   assert.doesNotMatch(run.result.stdout, /이 판을 올리려면/);
 });
 
@@ -306,7 +324,7 @@ test('gh 가 없으면 설치와 로그인을 알리고 멈춘다', () => {
   const run = runShip([], { input: 'y\n', includeGh: false });
   assertNoDeploy(run);
   assert.equal(run.result.status, 1);
-  assert.match(run.result.stderr, /멈췄다: gh가 없다\. GitHub CLI를 설치하고 gh auth login 으로 이 비공개 저장소에 로그인한다/);
+  assert.match(run.result.stderr, /멈췄다: gh가 없다\. GitHub CLI를 설치하고 gh auth login 으로 로그인한다/);
 });
 
 test('도움말에 우회와 로그인이 있다', () => {

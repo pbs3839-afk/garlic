@@ -3,6 +3,7 @@ package garlic.claim.tool;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.http.HttpResponse;
+import java.text.Normalizer;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -299,6 +300,19 @@ class ClaimToolsTest {
 		assertThat(expired.get("message").asString()).contains("내 표시(#" + id + ")가 만료됐다").contains("claim_area");
 		assertThat(check(LEE, "t8/server/profile/avatar.ts", "feat/t8-lee", 200).get("result").asString())
 			.isEqualTo("free");
+	}
+
+	@Test
+	void 한글_경로는_풀어_쓴_꼴로_와도_같은_경로로_본다() throws Exception {
+		String composed = "t11/문서/설계";
+		String decomposed = Normalizer.normalize(composed, Normalizer.Form.NFD);
+		assertThat(decomposed).isNotEqualTo(composed);
+		long id = claimed(claim(KIM, this.kim, "feat/t11", "한글 폴더", 1, decomposed));
+
+		assertThat(this.jdbc.queryForObject("SELECT path FROM work_claim_areas WHERE claim_id = ?", String.class, id))
+			.isEqualTo(composed);
+		assertThat(check(LEE, composed + "/a.md", "feat/t11-lee", 200).get("result").asString()).isEqualTo("taken");
+		assertThat(check(LEE, decomposed + "/a.md", "feat/t11-lee", 200).get("result").asString()).isEqualTo("taken");
 	}
 
 	@Test

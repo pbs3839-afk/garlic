@@ -26,8 +26,10 @@ interface ClaimJpaRepository extends JpaRepository<ClaimEntity, Long> {
 	int linkTask(@Param("id") long id, @Param("taskId") long taskId);
 
 	@Modifying(flushAutomatically = true, clearAutomatically = true)
-	@Query("update ClaimEntity c set c.expiresAt = :expiresAt where c.id = :id and c.status = 'active' "
-			+ "and c.expiresAt > :now and :expiresAt - c.createdAt <= :life")
+	// 늘리기 둘이 겹치면 늦게 쓰는 쪽의 만료가 더 짧을 수 있다. GREATEST로 만료가 앞으로만 가게 한다. 값이 그대로여도
+	// 드라이버는 맞은 줄 수를 돌려준다(useAffectedRows 기본값 false).
+	@Query(nativeQuery = true, value = "UPDATE work_claims SET expires_at = GREATEST(expires_at, :expiresAt) "
+			+ "WHERE id = :id AND status = 'active' AND expires_at > :now AND :expiresAt - created_at <= :life")
 	int extend(@Param("id") long id, @Param("expiresAt") long expiresAt, @Param("now") long now, @Param("life") long life);
 
 	@Modifying(flushAutomatically = true, clearAutomatically = true)
