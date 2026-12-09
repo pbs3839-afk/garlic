@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { AGY_ARG_LIMIT, AGY_NOTE, CLAUDE_EFFORT, CLAUDE_MODEL, CLAUDE_NO_HOOKS, CLAUDE_NO_MCP, CLAUDE_READ_TOOLS, CODEX_GARLIC_OFF, DIFF_LIMIT, GROK_MODEL, MARKER, PROMPT, failureReason, isReview, parseArgs, report, reviewers, run, sameHead, trimDiff, withDeletedFiles, withoutParentSession } from './review.mjs';
+import { AGY_ARG_LIMIT, AGY_NOTE, CLAUDE_EFFORT, CLAUDE_MODEL, CLAUDE_NO_HOOKS, CLAUDE_NO_MCP, CLAUDE_READ_TOOLS, CODEX_GARLIC_OFF, DIFF_LIMIT, GROK_MODEL, GROK_SWITCH, MARKER, PROMPT, failureReason, grokOff, isReview, parseArgs, report, reviewers, run, sameHead, trimDiff, withDeletedFiles, withoutParentSession } from './review.mjs';
 
 test('옵션을 읽고 모르는 옵션이나 값 없는 옵션은 거절한다', () => {
   assert.deepEqual(parseArgs([]), { pr: null, base: null, post: true });
@@ -85,6 +85,18 @@ test('Grok은 같은 질문을 인자로 받고 읽기 도구만 쓰며, MCP·�
   assert.match(long.skip, /grok은 프롬프트를 인자로 받고/);
 });
 
+test('Grok은 깔려 있고 사람이 켰을 때만 돌고, 아니면 깔려 있지 않은 것과 같이 건너뛴다', () => {
+  const [, , grok] = reviewers('diff 본문', '/tmp/out.md');
+  const skipped = (skip) => ({ name: grok.name, vendor: grok.vendor, ok: false, output: skip });
+  assert.equal(grokOff({ [GROK_SWITCH]: '1' }, true), undefined);
+  for (const [env, installed] of [[{}, true], [{ [GROK_SWITCH]: '1' }, false], [{ [GROK_SWITCH]: 'true' }, true]]) {
+    const skip = grokOff(env, installed);
+    assert.ok(skip);
+    assert.match(failureReason(skip, 'xai'), /깔려 있지 않거나 꺼져 있어 건너뛰었다/);
+    assert.match(report({ head: 'abc123', cut: false, results: [skipped(skip)] }), new RegExp(GROK_SWITCH));
+  }
+});
+
 test('run은 리뷰어의 cwd에서 프로그램을 돌린다', async () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'review-cwd-'));
   const result = await run({ name: 'pwd', vendor: 'xai', command: 'pwd', args: [], input: '', cwd: dir });
@@ -101,7 +113,7 @@ test('Grok이 깔려 있지 않으면 건너뛰고, 한도 예외 판정에서�
 
   const absent = report({ head: 'abc123', cut: false, results: [geminiQuota, codexQuota, result(grok, false, 'spawn grok ENOENT'), claudeOk] });
   assert.match(absent, /ok=1 -->/);
-  assert.match(absent, /grok이 깔려 있지 않아 건너뛰었다/);
+  assert.match(absent, /grok이 깔려 있지 않거나 꺼져 있어 건너뛰었다/);
 
   const grokBroken = report({ head: 'abc123', cut: false, results: [geminiQuota, codexQuota, result(grok, false, 'error: not logged in'), claudeOk] });
   assert.match(grokBroken, /ok=0 -->/);

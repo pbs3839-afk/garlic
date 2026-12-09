@@ -146,7 +146,7 @@ export function failureReason(output, vendor) {
   if (vendor === 'google' && /trust/i.test(output)) return '믿는 폴더가 아니다. Garlic 폴더에서 agy를 한 번 실행해 이 폴더를 믿는다고 고른다.';
   if (vendor === 'openai' && /not supported when using Codex/.test(output)) return '이 계정에서 쓸 수 없는 모델이다. review.mjs의 CODEX_MODEL을 codex debug models 목록에 있는 것으로 바꾼다.';
   if (vendor === ADVISORY_VENDOR && /not logged in|please run \/login|invalid api key/i.test(output)) return 'Claude Code에 로그인이 안 돼 있다. 터미널에서 claude를 한 번 실행해 로그인한다.';
-  if (vendor === 'xai' && /^spawn \S+ ENOENT$/.test(output.trim())) return 'grok이 깔려 있지 않아 건너뛰었다. 고르는 리뷰어라 머지 조건에는 영향이 없다. 쓰려면 Grok Build CLI를 깔고 grok login으로 로그인한다.';
+  if (vendor === 'xai' && /^spawn \S+ ENOENT$/.test(output.trim())) return `grok이 깔려 있지 않거나 꺼져 있어 건너뛰었다. 고르는 리뷰어라 머지 조건에는 영향이 없다. 쓰려면 Grok Build CLI를 깔고 grok login으로 로그인한 뒤, grok inspect로 읽기 전용 막기가 듣는지 확인하고 ${GROK_SWITCH}=1로 켠다.`;
   if (/^spawn \S+ ENOENT$/.test(output.trim())) return '프로그램이 깔려 있지 않다. agy, codex, claude가 깔린 컴퓨터에서 다시 돌린다.';
   return output.trim().split('\n').slice(-5).join('\n') || '아무것도 출력하지 않고 끝났다.';
 }
@@ -252,6 +252,14 @@ function git(...args) {
   return result.stdout;
 }
 
+export const GROK_SWITCH = 'GARLIC_REVIEW_GROK';
+
+export function grokOff(env, installed) {
+  if (!installed) return 'spawn grok ENOENT';
+  if (env[GROK_SWITCH] !== '1') return 'spawn grok ENOENT';
+  return undefined;
+}
+
 function onPath(command) {
   return spawnSync('sh', ['-c', `command -v ${command}`], { encoding: 'utf8' }).status === 0;
 }
@@ -289,8 +297,8 @@ async function main() {
   try {
     const list = reviewers(text, path.join(dir, 'codex.md'), grokCopy);
     const grok = list.find((reviewer) => reviewer.vendor === 'xai');
-    if (!grok.skip && !onPath('grok')) grok.skip = 'spawn grok ENOENT';
-    else if (!grok.skip) {
+    grok.skip ??= grokOff(process.env, onPath('grok'));
+    if (!grok.skip) {
       spawnSync('git', ['worktree', 'prune']);
       const added = spawnSync('git', ['worktree', 'add', '--detach', '--quiet', grokCopy, 'HEAD'], { encoding: 'utf8' });
       if (added.status !== 0) grok.skip = `Grok을 돌릴 임시 폴더를 만들지 못해 건너뛰었다: ${added.stderr.trim()}`;

@@ -5,7 +5,7 @@ description: PR에 Gemini, Codex, Grok, Claude에게 같은 질문으로 리뷰�
 
 # 교차 리뷰
 
-PR을 만든 도구와 다른 회사의 모델에게도 리뷰를 받으려고, 같은 질문을 이 컴퓨터의 Antigravity CLI(`agy`, Gemini), `codex`, `grok`(Grok Build CLI, 깔려 있을 때만), `claude`(Claude Code)에 보낸다. 모두 읽기 전용으로 돈다. Grok은 읽기와 검색 도구만 허락하고 편집, 셸, MCP, 웹을 막으며, Claude·Cursor 설정에서 가져오는 MCP, 훅, 지침을 끈 채 돈다. Grok의 macOS 샌드박스는 문서상 읽기 전용을 강제하지 못해서 도구 막기에 기대고, 그래도 혹시 고치는 것이 작업 폴더에 닿지 않게 임시 폴더에 꺼낸 같은 커밋(git worktree)에서 돌린다. Grok Build는 다른 회사 모델도 고를 수 있어서 모델을 `grok-build`로 정해 Grok 리뷰만 받는다. 이 이름과 도구 막기가 실제로 듣는지는 `grok`을 깐 뒤 `grok models`, `grok inspect`로 확인한다(2026-12-09 기준 확인 못 함). Claude는 `claude-opus-5-5`를 노력 `xhigh`로 쓰고, 읽기 도구(Read, Grep, Glob)만 받고, 훅과 Garlic 도구 없이 돈다. Gemini CLI는 2026-11에 개인 구글 계정 로그인이 막혀 Antigravity로 옮겼다.
+PR을 만든 도구와 다른 회사의 모델에게도 리뷰를 받으려고, 같은 질문을 이 컴퓨터의 Antigravity CLI(`agy`, Gemini), `codex`, `grok`(Grok Build CLI, 깔려 있고 환경 변수 `GARLIC_REVIEW_GROK=1`로 켰을 때만), `claude`(Claude Code)에 보낸다. 모두 읽기 전용으로 돈다. Grok은 읽기와 검색 도구만 허락하고 편집, 셸, MCP, 웹을 막으며, Claude·Cursor 설정에서 가져오는 MCP, 훅, 지침을 끈 채 돈다. Grok의 macOS 샌드박스는 문서상 읽기 전용을 강제하지 못해서 도구 막기에 기대고, 그래도 혹시 고치는 것이 작업 폴더에 닿지 않게 임시 폴더에 꺼낸 같은 커밋(git worktree)에서 돌린다. Grok Build는 다른 회사 모델도 고를 수 있어서 모델을 `grok-build`로 정해 Grok 리뷰만 받는다. 이 이름과 도구 막기가 실제로 듣는지는 `grok`을 깐 뒤 `grok models`, `grok inspect`로 확인하고, 확인한 사람만 `GARLIC_REVIEW_GROK=1`로 켠다(2026-12-09 기준 확인 못 함). Claude는 `claude-opus-5-5`를 노력 `xhigh`로 쓰고, 읽기 도구(Read, Grep, Glob)만 받고, 훅과 Garlic 도구 없이 돈다. Gemini CLI는 2026-11에 개인 구글 계정 로그인이 막혀 Antigravity로 옮겼다.
 
 1. PR 브랜치를 푸시하고 CI가 통과한 뒤 `node .claude/skills/cross-review/review.mjs`를 돌린다. 지금 브랜치의 PR에 댓글이 달린다. 다른 PR이면 `--pr <번호>`를 붙인다.
 2. 지적마다 코드를 읽어 맞는지 따진다. 맞으면 고쳐서 커밋하고, 커밋이 바뀌었으니 다시 돌린다. 틀리면 PR에 이유를 한 줄로 답한다.
