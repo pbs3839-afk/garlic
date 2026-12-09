@@ -54,7 +54,7 @@ export function refusal(pr) {
   if (states.includes('running')) return `CI가 아직 도는 중이다. 모두 끝나고 통과한 뒤에 ${hand}`;
   const failed = checks.filter((check, i) => !PASSED.has(states[i])).map((check) => check.name ?? check.context ?? '이름 없음');
   if (failed.length > 0) return `CI가 실패했다(${failed.join(', ')}). 고쳐서 통과시킨 뒤에 ${hand}`;
-  if (!reviewedAtHead(pr)) return `지금 커밋(${(pr.headRefOid ?? '').slice(0, 7)})에 대한 교차 리뷰가 없다. node .claude/skills/cross-review/review.mjs로 리뷰를 PR에 달고 지적을 따진다. ${hand} Gemini나 Codex 가운데 하나는 성공해야 하고, Claude 리뷰만으로는 그 조건이 되지 않는다.`;
+  if (!reviewedAtHead(pr)) return `지금 커밋(${(pr.headRefOid ?? '').slice(0, 7)})에 대한 교차 리뷰가 없다. node .claude/skills/cross-review/review.mjs로 리뷰를 PR에 달고 지적을 따진다. ${hand} 다른 회사 리뷰어(Gemini, Codex, Grok) 가운데 하나는 성공해야 하고, Claude 리뷰만으로는 그 조건이 되지 않는다(돌린 다른 회사 리뷰어가 모두 사용량 한도로만 실패한 때는 예외. Grok 한도는 아직 알아보지 못한다).`;
   const migrations = (pr.files ?? []).map((file) => file.path).filter((path) => path.startsWith('migrations/'));
   if (migrations.length > 0) return `DB 변경 파일이 든 PR이다(${migrations.join(', ')}). PR 주소를 사람에게 알린다. ${hand}`;
   return `CI와 교차 리뷰는 통과했다. ${hand}`;
