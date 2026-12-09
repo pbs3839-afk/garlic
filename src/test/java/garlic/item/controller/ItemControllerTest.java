@@ -3,6 +3,7 @@ package garlic.item.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.http.HttpResponse;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -327,6 +328,25 @@ class ItemControllerTest {
 		ok(team.kim().post(path, longBody));
 		longReason.put("reason", "가".repeat(2_000));
 		ok(team.kim().post(path, longReason));
+	}
+
+	@Test
+	void 첫_화면은_승인_대기_수와_오래된_다섯_건을_보여_준다() throws Exception {
+		TestTeam team = team("hitems12");
+		List<Long> ids = new ArrayList<>();
+		for (int i = 1; i <= 7; i++) {
+			ids.add(ok(team.kim().post(items("hitems12"), item("rule", "대기 규칙 " + i, "요약", List.of("common"))))
+				.get("id")
+				.asLong());
+		}
+		ok(team.kim().post(items("hitems12"), item("term", "대기 아닌 용어", "요약", List.of("common"))));
+
+		JsonNode waiting = ok(team.kim().get("/api/projects/hitems12/overview")).get("waiting");
+		assertThat(waiting.get("count").asInt()).isEqualTo(7);
+		assertThat(waiting.get("items").valueStream().map(node -> node.get("id").asLong()).toList())
+			.containsExactlyElementsOf(ids.subList(0, 5));
+		assertThat(waiting.get("items").get(0).get("title").asString()).isEqualTo("대기 규칙 1");
+		assertThat(waiting.get("oldestCreatedAt").asLong()).isEqualTo(waiting.get("items").get(0).get("createdAt").asLong());
 	}
 
 	private TestTeam team(String key) throws Exception {

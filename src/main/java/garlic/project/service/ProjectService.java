@@ -36,6 +36,9 @@ public class ProjectService {
 
 	public static final long RECENT = 24 * 3_600_000L;
 
+	/** 첫 화면에 보여 주는 승인 대기 항목 수. */
+	private static final int WAITING_SHOWN = 5;
+
 	private final SeatRepository people;
 
 	private final InviteRepository invites;
@@ -83,13 +86,12 @@ public class ProjectService {
 	public OverviewResponse overview(SignedIn me, String key) {
 		SeatDto seat = this.people.requireSeat(key, me);
 		long now = this.clock.millis();
-		List<WaitingItemResponse> waiting = new ArrayList<>();
-		for (long id : this.items.waitingIds(key)) {
-			this.items.find(key, id).ifPresent(item -> waiting.add(new WaitingItemResponse(item.id(), item.kind(),
-					item.title(), item.createdAt())));
-		}
-		List<WaitingItemResponse> first = waiting.subList(0, Math.min(5, waiting.size()));
-		Long oldest = waiting.isEmpty() ? null : waiting.get(0).createdAt();
+		int waiting = this.items.countWaiting(key);
+		List<WaitingItemResponse> first = this.items.oldestWaiting(key, WAITING_SHOWN)
+			.stream()
+			.map(item -> new WaitingItemResponse(item.id(), item.kind(), item.title(), item.createdAt()))
+			.toList();
+		Long oldest = first.isEmpty() ? null : first.get(0).createdAt();
 		Map<Long, TaskDto> linked = new HashMap<>();
 		for (TaskClaimDto c : this.tasks.liveClaims(key, now)) {
 			this.tasks.find(key, c.taskId()).ifPresent(t -> linked.put(c.id(), t));
@@ -115,7 +117,7 @@ public class ProjectService {
 		for (long day = from; day <= today; day += 86_400_000L) {
 			activity.add(new DayResponse(day, counts.getOrDefault(day, 0)));
 		}
-		return new OverviewResponse(new WaitingResponse(waiting.size(), oldest, List.copyOf(first)), live, recent,
+		return new OverviewResponse(new WaitingResponse(waiting, oldest, first), live, recent,
 				this.projects.agentsSince(key, now - RECENT), this.members.usedTokensSince(key, now - RECENT),
 				this.projects.connectedAgents(key, now), this.people.active(key).size(), this.invites.open(key, now).size(),
 				activity, this.tasks.takenBy(key, seat.name()).size());
