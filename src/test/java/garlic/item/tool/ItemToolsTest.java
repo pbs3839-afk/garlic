@@ -415,6 +415,20 @@ class ItemToolsTest {
 		TestItems.added(add(KIM, this.kim, longReason));
 	}
 
+	@Test
+	void search_items는_꺼_둔_종류로도_거른다() throws Exception {
+		long id = TestItems.added(add(KIM, this.kim, TestItems.item("꺼질종류 대시는 두 번까지", "game_design", "대시 횟수.", "common")));
+		this.jdbc.update("UPDATE kinds SET active = 0 WHERE project = 'game' AND `key` = 'game_design'");
+		try {
+			ToolResult found = search(KIM, this.kim, Map.of("query", "꺼질종류", "kind", "game_design"));
+			assertThat(found.isError()).as(found.text()).isFalse();
+			assertThat(found.text()).contains("#" + id + " | game_design");
+		}
+		finally {
+			this.jdbc.update("UPDATE kinds SET active = 1 WHERE project = 'game' AND `key` = 'game_design'");
+		}
+	}
+
 	private ToolResult add(String token, String session, Map<String, Object> arguments) throws Exception {
 		return this.mcp.callTool("game", token, session, "add_item", arguments);
 	}
