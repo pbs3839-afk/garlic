@@ -6,6 +6,7 @@ import java.util.List;
 import garlic.auth.Caller;
 import garlic.claim.dto.ClaimDto;
 import garlic.claim.repository.ClaimRepository;
+import garlic.claim.service.ClaimRules;
 import garlic.common.DailyLimits;
 import garlic.common.Inputs;
 import garlic.common.Rejection;
@@ -33,6 +34,8 @@ public class LogWorkTool {
 	private static final int CHANGED_MAX = 1000;
 
 	private static final int HANDOFF_MAX = 1000;
+
+	private static final int PR_MAX = 200;
 
 	private final WorkLogRepository logs;
 
@@ -100,6 +103,12 @@ public class LogWorkTool {
 		checkLength("바뀐 것", "changed", changed, CHANGED_MAX);
 		if (handoffNote != null) {
 			checkLength("넘길 말", "handoff_note", handoffNote, HANDOFF_MAX);
+		}
+		if (branch != null) {
+			ClaimRules.checkBranch(branch, "branch");
+		}
+		if (pr != null) {
+			checkLength("PR", "pr", pr, PR_MAX);
 		}
 		Secrets.checkNoSecrets(summary, changed, handoffNote, branch, pr);
 

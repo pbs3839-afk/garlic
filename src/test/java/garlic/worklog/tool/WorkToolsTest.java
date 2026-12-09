@@ -237,6 +237,12 @@ class WorkToolsTest {
 		longNote.put("next_role", "frontend");
 		longNote.put("handoff_note", "가".repeat(1001));
 		assertThat(call(longNote).text()).contains("넘길 말은 1~1000자다(지금 1001자)");
+		Map<String, Object> longBranch = log("backend", "s", "c");
+		longBranch.put("branch", "b".repeat(201));
+		assertThat(call(longBranch).text()).contains("브랜치 이름은 1~200자예요(지금 201자)");
+		Map<String, Object> longPr = log("backend", "s", "c");
+		longPr.put("pr", "1".repeat(201));
+		assertThat(call(longPr).text()).contains("PR은 1~200자다(지금 201자)");
 		assertThat(call(log("backend", "배포 키 교체", "새 키는 AKIA" + "ABCDEFGHIJKLMNOP" + " 이다")).text())
 			.contains("비밀 값처럼 보이는 내용");
 
