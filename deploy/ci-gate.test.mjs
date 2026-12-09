@@ -179,7 +179,7 @@ function runShip(args, { live = OTHER, input = 'n\n', body = passed(), ghStatus 
   const record = (file) => `printf '%s\\n' "$*" >> "${file}"`;
   writeFake(
     path.join(bin, 'git'),
-    `#!/bin/bash\n${record(gitLog)}\ncase "$*" in\n  *rev-parse*) printf '%s\\n' "$GARLIC_TEST_SHA" ;;\n  *fetch*) ;;\n  *show\\ origin/main:deploy/on-server.sh*) printf 'echo from-origin-main\\n' ;;\n  *) exit 1 ;;\nesac\n`,
+    `#!/bin/bash\n${record(gitLog)}\ncase "$*" in\n  *rev-parse*) printf '%s\\n' "$GARLIC_TEST_SHA" ;;\n  *fetch*) exit \"\${GARLIC_TEST_FETCH_STATUS:-0}\" ;;\n  *show\\ origin/main:deploy/on-server.sh*) printf 'echo from-origin-main\\n' ;;\n  *) exit 1 ;;\nesac\n`,
   );
   writeFake(
     path.join(bin, 'ssh'),
@@ -283,6 +283,15 @@ test('되돌리기도 작업 폴더가 아닌 origin/main 의 on-server.sh 를 �
   assert.match(run.gitLog, /fetch -q origin main/);
   assert.match(run.gitLog, /show origin\/main:deploy\/on-server\.sh/);
   assert.equal(run.sent, 'echo from-origin-main\n');
+});
+
+test('되돌리기는 origin/main 을 받아오지 못해도 이 컴퓨터의 origin/main 으로 이어 간다', () => {
+  const run = runShip(['--rollback'], { input: '', extraEnv: { GARLIC_TEST_FETCH_STATUS: '128' } });
+  assert.equal(run.result.status, 0, run.result.stderr);
+  assert.match(run.result.stderr, /받아오지 못해/);
+  assert.match(run.gitLog, /show origin\/main:deploy\/on-server\.sh/);
+  assert.equal(run.sent, 'echo from-origin-main\n');
+  assert.match(run.sshLog, /rollback/);
 });
 
 test('이미 같은 판이 올라가 있으면 CI를 보지 않는다', () => {
