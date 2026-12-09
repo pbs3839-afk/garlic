@@ -49,9 +49,10 @@ class AgentClientCapacityTest {
 	}
 
 	@Test
-	void 삼십일_안에_만든_등록이_상한에_닿으면_쓰지_않는_등록이라도_받지_않는다() {
+	void 하루_안에_만든_등록이_상한에_닿으면_쓰지_않는_등록이라도_받지_않는다() {
 		long now = System.currentTimeMillis();
-		insert("stale", AgentClientService.MAX_CLIENTS, now - 31 * 24 * HOUR);
+		// 하루보다 앞에 만든 등록은 상한에 세지 않는다. 누가 상한을 채워도 새 등록이 막히는 것은 하루를 넘지 않는다.
+		insert("stale", AgentClientService.MAX_CLIENTS, now - 25 * HOUR);
 		for (int i = 0; i < AgentClientService.MAX_CREATED / AgentClientService.MAX_CLIENTS - 1; i++) {
 			insert("idle" + i, AgentClientService.MAX_CLIENTS, now - 2 * HOUR);
 		}
@@ -61,6 +62,17 @@ class AgentClientCapacityTest {
 		insert("idle-last", AgentClientService.MAX_CLIENTS, now - 2 * HOUR);
 
 		assertThat(this.clients.full(now)).isTrue();
+	}
+
+	@Test
+	void 상한을_채운_등록도_하루가_지나면_더는_막지_않는다() {
+		long now = System.currentTimeMillis();
+		for (int i = 0; i < AgentClientService.MAX_CREATED / AgentClientService.MAX_CLIENTS; i++) {
+			insert("burst" + i, AgentClientService.MAX_CLIENTS, now - 2 * HOUR);
+		}
+
+		assertThat(this.clients.full(now)).isTrue();
+		assertThat(this.clients.full(now + AgentClientService.CREATED_WINDOW - HOUR)).isFalse();
 	}
 
 	/** 등록 count개를 한 번에 넣는다. 만든 때와 쓴 때는 모두 at이다. */

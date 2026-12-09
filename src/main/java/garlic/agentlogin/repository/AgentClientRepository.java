@@ -33,7 +33,10 @@ public class AgentClientRepository {
 		return this.clients.countBySourceAndCreatedAtGreaterThanEqual(source, since);
 	}
 
-	/** since 뒤에 만든 등록의 수. 쓰는지와 상관없이 센다. */
+	/**
+	 * since 뒤에 만든 등록의 수. 쓰는지와 상관없이 센다. created_at만 쓰는 인덱스가 없어 표 전체를 훑을 수 있다. 등록이 새로
+	 * 들어올 때만 부르고 표가 크지 않아 지금은 그대로 둔다. 표가 커지면 created_at 인덱스를 더하는 이전 파일을 만든다.
+	 */
 	@Transactional(readOnly = true)
 	public int countCreated(long since) {
 		return this.clients.countByCreatedAtGreaterThanEqual(since);

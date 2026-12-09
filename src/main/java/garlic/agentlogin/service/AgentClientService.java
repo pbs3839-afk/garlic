@@ -21,10 +21,17 @@ public class AgentClientService {
 	static final int MAX_CLIENTS = 10_000;
 
 	/**
-	 * 30일 안에 만든 등록 수의 상한. 서버 계정은 agent_clients를 지우지 못해서(R_app_grants.sql) 쓰지 않는 등록이 쌓인다.
-	 * 자리 수(MAX_CLIENTS)는 쓰지 않는 등록을 세지 않으므로, 이 상한이 없으면 등록만 되풀이해 표를 끝없이 키울 수 있다.
+	 * 하루(CREATED_WINDOW) 안에 만든 등록 수의 상한. 서버 계정은 agent_clients를 지우지 못해서(R_app_grants.sql) 쓰지 않는
+	 * 등록이 쌓인다. 자리 수(MAX_CLIENTS)는 쓰지 않는 등록을 세지 않으므로, 이 상한이 없으면 등록만 되풀이해 표를 끝없이 키울 수
+	 * 있다. 등록은 누구나 할 수 있어 누군가 이 상한을 채울 수 있다. 그래서 세는 기간을 하루로 두어, 채워도 새 등록이 막히는 것은
+	 * 하루를 넘지 않고 표는 하루에 이만큼까지만 자란다.
 	 */
 	static final int MAX_CREATED = 5 * MAX_CLIENTS;
+
+	static final long CREATED_WINDOW = 24 * 3600_000L;
+
+	/** 보낸 곳마다 등록 수를 셀 때 IPv6을 묶는 앞자리 길이. */
+	public static final int SOURCE_PREFIX_BITS = 48;
 
 	private static final long HOUR = 3600_000L;
 
@@ -75,12 +82,12 @@ public class AgentClientService {
 	}
 
 	/**
-	 * 새 등록을 받을 자리가 없는지 본다. 자리를 셀 때 한 시간 넘게 토큰을 한 번도 받지 않은 등록은 세지 않는다. 다만 30일 안에
+	 * 새 등록을 받을 자리가 없는지 본다. 자리를 셀 때 한 시간 넘게 토큰을 한 번도 받지 않은 등록은 세지 않는다. 다만 하루 안에
 	 * 만든 등록이 MAX_CREATED에 닿으면 쓰는지와 상관없이 받지 않는다.
 	 */
 	public boolean full(long now) {
 		return this.clients.countInUse(now - OAuthRules.CLIENT_IDLE, now - HOUR) >= MAX_CLIENTS
-				|| this.clients.countCreated(now - OAuthRules.CLIENT_IDLE) >= MAX_CREATED;
+				|| this.clients.countCreated(now - CREATED_WINDOW) >= MAX_CREATED;
 	}
 
 	public String register(String name, List<String> redirects, String source, long now) {
