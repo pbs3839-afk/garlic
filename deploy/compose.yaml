@@ -1,6 +1,8 @@
 # Garlic 서버 한 대에 띄우는 구성. 서버(garlic), DB(mysql), HTTPS를 받는 앞단(nginx) 셋이다.
 # 값은 같은 폴더의 .env 에서 읽는다. .env 는 서버에만 두고 저장소에 올리지 않는다. 이름은 env.example 에 있다.
 # 밖에서 닿는 포트는 nginx의 80과 443뿐이다. garlic과 mysql은 컨테이너끼리만 닿는다.
+# 맨 아래의 prometheus, alertmanager, node-exporter, grafana는 모니터링이다. 평소에는 뜨지 않고
+# --profile monitoring(알림), --profile grafana(그래프 화면)로 켰을 때만 뜬다(docs/deploy.md "서버 지표와 그래프").
 name: garlic
 
 services:
@@ -69,6 +71,8 @@ services:
       JAVA_OPTS: -Xmx512m
     expose:
       - "8080"
+      # 서버 지표(/actuator/prometheus). Nginx는 넘기지 않고 prometheus만 읽는다.
+      - "8081"
 
   # 앞단(결정 #26). HTTPS를 받고, 화면 주소는 web/의 파일로, 나머지는 서버로 넘긴다. 인증서는 ACME 모듈이 받고 갱신한다.
   nginx:
@@ -98,6 +102,115 @@ services:
       # ACME 계정 키와 인증서가 여기에 있다(acme-letsencrypt/). 지우면 다시 발급받아야 하고, 자주 지우면 발급 한도에 걸린다.
       - nginx-cache:/var/cache/nginx
 
+  # 여기부터 모니터링이다. 묶음(profile)이 둘이고, 평소의 docker compose up 으로는 뜨지 않는다(docs/deploy.md "서버 지표와 그래프").
+  # - monitoring: prometheus, alertmanager, node-exporter. 지표를 모으고 이상하면 디스코드로 알린다. 켜 두는 것. 합쳐 80MB쯤.
+  # - grafana: 그래프 화면. 250MB쯤 써서 볼 때만 켜고 다 보면 끈다.
+  # 지표에는 주소의 모양, 응답 코드, 시간, 메모리 같은 수만 있고 사용자가 보낸 값과 로그는 없다. 서버 밖으로 보내지 않는다.
+  prometheus:
+    image: prom/prometheus:v3.16.0
+    profiles: [monitoring]
+    restart: unless-stopped
+    mem_limit: 192m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # 15일치까지 두고, 그 전이라도 500MB를 넘으면 오래된 것부터 지운다.
+      - --storage.tsdb.retention.time=15d
+      - --storage.tsdb.retention.size=500MB
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/rules.yml:/etc/prometheus/rules.yml:ro
+      - prometheus-data:/prometheus
+
+  # prometheus의 알림 규칙(monitoring/rules.yml)이 맞으면 디스코드로 보낸다. 주소는 백업 알림과 같은 .env의 값이다.
+  # 주소를 설정 파일에 적지 않으려고, 뜰 때 컨테이너 안의 파일로 옮긴다. 주소가 없으면 뜨지 않는다.
+  alertmanager:
+    image: prom/alertmanager:v0.35.1
+    profiles: [monitoring]
+    restart: unless-stopped
+    mem_limit: 64m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    entrypoint:
+      - sh
+      - -c
+      - |
+        [ -n "$$GARLIC_ALERT_WEBHOOK" ] || { echo ".env에 GARLIC_BACKUP_DISCORD_WEBHOOK을 넣는다"; exit 1; }
+        umask 077 && printf '%s' "$$GARLIC_ALERT_WEBHOOK" > /tmp/discord-webhook
+        exec /bin/alertmanager --config.file=/etc/alertmanager/alertmanager.yml --storage.path=/alertmanager --cluster.listen-address=
+    environment:
+      GARLIC_ALERT_WEBHOOK: ${GARLIC_BACKUP_DISCORD_WEBHOOK:-}
+    volumes:
+      - ./monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+
+  # 서버 컴퓨터(EC2)의 CPU, 메모리, 디스크를 읽어 prometheus에 준다. 호스트의 /proc, /sys, / 를 읽기만 한다.
+  node-exporter:
+    image: prom/node-exporter:v1.13.1
+    profiles: [monitoring]
+    restart: unless-stopped
+    mem_limit: 48m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    pid: host
+    command:
+      - --path.rootfs=/host
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|sys|run|var/lib/docker/.+)($$|/)
+    volumes:
+      - /:/host:ro
+
+  # 그래프 화면. 서버 컴퓨터 안(127.0.0.1:3000)에서만 열린다. 내 컴퓨터에서는 SSH 터널로 본다.
+  # 관리자 비밀번호(GARLIC_GRAFANA_PASSWORD)가 .env에 없으면 뜨지 않는다. 화면에서 고친 대시보드는 저장되지 않는다.
+  grafana:
+    image: grafana/grafana:13.3.3
+    profiles: [grafana]
+    restart: "no"
+    # 그냥 두면 360MB쯤 쓴다. Go의 메모리 목표를 낮춰 250MB쯤으로 줄였다(2026-12-09 로컬에서 잰 값).
+    mem_limit: 320m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    ports:
+      - "127.0.0.1:3000:3000"
+    entrypoint:
+      - sh
+      - -c
+      - |
+        [ -n "$$GF_SECURITY_ADMIN_PASSWORD" ] || { echo ".env에 GARLIC_GRAFANA_PASSWORD를 넣는다"; exit 1; }
+        exec /run.sh
+    environment:
+      GOMEMLIMIT: 160MiB
+      GOGC: "50"
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GARLIC_GRAFANA_PASSWORD:-}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_DATE_FORMATS_DEFAULT_TIMEZONE: Asia/Seoul
+    volumes:
+      - ./monitoring/grafana/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./monitoring/grafana/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - grafana-data:/var/lib/grafana
+
 volumes:
   mysql-data:
   nginx-cache:
+  prometheus-data:
+  alertmanager-data:
+  grafana-data:

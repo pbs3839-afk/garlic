@@ -92,6 +92,7 @@ DuckDNS에 로그인하면 계정 토큰이 나온다. 이 토큰으로 이름�
 | `mysql-init.sh`, `db_accounts.sql` | MySQL이 처음 뜰 때 데이터베이스와 계정 둘을 만든다 |
 | `backup.sh`, `restore.sh` | 내보내기와 되살리기 |
 | `status.sh` | 하루 한 번 서버 상태를 디스코드에 보낸다. 아래 "서버가 멈추면 알린다" |
+| `monitoring/` | Prometheus의 수집 대상과 알림 규칙, alertmanager의 디스코드 설정, Grafana의 데이터 원본과 대시보드. 평소에는 쓰지 않고 모니터링을 켰을 때만 읽는다. 아래 "서버 지표와 그래프" |
 | `env.example` | `.env`에 넣을 이름. 값은 없다 |
 | `preview/` | 가짜 데이터로 도는 화면 미리보기(`/preview/`). 비어 있을 수 있다. 아래 "화면 미리보기" |
 
@@ -495,6 +496,107 @@ deploy/ship.sh
 ```bash
 cd ~/garlic-deploy && env -i HOME="$HOME" PATH=/usr/bin:/bin ./status.sh
 ```
+
+## 모니터링을 넣은 뒤 처음 올릴 때
+
+2026-12-09에 서버 지표와 Prometheus, alertmanager, Grafana 구성을 넣었다(아래 "서버 지표와 그래프"). `compose.yaml`, `env.example`이 바뀌고 `monitoring/` 폴더가 새로 생겨서 `deploy/ship.sh`가 서버에서 한 번 멈춘다. 처음 한 번은 이렇게 올린다. 모니터링을 켜지 않아도 1~3은 해야 새 판이 올라간다.
+
+1. 개발 컴퓨터에서 평소처럼 올린다. 서버에서 DB를 백업하고 "설정 파일이 바뀌었다: compose.yaml env.example monitoring/"로 멈춘다. 아무것도 바꾸지 않은 상태다. 다른 파일이 같이 적혀 있으면 이 순서로 올리지 않는다.
+
+```bash
+deploy/ship.sh
+```
+
+2. 서버에 접속해 새 설정 파일을 배포 폴더에 놓고, `.env`에 Grafana 비밀번호를 더한다.
+
+```bash
+ssh -i ~/.ssh/garlic-key.pem ubuntu@서버주소
+```
+
+```bash
+cd ~/garlic-deploy
+cp compose.yaml compose.yaml.prev-monitoring
+cp ~/garlic-new/garlic-deploy/compose.yaml ~/garlic-new/garlic-deploy/env.example .
+cp -R ~/garlic-new/garlic-deploy/monitoring .
+echo "GARLIC_GRAFANA_PASSWORD=$(openssl rand -hex 24)" >> .env
+```
+
+3. 서버에서 나와 다시 올린다. 이제 설정 파일이 같아서 끝까지 간다. 새 서버는 관리 포트(8081)에 지표를 연다.
+
+```bash
+deploy/ship.sh
+```
+
+4. 아래 "서버 지표와 그래프"의 "켜는 순서"를 한다.
+
+## 서버 지표와 그래프
+
+2026-12-09에 사람이 정했다. AIOps 설계의 "서버 안에 Prometheus, Grafana를 올리지 않는다"를 바꿔, 지표 주소를 열고 모니터링 구성을 저장소에 넣되 평소에는 꺼 둔다. 남는 메모리가 1GB쯤이라서다.
+
+| 무엇 | 하는 일 | 메모리(2026-12-09 로컬에서 잰 값) | 켜는 묶음 |
+| --- | --- | --- | --- |
+| 서버의 `/actuator/prometheus` | 응답 수와 시간(주소 모양, 응답 코드별), 5xx, JVM 메모리, GC, DB 연결 풀 | 서버 안 | 늘 켜짐 |
+| `prometheus` | 30초마다 지표를 모은다. 15일치, 500MB까지 둔다 | 40MB(상한 192MB) | `monitoring` |
+| `alertmanager` | 알림 규칙이 맞으면 디스코드로 보낸다 | 12MB(상한 64MB) | `monitoring` |
+| `node-exporter` | 서버 컴퓨터의 CPU, 메모리, 디스크 | 8MB(상한 48MB) | `monitoring` |
+| `grafana` | 그래프 화면. 대시보드 "Garlic 서버"가 들어 있다 | 240MB(상한 320MB) | `grafana` |
+
+- 지표는 관리 포트(`GARLIC_MANAGEMENT_PORT`, 기본 8081)에만 열린다. Nginx는 8080만 넘기고 8081은 Compose 안에서만 닿아서 밖에서는 볼 수 없다. 관리 포트에는 `/actuator/prometheus` 하나만 열린다(시험: `MetricsPortTest`).
+- 지표에는 주소의 모양(`/p/{project}/mcp`처럼 프로젝트 키를 뺀 것), 응답 코드, 시간, 메모리 같은 수만 들어간다. 사용자가 보낸 값과 로그는 들어가지 않고 서버 밖으로 나가지 않는다. 디스코드 알림에는 규칙의 이름과 값만 간다.
+- Grafana는 서버 컴퓨터 안(`127.0.0.1:3000`)에서만 열린다. 보안 그룹을 열지 않는다. 내 컴퓨터에서는 SSH 터널로 본다.
+- 서버가 통째로 멈춘 것은 같은 컴퓨터의 Prometheus가 알릴 수 없다. 그건 지금처럼 GitHub Actions의 가동 확인이 알린다(위 "서버가 멈추면 알린다").
+
+알림 규칙은 `deploy/monitoring/rules.yml`에 있다. 같은 알림은 12시간마다 한 번만 다시 오고, 풀리면 "풀림"이 온다.
+
+| 알림 | 조건 |
+| --- | --- |
+| 서버 지표가 들어오지 않아요 | 3분 넘게 서버의 지표를 읽지 못함. 배포로 다시 뜨는 20초쯤은 알리지 않는다 |
+| 서버 오류(5xx)가 늘었어요 | 10분 동안 5xx 응답 5번 이상 |
+| 응답이 느려졌어요 | MCP 연결을 뺀 요청 가운데 3초 넘게 걸린 것이 10분 넘게 10% 초과. MCP의 오래 열린 연결(GET)은 원래 길어서 뺀다 |
+| DB 연결을 기다리는 요청이 있어요 | 5분 넘게 연결 풀에 기다리는 요청이 있음 |
+| 서버 메모리가 거의 찼어요 | 힙이 10분 넘게 90% 초과 |
+| 서버 컴퓨터의 남은 메모리가 적어요 | 쓸 수 있는 메모리가 10분 넘게 150MB 미만 |
+| 서버 디스크가 거의 찼어요 | 디스크 85% 초과가 10분 넘게 |
+
+켜는 순서다. 사람이 서버에서 한다. 위 "모니터링을 넣은 뒤 처음 올릴 때"를 먼저 한다.
+
+1. 알림 쪽을 켠다. 서버가 다시 켜져도 스스로 뜬다.
+
+```bash
+cd ~/garlic-deploy && docker compose --profile monitoring up -d
+docker compose --profile monitoring ps
+free -m
+```
+
+2. 디스코드로 시험 알림을 하나 보낸다. 30초쯤 뒤 채널에 "[갈릭 확인할 것] 시험 알림"이 오면 된다. 새 글자 해석기로 바뀐다는 경고(WARN)가 찍혀도 알림은 간다. 5분 뒤에 풀림이 온다.
+
+```bash
+docker compose exec alertmanager amtool --alertmanager.url=http://localhost:9093 alert add alertname=GarlicTest --annotation=title='시험 알림' --annotation=summary='모니터링을 켰어요.' --end="$(date -u -d '+5 min' +%Y-%m-%dT%H:%M:%SZ)"
+```
+
+3. 그래프를 볼 때만 Grafana를 켠다.
+
+```bash
+docker compose --profile grafana up -d grafana
+```
+
+4. 내 컴퓨터에서 터널을 열고 브라우저로 `http://localhost:3000`을 연다. 아이디는 `admin`, 비밀번호는 서버 `.env`의 `GARLIC_GRAFANA_PASSWORD`다. 대시보드 > Garlic > "Garlic 서버"를 연다.
+
+```bash
+ssh -i ~/.ssh/garlic-key.pem -N -L 3000:127.0.0.1:3000 ubuntu@서버주소
+```
+
+5. 다 봤으면 Grafana를 끈다. 터널은 Ctrl+C로 닫는다.
+
+```bash
+cd ~/garlic-deploy && docker compose stop grafana
+```
+
+끌 때는 `docker compose --profile monitoring stop`이다. 쌓인 지표는 볼륨(`prometheus-data`)에 남는다. 지우려면 `docker compose --profile monitoring --profile grafana down`을 한 뒤 `docker volume rm garlic_prometheus-data garlic_alertmanager-data garlic_grafana-data`를 한다. 지표만 지워지고 DB와는 관계없다.
+
+- `deploy/ship.sh --rollback`으로 지표 주소가 없는 옛 판으로 되돌리면 3분 뒤 "서버 지표가 들어오지 않아요"가 온다. 그때는 모니터링을 끈다.
+- `monitoring/`의 파일이 바뀐 판은 `deploy/ship.sh`가 설정 파일처럼 멈춘다. 그때는 위 2번처럼 `monitoring/`을 옮긴 뒤 다시 올리고, `docker compose --profile monitoring restart prometheus alertmanager`로 새 설정을 읽힌다. 대시보드만 바뀌었으면 Grafana를 다시 띄운다.
+- 2026-12-09에 로컬 Docker에서 서버, MySQL, 모니터링을 띄워 확인했다. 수집 대상 셋(garlic, host, prometheus)이 모두 `up`이고, 알림 규칙 일곱 개가 읽히고, Grafana에 대시보드가 올라왔다. 서버를 멈추자 3분 뒤 "서버 지표가 들어오지 않아요"가 웹훅으로 갔다. 배포한 서버에서는 아직 해 보지 않았다.
 
 ## 화면
 
