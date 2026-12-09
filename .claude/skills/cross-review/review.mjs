@@ -74,13 +74,16 @@ export const GROK_READ_TOOLS = 'read_file,grep,glob,list_dir';
 export const GROK_READ_ONLY = ['--tools', GROK_READ_TOOLS, '--disallowed-tools', 'search_tool,use_tool', '--sandbox', 'read-only', '--deny', 'Edit', '--deny', 'Bash', '--deny', 'MCPTool', '--deny', 'WebFetch', '--deny', 'WebSearch', '--disable-web-search', '--no-subagents', '--no-memory', '--no-auto-update', '--reasoning-effort', 'medium', '--output-format', 'streaming-json'];
 export function grokFinalText(jsonl) {
   let text = '';
+  const errors = [];
   for (const line of jsonl.split('\n')) {
     let event;
     try { event = JSON.parse(line); } catch { continue; }
+    if (!event || typeof event !== 'object') continue;
     if (event.type === 'tool_call') text = '';
     if (event.type === 'text' && typeof event.data === 'string') text += event.data;
+    if (event.type === 'error') errors.push(String(event.message ?? JSON.stringify(event)));
   }
-  return text;
+  return [...errors, text].filter(Boolean).join('\n');
 }
 
 export const GROK_NO_EXTRAS = {
@@ -248,7 +251,7 @@ export function run(reviewer, timeoutMs = TIMEOUT_MS) {
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill('SIGTERM');
-      killer = setTimeout(() => child.kill('SIGKILL'), 5000);
+      killer = setTimeout(() => child.kill('SIGKILL'), 10_000);
     }, timeoutMs);
     child.stdout.on('data', (chunk) => { stdout += chunk; });
     child.stderr.on('data', (chunk) => { stderr += chunk; });

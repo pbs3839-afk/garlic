@@ -115,6 +115,8 @@ test('Grok의 답은 마지막 도구 호출 뒤의 글만 쓴다', () => {
   assert.equal(answer, '[보통] a.mjs:1 - 지적\n[낮음] b.mjs:2 - 지적');
   assert.ok(isReview(answer));
   assert.equal(grokFinalText('json이 아닌 출력'), '');
+  assert.equal(grokFinalText('null\n3\n"글"'), '');
+  assert.equal(grokFinalText(JSON.stringify({ type: 'error', message: 'Not signed in' })), 'Not signed in');
 });
 
 test('run은 리뷰어의 cwd에서 프로그램을 돌린다', async () => {
