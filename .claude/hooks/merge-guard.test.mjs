@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
-import { mergeCommand, refusal, split } from './merge-guard.mjs';
+import { fileURLToPath } from 'node:url';
+import { MARKER as REVIEW_MARKER } from '../skills/cross-review/review.mjs';
+import { MARKER, apiChangesMain, mergeCommand, refusal, roughCheck, split } from './merge-guard.mjs';
+
+const HOOK = fileURLToPath(new URL('./merge-guard.mjs', import.meta.url));
 
 const bash = (command) => JSON.stringify({ tool_input: { command } });
 const run = (name, conclusion) => ({ __typename: 'CheckRun', name, status: 'COMPLETED', conclusion });
@@ -218,4 +226,201 @@ test('migrations/ 아래 파일이 든 PR은 CI가 통과해도 사람이 머지
   const pr = { ...green, files: [{ path: 'migrations/0031_tasks.sql' }, { path: 'src/App.java' }] };
   assert.match(refusal(pr), /사람이 머지한다/);
   assert.match(refusal(pr), /migrations\/0031_tasks\.sql/);
+});
+
+test('교차 리뷰 표시는 review.mjs와 같다', () => {
+  assert.equal(MARKER, REVIEW_MARKER);
+});
+
+test('분석이 예외로 죽으면 거친 검사로 본다', () => {
+  const broken = { readGit: () => { throw new Error('git이 깨졌다'); } };
+  assert.deepEqual(mergeCommand(bash('git push; git push origin main'), broken), BLOCK);
+  assert.deepEqual(mergeCommand(bash('git push && gh pr merge 5'), broken), { target: '5' });
+  assert.equal(mergeCommand(bash('git push -u origin HEAD'), broken), null);
+});
+
+// 가짜 gh를 PATH 앞에 두고 훅을 실제로 돌린다.
+function runHook(command, ghOutput) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'merge-guard-'));
+  try {
+    writeFileSync(path.join(dir, 'gh'), `#!/bin/sh\ncat <<'JSON'\n${ghOutput}\nJSON\n`);
+    chmodSync(path.join(dir, 'gh'), 0o755);
+    return spawnSync(process.execPath, [HOOK], { input: bash(command), encoding: 'utf8', env: { ...process.env, PATH: `${dir}${path.delimiter}${process.env.PATH}` } });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+test('gh pr view 출력이 JSON이 아니거나 모양이 달라도 머지를 막는다(종료 코드 2)', () => {
+  assert.equal(runHook('gh pr merge 5', '이건 JSON이 아니다').status, 2);
+  assert.equal(runHook('gh pr merge 5', '{"statusCheckRollup": 5}').status, 2);
+  assert.equal(runHook('gh pr merge 5', 'null').status, 2);
+  assert.equal(runHook('gh pr view 5', '이건 JSON이 아니다').status, 0);
+  assert.equal(runHook('ls -la', '').status, 0);
+});
+
+test('표준 입력에서 명령을 읽는 셸에 main 푸시를 숨기지 못한다', () => {
+  for (const command of [
+    "bash <<'EOF'\ngit push origin main\nEOF",
+    'sh <<EOF\necho hi\ngit push origin main\nEOF',
+    "bash -s <<< 'git push origin main'",
+    'bash -s -- <<<"gh pr merge 5"',
+    "echo 'git push origin main' | bash",
+    "printf 'git push origin main\\n' | sh -s",
+    "cat <<EOF | sh\ngit push origin main\nEOF",
+    "cat <<'EOF' | zsh\ngh pr merge 5\nEOF",
+    "echo 'git push origin main' |& bash",
+  ]) {
+    assert.ok(mergeCommand(bash(command), onFeature), command);
+  }
+  for (const command of [
+    "bash <<'EOF'\ngit push -u origin feature\nEOF",
+    "echo 'git push -u origin feature' | bash",
+    "cat <<'EOF' | tee a.md\ngit push origin main\nEOF",
+    "echo 'git push origin main' || bash",
+    'bash -c "echo hi" <<< "git push origin main"',
+  ]) {
+    assert.equal(mergeCommand(bash(command), onFeature), null, command);
+  }
+});
+
+test('GitHub API로 main을 바꾸는 요청을 막는다', () => {
+  for (const command of [
+    'gh api repos/o/r/merges -f base=main -f head=feature',
+    'gh api repos/o/r/merges -F base=main -F head=feature',
+    'gh api --method POST repos/o/r/merges --input body.json',
+    'gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc',
+    'gh api -XPATCH /repos/o/r/git/refs/heads/main -f sha=abc -F force=true',
+    'gh api -X DELETE repos/o/r/git/refs/heads/main',
+    'gh api repos/o/r/git/refs -f ref=refs/heads/main -f sha=abc',
+    'gh api -X PUT repos/o/r/contents/README.md -f message=m -f content=eA==',
+    'gh api -X PUT repos/o/r/contents/README.md -f message=m -f content=eA== -f branch=main',
+    'gh api -X DELETE repos/o/r/contents/a.txt -f message=m -f sha=abc',
+    'gh api -X POST repos/o/r/branches/main/rename -f new_name=old',
+    'gh api graphql -f query=\'mutation { mergeBranch(input: {}) { clientMutationId } }\'',
+    'gh api graphql -f query=\'mutation { updateRef(input: {}) { clientMutationId } }\'',
+    'gh api graphql -f query=\'mutation { updateRefs(input: {}) { clientMutationId } }\'',
+    'gh api graphql -f query=\'mutation { createCommitOnBranch(input: {}) { commit { oid } } }\'',
+    'curl -X POST https://api.github.com/repos/o/r/merges -d \'{"base":"main","head":"x"}\'',
+    'curl https://api.github.com/repos/o/r/merges -d @body.json',
+    'curl -XPATCH https://api.github.com/repos/o/r/git/refs/heads/main -d \'{"sha":"abc"}\'',
+    'curl -X PUT https://api.github.com/repos/o/r/contents/a.md --data \'{"message":"m","content":"eA=="}\'',
+    'curl -H "Authorization: x" https://api.github.com/graphql -d \'{"query":"mutation { mergeBranch(input: {}) { clientMutationId } }"}\'',
+    'http PATCH https://api.github.com/repos/o/r/git/refs/heads/main sha=abc',
+    'wget --method=PUT https://api.github.com/repos/o/r/pulls/9/merge',
+  ]) {
+    assert.deepEqual(mergeCommand(bash(command), onFeature), BLOCK, command);
+  }
+  for (const command of [
+    'gh api repos/o/r/pulls/1/merge',
+    'gh api repos/o/r/pulls/1/merge --jq .merged',
+    'gh api repos/o/r/git/refs/heads/main',
+    'gh api repos/o/r/contents/README.md',
+    'gh api repos/o/r/contents/README.md?ref=main',
+    'gh api -X PUT repos/o/r/contents/a.md -f message=m -f content=eA== -f branch=feature/x',
+    'gh api repos/o/r/merges -f base=feature -f head=main',
+    'gh api repos/o/r/git/refs -f ref=refs/heads/feature -f sha=abc',
+    'gh api graphql -f query=\'query { repository(owner: "o", name: "r") { id } }\'',
+    'curl https://api.github.com/repos/o/r/pulls/1/merge',
+    'curl -s https://api.github.com/repos/o/r/branches/main',
+    'curl -X PUT https://api.github.com/repos/o/r/contents/a.md -d \'{"message":"m","content":"eA==","branch":"feature"}\'',
+  ]) {
+    assert.equal(mergeCommand(bash(command), onFeature), null, command);
+  }
+  assert.equal(apiChangesMain('https://api.github.com/repos/o/r/pulls/1/merge', 'GET'), false);
+  assert.equal(apiChangesMain('/repos/o/r/pulls/1/merge?x=1', 'PUT'), true);
+});
+
+test('너무 깊거나 너무 긴 명령도 거친 검사로 본다', () => {
+  const deep = (inner) => 'echo $(echo $(echo $(echo $(echo $(echo $(' + inner + '))))))';
+  assert.deepEqual(mergeCommand(bash(deep('git push origin main')), onFeature), BLOCK);
+  assert.deepEqual(mergeCommand(bash(deep('gh pr merge 5')), onFeature), { target: '5' });
+  assert.equal(mergeCommand(bash(deep('git push -u origin feature')), onFeature), null);
+  const pad = 'echo ' + 'a '.repeat(300_000);
+  let started = Date.now();
+  assert.deepEqual(mergeCommand(bash(`${pad}; git push origin main`), onFeature), BLOCK);
+  assert.equal(mergeCommand(bash(`${pad}; git push -u origin feature`), onFeature), null);
+  // 예전 정규식은 이런 꼴에서 길이의 제곱으로 느려져 600KB에 100초가 걸렸다.
+  assert.equal(roughCheck('gh ' + 'x '.repeat(300_000)), null);
+  assert.equal(roughCheck('git ' + 'push '.repeat(120_000)), null);
+  assert.equal(roughCheck('curl ' + 'a'.repeat(600_000)), null);
+  // 한도(100KB) 아래에서도 파이프, 괄호, 변수 대입이 많다고 느려지지 않는다.
+  assert.equal(mergeCommand(bash('echo a | bash '.repeat(7_000)), onFeature), null);
+  assert.equal(mergeCommand(bash('('.repeat(99_000)), onFeature), null);
+  assert.equal(mergeCommand(bash(Array.from({ length: 6_000 }, (_, k) => `A${k}=1;`).join('') + '$(x)'.repeat(5_000)), onFeature), null);
+  assert.ok(Date.now() - started < 5_000, `${Date.now() - started}ms`);
+});
+
+test('펼쳐야 아는 push 대상과 명령 이름은 보수적으로 막는다', () => {
+  for (const command of [
+    "git push origin $'main'",
+    "git push origin $'\\x6dain'",
+    "git push origin $'ma\\151n'",
+    'git push origin "${B:-main}"',
+    'git push origin {main,x}',
+    'for b in main; do git push origin $b; done',
+    'git push origin HEAD:$TARGET',
+    'git push origin `echo main`',
+    'B=main; git push origin "$B"',
+    'export B=main && git push origin ${B}',
+    '$(echo git) push origin main',
+    '"$GIT" push origin main',
+    '`which gh` pr merge 5',
+    'doas git push origin main',
+    'doas -u me git push origin main',
+    'watch -n 5 git push origin main',
+    'watch -n5 "git push origin main"',
+    'script -qc "git push origin main" /dev/null',
+    "script -q -c 'gh pr merge 5' /dev/null",
+    "su -c 'git push origin main'",
+    "su me -c 'git push origin main'",
+    'function f { git push origin main; }',
+    'function f() { git push origin main; }',
+    '(( x << 2 ))\ngit push origin main',
+    'echo $(( 1 << 2 ))\ngit push origin main',
+    '(( $(git push origin main) ))',
+  ]) {
+    assert.ok(mergeCommand(bash(command), onFeature), command);
+  }
+  for (const command of [
+    'git push origin HEAD:',
+    'git push origin @:',
+    'git push origin "$(git branch --show-current)"',
+    'B=$(git rev-parse --abbrev-ref HEAD); git push -u origin "$B"',
+  ]) {
+    assert.deepEqual(mergeCommand(bash(command), onMain), BLOCK, command);
+    assert.equal(mergeCommand(bash(command), onFeature), null, command);
+  }
+  for (const command of [
+    'B=feature; git push -u origin "$B"',
+    'git push -u origin "$(git branch --show-current)"',
+    '(( x <<= 1 )); git push -u origin feature',
+    'x=$((1 << 2)); echo $x',
+    '"$EDITOR" notes.md',
+    'git push "$REMOTE" feature',
+  ]) {
+    assert.equal(mergeCommand(bash(command), onFeature), null, command);
+  }
+  assert.deepEqual(split("echo $'a\\tb' $\"c\"").commands, [['echo', 'a\tb', 'c']]);
+  assert.deepEqual(split('(( x <<= 1 ))\ngit push origin main').commands.at(-1), ['git', 'push', 'origin', 'main']);
+});
+
+test('PR 글, 커밋 메시지, 비슷한 이름은 막지 않는다', () => {
+  for (const command of [
+    'gh pr create --base main --title "main에 넣는다" --body "머지는 사람이 gh pr merge로 한다. git push origin main 금지"',
+    "gh pr create --body \"$(cat <<'EOF'\n사람이 gh pr merge 5 를 한다\ngit push origin main 은 하지 않는다\nEOF\n)\"",
+    "git commit -m 'git push origin main 막기'",
+    "git commit -F - <<'EOF'\ngh pr merge 하지 않는다\nEOF",
+    'git push origin feature-main',
+    'git push -u origin maintenance',
+    'git push -u origin feature',
+    'git log main..HEAD',
+    'git diff origin/main',
+    'gh pr view --json mergeable',
+    'gh pr view 5 --json mergeable,mergeStateStatus',
+    'gh pr create --base main',
+    'cat <<< "git push origin main"',
+  ]) {
+    assert.equal(mergeCommand(bash(command), onFeature), null, command);
+  }
 });
