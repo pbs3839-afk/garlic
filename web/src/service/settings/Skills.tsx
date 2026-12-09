@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ago } from '../../common/format';
 import { labelsOf, Skeleton } from '../../common/labels';
 import {
@@ -88,8 +88,13 @@ function SettingList({ project }: { project: ProjectDetail }) {
   const [error, setError] = useState('');
   const [role, setRole] = useState('');
   const now = Date.now();
+  // 늦게 온 답이 새 답을 덮어쓰지 않게 순번을 센다. load는 부를 때마다, 쓰임(choices)은 받거나 바꿀 때마다 올린다.
+  const loadRound = useRef(0);
+  const choiceRound = useRef(0);
 
   async function load() {
+    const round = ++loadRound.current;
+    const stale = () => round !== loadRound.current;
     setError('');
     setVersionError('');
     setChoiceError('');
@@ -98,36 +103,49 @@ function SettingList({ project }: { project: ProjectDetail }) {
         api.items(project.key, { kind: SETTING_KIND, status: 'valid', limit: 100 }),
         api.items(project.key, { kind: SETTING_KIND, status: 'review', limit: 100 }),
       ]);
+      if (stale()) return;
       setValid(a.items);
       setReview(b.items);
     } catch (problem) {
-      setError(messageOf(problem));
+      if (!stale()) setError(messageOf(problem));
       return;
     }
+    const ticket = ++choiceRound.current;
     await Promise.all([
       api.settingVersions(project.key).then(
-        (page) => setVersions(new Map(page.items.map((item) => [item.itemId, item]))),
-        (problem) => setVersionError(messageOf(problem)),
+        (page) => !stale() && setVersions(new Map(page.items.map((item) => [item.itemId, item]))),
+        (problem) => !stale() && setVersionError(messageOf(problem)),
       ),
-      api.settingChoices(project.key).then(setChoices, (problem) => setChoiceError(messageOf(problem))),
+      api.settingChoices(project.key).then(
+        (value) => !stale() && ticket === choiceRound.current && setChoices(value),
+        (problem) => !stale() && ticket === choiceRound.current && setChoiceError(messageOf(problem)),
+      ),
     ]);
   }
 
   useEffect(() => {
     void load();
+    return () => {
+      // 프로젝트가 바뀌거나 화면을 떠나면 앞 프로젝트의 늦은 답은 버린다.
+      loadRound.current += 1;
+      choiceRound.current += 1;
+    };
   }, [api, project.key]);
 
   async function change(target: number | 'group', run: () => Promise<SettingChoices>) {
+    const ticket = ++choiceRound.current;
+    const latest = () => ticket === choiceRound.current;
     setBusy(target);
     setChoiceError('');
     try {
-      setChoices(await run());
+      const value = await run();
+      if (latest()) setChoices(value);
       return true;
     } catch (problem) {
-      setChoiceError(messageOf(problem));
+      if (latest()) setChoiceError(messageOf(problem));
       return false;
     } finally {
-      setBusy(null);
+      if (latest()) setBusy(null);
     }
   }
 
@@ -307,3 +325,4 @@ function SettingList({ project }: { project: ProjectDetail }) {
     </>
   );
 }
+
