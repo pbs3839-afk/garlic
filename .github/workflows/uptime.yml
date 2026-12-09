@@ -1,0 +1,35 @@
+name: uptime
+
+# 5분마다 Garlic 서버의 /healthz 를 불러 보고, 멈췄거나 돌아왔을 때 디스코드에 알린다(deploy/uptime.mjs).
+# 서버가 답하지 않으면 이 실행이 실패로 끝나고, 다음 실행은 그 결과로 직전 상태를 안다.
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: uptime
+
+jobs:
+  check:
+    if: github.repository == 'pbs3839-afk/garlic'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .mcp.json
+            deploy/uptime.mjs
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - run: node deploy/uptime.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GARLIC_OPS_DISCORD_WEBHOOK: ${{ secrets.GARLIC_OPS_DISCORD_WEBHOOK }}

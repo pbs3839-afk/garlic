@@ -1,0 +1,102 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import { healthUrl, message, previousState, probe, run } from './uptime.mjs';
+
+const MCP = JSON.stringify({ mcpServers: { garlic: { type: 'http', url: 'https://garlic.example/p/garlic/mcp' } } });
+const HOOK = 'https://discord.com/api/webhooks/1/abc';
+const NOW = '2026-12-09T00:00:00Z';
+
+function fakeFetch({ health = [], runs = [], hook = 204 }) {
+  const calls = [];
+  const fetch = async (url, options = {}) => {
+    calls.push({ url, options });
+    if (url === 'https://garlic.example/healthz') {
+      const next = health.shift();
+      if (next === 'error') throw new Error('연결 실패');
+      return { status: next, ok: next === 200 };
+    }
+    if (url.includes('/actions/workflows/uptime.yml/runs')) {
+      return { ok: true, status: 200, json: async () => ({ workflow_runs: runs }) };
+    }
+    if (url === HOOK) return { ok: hook < 300, status: hook };
+    throw new Error(`모르는 주소: ${url}`);
+  };
+  return { fetch, calls };
+}
+
+function context(fetch, env = {}) {
+  const lines = [];
+  return {
+    lines,
+    options: {
+      env: { GITHUB_REPOSITORY: 'o/r', GH_TOKEN: 't', GITHUB_RUN_ID: '9', GARLIC_OPS_DISCORD_WEBHOOK: HOOK, ...env },
+      fetch,
+      wait: async () => {},
+      log: (line) => lines.push(line),
+      now: NOW,
+      mcpJson: MCP,
+    },
+  };
+}
+
+function posts(calls) {
+  return calls.filter((call) => call.url === HOOK).map((call) => JSON.parse(call.options.body));
+}
+
+test('.mcp.json 의 서버 주소에서 /healthz 주소를 만든다', () => {
+  assert.equal(healthUrl(MCP), 'https://garlic.example/healthz');
+  assert.throws(() => healthUrl('{}'));
+});
+
+test('두 번 다 200이 아니어야 멈췄다고 본다', async () => {
+  const wait = async () => {};
+  assert.deepEqual(await probe('https://garlic.example/healthz', { fetch: fakeFetch({ health: [502, 200] }).fetch, wait }), { up: true, seen: '200' });
+  assert.deepEqual(await probe('https://garlic.example/healthz', { fetch: fakeFetch({ health: [502, 'error'] }).fetch, wait }), { up: false, seen: '답 없음' });
+  assert.deepEqual(await probe('https://garlic.example/healthz', { fetch: fakeFetch({ health: ['error', 503] }).fetch, wait }), { up: false, seen: '503' });
+});
+
+test('직전 상태는 지금 실행을 빼고 성공이나 실패로 끝난 가장 최근 실행으로 안다', () => {
+  assert.equal(previousState([{ id: 9, conclusion: 'failure' }, { id: 8, conclusion: 'cancelled' }, { id: 7, conclusion: 'success' }], 9), 'up');
+  assert.equal(previousState([{ id: 8, conclusion: 'failure' }], 9), 'down');
+  assert.equal(previousState([], 9), null);
+});
+
+test('멈출 때와 돌아올 때만 글을 만든다', () => {
+  assert.match(message({ up: false, seen: '502' }, 'up', NOW), /답하지 않아요.*502/);
+  assert.match(message({ up: false, seen: '502' }, null, NOW), /답하지 않아요/);
+  assert.equal(message({ up: false, seen: '502' }, 'down', NOW), null);
+  assert.match(message({ up: true, seen: '200' }, 'down', NOW), /다시 답해요/);
+  assert.equal(message({ up: true, seen: '200' }, 'up', NOW), null);
+  assert.equal(message({ up: true, seen: '200' }, null, NOW), null);
+});
+
+test('멈추면 1로 끝나고 디스코드에 호출 없이 한 번 알린다', async () => {
+  const { fetch, calls } = fakeFetch({ health: [502, 502], runs: [{ id: 8, conclusion: 'success' }] });
+  const { options, lines } = context(fetch);
+  assert.equal(await run(options), 1);
+  const sent = posts(calls);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].allowed_mentions, { parse: [] });
+  assert.match(sent[0].content, /답하지 않아요/);
+  assert.ok(lines.every((line) => !line.includes(HOOK)));
+});
+
+test('계속 멈춰 있으면 다시 알리지 않고, 돌아오면 알린다', async () => {
+  const still = fakeFetch({ health: [502, 502], runs: [{ id: 8, conclusion: 'failure' }] });
+  assert.equal(await run(context(still.fetch).options), 1);
+  assert.equal(posts(still.calls).length, 0);
+
+  const back = fakeFetch({ health: [200], runs: [{ id: 8, conclusion: 'failure' }] });
+  assert.equal(await run(context(back.fetch).options), 0);
+  assert.match(posts(back.calls)[0].content, /다시 답해요/);
+});
+
+test('웹훅이 없거나 디스코드 주소가 아니면 보내지 않는다', async () => {
+  for (const hook of ['', 'https://example.com/hook']) {
+    const { fetch, calls } = fakeFetch({ health: [502, 502] });
+    const { options } = context(fetch, { GARLIC_OPS_DISCORD_WEBHOOK: hook });
+    assert.equal(await run(options), 1);
+    assert.equal(calls.filter((call) => call.options.method === 'POST').length, 0);
+  }
+});
