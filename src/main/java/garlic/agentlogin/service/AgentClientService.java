@@ -68,8 +68,9 @@ public class AgentClientService {
 		return !allow(source, now, limit) || this.clients.countFrom(source, now - HOUR) >= limit;
 	}
 
+	/** 새 등록을 받을 자리가 없는지 본다. 한 시간 넘게 토큰을 한 번도 받지 않은 등록은 세지 않는다. */
 	public boolean full(long now) {
-		return this.clients.countUsedSince(now - OAuthRules.CLIENT_IDLE) >= MAX_CLIENTS;
+		return this.clients.countInUse(now - OAuthRules.CLIENT_IDLE, now - HOUR) >= MAX_CLIENTS;
 	}
 
 	public String register(String name, List<String> redirects, String source, long now) {
