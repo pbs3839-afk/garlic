@@ -21,10 +21,12 @@ public final class Secrets {
 			Pattern.compile("\\bgarlic_[a-z]_[A-Za-z0-9_-]{20,}"),
 			// Authorization 헤더에 값까지 적은 경우
 			Pattern.compile("(?i)\\bBearer\\s+[A-Za-z0-9._~+/-]{20,}"),
-			// password=값, token: 값 처럼 이름과 값을 같이 적은 경우. 값이 $, <, { 로 시작하면 자리 표시로 본다.
+			// password=값, token: 값 처럼 이름과 값을 같이 적은 경우. 값이 12자보다 짧으면 보지 않는다.
 			// 이름 앞에는 _ 가 와도 된다. GARLIC_TOKEN=값 도 잡으려는 것이다.
-			Pattern.compile(
-					"(?i)(?<![A-Za-z0-9])(password|passwd|secret|token|api[_-]?key)\\b\\s*[:=]\\s*[\"']?(?![$<{])[A-Za-z0-9._~+/=-]{12,}"));
+			// 값이 $, <, { 로 시작하거나 your-token-here, xxxxxxxx, example, changeme 같은 흔한 자리 표시로 시작하면 넘긴다.
+			Pattern.compile("(?i)(?<![A-Za-z0-9])(password|passwd|secret|token|api[_-]?key)\\b\\s*[:=]\\s*[\"']?(?![$<{])"
+					+ "(?!(?:your|example|sample|dummy|fake|placeholder|changeme|redacted|replace|x{4}))"
+					+ "[A-Za-z0-9._~+/=-]{12,}"));
 
 	private Secrets() {
 	}

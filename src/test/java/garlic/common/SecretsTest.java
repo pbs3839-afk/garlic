@@ -31,4 +31,21 @@ class SecretsTest {
 		assertThat(Secrets.looksLikeSecret((String) null)).isFalse();
 	}
 
+	@Test
+	void 이름에_밑줄이_붙어도_짧은_값과_흔한_자리_표시는_통과시킨다() {
+		assertThat(Secrets.looksLikeSecret("csrf_token: value")).isFalse();
+		assertThat(Secrets.looksLikeSecret("다음 쪽은 next_page_token=abc 로 받는다")).isFalse();
+		assertThat(Secrets.looksLikeSecret("GARLIC_TOKEN=your-token-here")).isFalse();
+		assertThat(Secrets.looksLikeSecret("api_key: xxxxxxxxxxxxxxxx")).isFalse();
+		assertThat(Secrets.looksLikeSecret("DB_PASSWORD=changeme-please")).isFalse();
+		assertThat(Secrets.looksLikeSecret("SECRET=example-secret-value")).isFalse();
+	}
+
+	@Test
+	void 자리_표시가_아닌_긴_값은_그대로_잡는다() {
+		assertThat(Secrets.looksLikeSecret("csrf_token: 8f3kZ9qLm2Xv7Rt1")).isTrue();
+		assertThat(Secrets.looksLikeSecret("GARLIC_TOKEN=yK3pQ8sLm2Xv7Rt1aB")).isTrue();
+		assertThat(Secrets.looksLikeSecret("password: Xv7Rt1aBkZ9qLm2")).isTrue();
+	}
+
 }
