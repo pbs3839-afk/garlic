@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import {
   apiPaths,
   bannedToolParams,
@@ -22,7 +23,7 @@ import {
   webFeatureProblems,
 } from './agent-rules.mjs';
 
-const HASHES = path.join(path.dirname(new URL(import.meta.url).pathname), 'applied-migrations.sha256');
+const HASHES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'applied-migrations.sha256');
 
 function read(rel) {
   return fs.readFileSync(path.join(REPO, rel), 'utf8');

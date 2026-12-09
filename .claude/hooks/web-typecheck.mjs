@@ -5,8 +5,9 @@
 // web/node_modules가 없으면(npm ci 전) 검사하지 않고 0으로 끝난다. 시험 전체는 느려서 여기서 돌리지 않고 GitHub 시험에 맡긴다.
 
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /** 입력 JSON에서 고친 파일의 경로를 꺼낸다. 없거나 읽을 수 없으면 null. */
 export function changedFile(raw) {
@@ -50,6 +51,7 @@ function main() {
   return 2;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+// 저장소 경로가 심볼릭 링크이거나 공백·한글이 들어 있어도 직접 실행을 알아보도록 실제 경로끼리 견준다.
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   process.exit(main());
 }
