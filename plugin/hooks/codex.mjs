@@ -42,8 +42,9 @@ export function patchFiles(patch) {
 }
 
 /**
- * 파일 수정 전. 막는 답이 하나라도 있으면 그것을 돌려준다. 없으면 처음 나온 경고(systemMessage)와, 파일마다 받은
- * 에이전트용 문장(표시 밖 알림처럼 영역마다 다르다)을 겹치지 않게 이어 붙여 돌려준다. 통과면 null.
+ * 파일 수정 전. 막는 답이 하나라도 있으면 그것을 돌려준다. 그 앞 파일에서 받은 에이전트용 문장(표시 밖 알림처럼
+ * 영역마다 다르다)은 막는 이유 뒤에 붙인다. 알림은 한 번만 나오므로 버리면 다시 오지 않는다.
+ * 막지 않으면 처음 나온 경고(systemMessage)와 에이전트용 문장을 겹치지 않게 이어 붙여 돌려준다. 통과면 null.
  */
 export async function claimCheck(input, env = process.env, fetchFn = fetch) {
   if (input?.tool_name !== 'apply_patch') {
@@ -58,7 +59,8 @@ export async function claimCheck(input, env = process.env, fetchFn = fetch) {
       fetchFn,
     );
     if (output?.hookSpecificOutput?.permissionDecision === 'deny') {
-      return output;
+      const reason = [output.hookSpecificOutput.permissionDecisionReason, ...context].join('\n');
+      return { ...output, hookSpecificOutput: { ...output.hookSpecificOutput, permissionDecisionReason: reason } };
     }
     systemMessage ??= output?.systemMessage;
     const text = output?.hookSpecificOutput?.additionalContext;

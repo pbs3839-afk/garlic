@@ -222,10 +222,13 @@ test('표시 밖 알림은 세션마다 영역마다 한 번이고, 세션 번�
   assert.match((await ask('src/server/auth.ts', 'session-a')).hookSpecificOutput.additionalContext, OUTSIDE);
   // 같은 세션, 같은 영역이면 다른 파일이어도 다시 알리지 않는다.
   assert.equal(await ask('src/server/auth.ts', 'session-a'), null);
-  assert.equal(await ask('src/server/login/new.ts', 'session-a'), null);
-  // 다른 영역은 한 번 더 알린다.
+  assert.equal(await ask('src/server/login.ts', 'session-a'), null);
+  // 영역은 고친 파일이 든 폴더라서, 아래 폴더나 다른 폴더는 한 번 더 알린다.
+  assert.match((await ask('src/server/login/new.ts', 'session-a')).hookSpecificOutput.additionalContext, /\(예: src\/server\/login\)/);
   assert.match((await ask('web/src/Page.tsx', 'session-a')).hookSpecificOutput.additionalContext, /\(예: web\/src\)/);
   assert.equal(await ask('web/src/Other.tsx', 'session-a'), null);
+  // 최상위 폴더 바로 아래 파일은 파일 자체를 영역으로 권한다.
+  assert.match((await ask('docs/guide.md', 'session-a')).hookSpecificOutput.additionalContext, /\(예: docs\/guide\.md\)/);
   // 다른 세션은 처음부터 다시 알린다.
   assert.match((await ask('src/server/auth.ts', 'session-b')).hookSpecificOutput.additionalContext, OUTSIDE);
   // 세션 번호가 없으면 적어 둘 곳이 없어 매번 알린다.
@@ -237,11 +240,11 @@ test('표시 밖 알림은 세션마다 영역마다 한 번이고, 세션 번�
   // 알린 영역은 홈 폴더의 ~/.garlic/notices에 세션 번호를 감춘 이름으로 적는다.
   const dir = path.join(home, '.garlic', 'notices');
   const names = fs.readdirSync(dir);
-  assert.ok(names.every((name) => /^[0-9a-f]{32}\.json$/.test(name)), names.join(', '));
+  assert.ok(names.every((name) => /^[0-9a-f]{32}$/.test(name)), names.join(', '));
   assert.ok(!names.some((name) => name.includes('session')));
 });
 
-test('알린 영역을 적은 파일은 하루 넘게 안 바뀌면 지우고, 망가졌으면 빈 것으로 본다', () => {
+test('알린 영역을 적은 파일은 하루 넘게 되면 지운다', () => {
   const env = { HOME: home };
   assert.equal(firstNotice(env, 'session-old', repo, 'src/server'), true);
   const dir = path.join(home, '.garlic', 'notices');
@@ -253,11 +256,16 @@ test('알린 영역을 적은 파일은 하루 넘게 안 바뀌면 지우고, �
 
   assert.equal(firstNotice(env, 'session-new', repo, 'src/server'), true);
   assert.ok(old.every((file) => !fs.existsSync(file)));
-
-  const [current] = fs.readdirSync(dir);
-  fs.writeFileSync(path.join(dir, current), '{망가짐');
-  assert.equal(firstNotice(env, 'session-new', repo, 'src/server'), true);
   assert.equal(firstNotice(env, 'session-new', repo, 'src/server'), false);
+});
+
+test('동시에 도는 훅이 같은 영역을 물어도 한 번만 알린다', async () => {
+  const { fetchFn } = server(200, { result: 'free' });
+  const file = path.join(repo, 'src', 'server', 'auth.ts');
+
+  const outputs = await Promise.all(Array.from({ length: 8 }, () => decide(edit(file, 'Edit', 'session-race'), ENV, fetchFn)));
+
+  assert.equal(outputs.filter((output) => output !== null).length, 1);
 });
 
 test('서버에 닿지 않거나 서버가 거절하면 통과시키고 경고를 남긴다', async () => {

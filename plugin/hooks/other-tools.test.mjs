@@ -104,10 +104,18 @@ test('Codex: 모두 비어 있으면 통과시키고 영역마다 표시 밖이�
   assert.equal(free.hookSpecificOutput.permissionDecision, undefined);
   assert.deepEqual(
     free.hookSpecificOutput.additionalContext.split('\n').map((line) => /\(예: ([^)]+)\)/.exec(line)?.[1]),
-    ['web/src', 'src/server', 'docs/old.md'],
+    ['web/src/new', 'src/server', 'docs/old.md'],
   );
   // 같은 세션의 다음 패치에서는 다시 알리지 않는다.
   assert.equal(await codex.claimCheck(patch(PATCH, 'codex-free'), ENV, server().fetchFn), null);
+
+  // 뒤 파일 때문에 패치를 막아도 앞 파일의 알림은 막는 이유 뒤에 붙여 버리지 않는다.
+  const taken = server({ 'src/server/auth.ts': { result: 'taken', message: TAKEN } });
+  const denied = await codex.claimCheck(patch(PATCH, 'codex-denied'), ENV, taken.fetchFn);
+  assert.equal(denied.hookSpecificOutput.permissionDecision, 'deny');
+  const [reason, notice] = denied.hookSpecificOutput.permissionDecisionReason.split('\n');
+  assert.match(reason, /^이 파일은 lee의 표시\(#3\) 안에 있다/);
+  assert.match(notice, /^이 파일\(web\/src\/new\/Page\.tsx\)은 작업 중 표시 밖이다\./);
 
   const expired = server({
     'web/src/new/Page.tsx': { result: 'mine' },
@@ -131,7 +139,13 @@ test('Codex: apply_patch가 아니면 서버에 묻지 않는다', async () => {
 
 test('Gemini CLI: write_file과 replace의 file_path를 넘기고, 막을 때는 decision과 reason으로 답한다', async () => {
   const { paths, fetchFn } = server({ 'src/server/auth.ts': { result: 'taken', message: TAKEN } });
-  const call = (tool, file) => ({ hook_event_name: 'BeforeTool', tool_name: tool, cwd: repo, tool_input: { file_path: file } });
+  const call = (tool, file) => ({
+    session_id: 'gemini-session',
+    hook_event_name: 'BeforeTool',
+    tool_name: tool,
+    cwd: repo,
+    tool_input: { file_path: file },
+  });
 
   const denied = await gemini.claimCheck(call('replace', path.join(repo, 'src', 'server', 'auth.ts')), ENV, fetchFn);
   const passed = await gemini.claimCheck(call('write_file', 'web/src/new/Page.tsx'), ENV, fetchFn);
@@ -143,6 +157,8 @@ test('Gemini CLI: write_file과 replace의 file_path를 넘기고, 막을 때는
   // 표시 밖이면 통과시키고 알림은 systemMessage로 간다.
   assert.deepEqual(Object.keys(passed), ['systemMessage']);
   assert.match(passed.systemMessage, /^이 파일\(web\/src\/new\/Page\.tsx\)은 작업 중 표시 밖이다\./);
+  // 같은 세션의 같은 영역은 다시 알리지 않는다.
+  assert.equal(await gemini.claimCheck(call('replace', 'web/src/new/Other.tsx'), ENV, fetchFn), null);
 });
 
 test('Gemini CLI: 경고와 만료 알림은 systemMessage로 사람에게 보인다', async () => {
