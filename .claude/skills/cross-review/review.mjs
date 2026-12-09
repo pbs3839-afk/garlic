@@ -252,6 +252,10 @@ function git(...args) {
   return result.stdout;
 }
 
+function onPath(command) {
+  return spawnSync('sh', ['-c', `command -v ${command}`], { encoding: 'utf8' }).status === 0;
+}
+
 function findPr(target) {
   const args = ['pr', 'view', ...(target ? [target] : []), '--json', 'number,headRefOid,baseRefName'];
   const result = spawnSync('gh', args, { encoding: 'utf8' });
@@ -283,8 +287,15 @@ async function main() {
   const dir = mkdtempSync(path.join(tmpdir(), 'cross-review-'));
   const grokCopy = path.join(dir, 'grok-copy');
   try {
-    git('worktree', 'add', '--detach', '--quiet', grokCopy, 'HEAD');
-    const results = await Promise.all(reviewers(text, path.join(dir, 'codex.md'), grokCopy).map((reviewer) => run(reviewer)));
+    const list = reviewers(text, path.join(dir, 'codex.md'), grokCopy);
+    const grok = list.find((reviewer) => reviewer.vendor === 'xai');
+    if (!grok.skip && !onPath('grok')) grok.skip = 'spawn grok ENOENT';
+    else if (!grok.skip) {
+      spawnSync('git', ['worktree', 'prune']);
+      const added = spawnSync('git', ['worktree', 'add', '--detach', '--quiet', grokCopy, 'HEAD'], { encoding: 'utf8' });
+      if (added.status !== 0) grok.skip = `Grok을 돌릴 임시 폴더를 만들지 못해 건너뛰었다: ${added.stderr.trim()}`;
+    }
+    const results = await Promise.all(list.map((reviewer) => run(reviewer)));
     const body = report({ head, results, cut });
     process.stdout.write(body);
     if (!options.post) return 0;
