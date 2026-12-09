@@ -44,6 +44,10 @@ class LoginLimitTest {
 		assertThat(b.get("/api/me").statusCode()).isEqualTo(429);
 		assertThat(b.get("/invite/anything").statusCode()).isEqualTo(429);
 		assertThat(b.login("boss@garlic.test").statusCode()).isEqualTo(429);
+		// 막힌 동안 모르는 세션 값을 보내도 받지 않는다.
+		b.cookies.put(SessionService.COOKIE, "another-made-up-session");
+		assertThat(b.get("/api/me").statusCode()).isEqualTo(429);
+		b.cookies.clear();
 		// 같은 곳이 막혀도 이미 로그인한 사람의 화면 요청은 받는다.
 		assertThat(signedIn.get("/api/me").statusCode()).isEqualTo(200);
 	}
