@@ -118,6 +118,72 @@ test('머지나 main 푸시가 아닌 명령은 그대로 둔다', () => {
   }
 });
 
+test('here-document 본문은 명령으로 읽지 않는다', () => {
+  for (const command of [
+    "gh pr create --title 고침 --body \"$(cat <<'EOF'\n## 요약\n사람이 `gh pr merge`로 머지한다. it's (괄호\nEOF\n)\"",
+    "gh pr create --body \"$(cat <<'EOF'\n`gh pr merge 3` 은 하지 않는다)\nEOF)\"",
+    "git commit -F - <<'EOF'\ngit push origin main\nEOF",
+    "cat > notes.md <<'EOF'\n머지는 gh pr merge 3 으로 사람이 한다\nEOF\ngit push -u origin feature",
+    'cat <<-"EOF" > a.txt\n\tgit push origin main\n\tEOF',
+    'cat <<EOF\n$HOME 에서 gh pr merge 3 을 하지 않는다\nEOF',
+    'cat <<\\EOF\n`gh pr merge 3`\nEOF',
+    'cat <<< "gh pr merge 3"',
+  ]) {
+    assert.equal(mergeCommand(bash(command), onFeature), null, command);
+  }
+});
+
+test('here-document 뒤에 이어지는 명령과 펼쳐지는 본문은 검사한다', () => {
+  for (const command of [
+    "gh pr create --body \"$(cat <<'EOF'\nit's ) 괄호\nEOF\n)\" && git push origin main",
+    "git commit -F - <<'EOF'\n메시지\nEOF\ngit push origin main",
+    'cat <<EOF\n$(git push origin main)\nEOF',
+    'cat <<EOF\n`git push origin main`\nEOF',
+    "cat <<A <<'B'\none\nA\ntwo\nB\ngit push origin main",
+  ]) {
+    assert.deepEqual(mergeCommand(bash(command), onFeature), BLOCK, command);
+  }
+  assert.deepEqual(mergeCommand(bash("cat <<'EOF'\nx\nEOF\ngh pr merge 3"), onFeature), { target: '3' });
+});
+
+test('$( )의 닫는 괄호를 찾지 못하면 예전 정규식으로 보수적으로 본다', () => {
+  assert.equal(split('echo "$(echo hi"').unbalanced, true);
+  assert.deepEqual(mergeCommand(bash('echo "$(echo \' && git push origin main'), onFeature), BLOCK);
+  assert.deepEqual(mergeCommand(bash('echo $(echo "x) && gh pr merge 5'), onFeature), { target: '5' });
+  assert.equal(mergeCommand(bash('echo "$(echo hi"; git push -u origin feature'), onFeature), null);
+});
+
+test('timeout, nice 같은 감싸개 뒤에 머지와 main 푸시를 숨기지 못한다', () => {
+  assert.deepEqual(mergeCommand(bash('timeout 60 gh pr merge 5'), onFeature), { target: '5' });
+  assert.deepEqual(mergeCommand(bash('timeout -k 5 --signal KILL 60s gh pr merge 5'), onFeature), { target: '5' });
+  for (const command of [
+    'timeout 60 git push origin main',
+    'stdbuf -oL git push origin main',
+    'stdbuf -o L git push origin main',
+    'command -p git push origin main',
+    'nice -n 10 git push origin main',
+    'nice -10 git push origin main',
+    'nohup git push origin main',
+    'ionice -c 2 -n 7 git push origin main',
+    'ionice -c2 git push origin main',
+    'flock /tmp/lock git push origin main',
+    'flock -w 10 /tmp/lock git push origin main',
+    "flock /tmp/lock -c 'git push origin main'",
+    'timeout 60 nice -n 5 nohup git push origin main',
+    "env -S 'git push origin main'",
+    'xargs git push origin <<< main',
+    'echo main | xargs git push origin',
+    'echo main | xargs -I{} git push origin {}',
+    'echo 5 | xargs gh pr merge',
+    'echo 5 | xargs -n 1 timeout 9 gh pr merge',
+  ]) {
+    assert.deepEqual(mergeCommand(bash(command), onFeature), BLOCK, command);
+  }
+  for (const command of ['timeout 60 git push -u origin feature', 'nice -n 10 gh pr view 5', 'timeout 60 gh pr view 5', 'echo a | xargs git add', 'flock /tmp/lock git fetch origin main']) {
+    assert.equal(mergeCommand(bash(command), onFeature), null, command);
+  }
+});
+
 test('셸 명령을 따옴표와 연산자로 나눈다', () => {
   assert.deepEqual(split(`a 'b c' "d \\"e\\"" && f;g|h`).commands, [['a', 'b c', 'd "e"'], ['f'], ['g'], ['h']]);
   assert.deepEqual(split('git push origin main 2>&1 > log.txt').commands, [['git', 'push', 'origin', 'main']]);

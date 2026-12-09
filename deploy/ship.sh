@@ -89,7 +89,12 @@ ask_remote true || stop "서버에 접속하지 못했다. 터미널에서 ssh $
 
 if [ "$mode" = rollback ]; then
 	# 올릴 때와 같이 origin/main 의 on-server.sh 를 보낸다. 이 컴퓨터에서 고치던 판이 서버에서 돌지 않게 한다.
-	git -C "$repo" fetch -q origin main || stop "origin/main 을 받아오지 못했다. 네트워크와 git 접속을 본다."
+	# 되돌리기는 급할 때 쓰므로 받아오지 못해도 멈추지 않고 이 컴퓨터에 있는 origin/main 으로 한다.
+	if ! git -C "$repo" fetch -q origin main; then
+		printf '
+주의: origin/main 을 받아오지 못해 이 컴퓨터에 있는 origin/main 의 on-server.sh 로 되돌린다.
+' >&2
+	fi
 	script=$(git -C "$repo" show origin/main:deploy/on-server.sh) || stop "origin/main 의 deploy/on-server.sh 를 읽지 못했다."
 	printf '%s\n' "$script" | remote 'bash -s -- rollback'
 	exit 0
