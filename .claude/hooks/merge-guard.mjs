@@ -8,8 +8,13 @@
 // 알고도 잡지 않는 것(받아들인 한계):
 // - git 별칭. `git -c alias.p=push p origin main`이나 설정 파일의 alias, `gh alias set`으로 만든 별칭은 풀지 않는다.
 // - 다른 언어 속 명령. `node -e "execSync('git push origin main')"`, `python -c ...`, perl, ruby 따위는 읽지 않는다.
-// - 스크립트 파일 속 명령(`bash deploy.sh`), ssh로 다른 컴퓨터에서 돌리는 명령, 변수에 든 git 하위 명령(`git $CMD origin main`).
+// - 스크립트 파일 속 명령(`bash deploy.sh`, `source x.sh`), ssh로 다른 컴퓨터에서 돌리는 명령, 변수에 든 git 하위 명령(`git $CMD origin main`).
 // - 셸 함수나 alias로 이름을 바꾼 git, gh. 다만 이름이 $나 `로 펼쳐지는 명령은 거친 검사로 본다.
+// - hub, GNU parallel, make 같은 다른 실행기, `git rebase -i`의 할 일 목록 속 exec, git 훅 파일.
+// - 저장소 설정 파일에 이미 들어 있는 remote.*.push나 push.default. 대상을 생략한 push는 @{push}로 읽지만
+//   대상을 적은 push(`git push origin feature`)가 설정으로 main에 가는 꼴은 보지 않는다.
+// - `$( )` 안에서 브랜치를 바꾼 뒤 바깥에서 push하는 꼴(`echo $(git checkout main) && git push`). $( )는 맨 끝에 읽는다.
+// - 주소가 통째로 변수인 API 요청(`gh api -X PUT "$URL"`). 앞에서 대입한 값만 푼다.
 import { spawnSync } from 'node:child_process';
 import { readFileSync, realpathSync } from 'node:fs';
 import os from 'node:os';
@@ -21,16 +26,18 @@ import { fileURLToPath } from 'node:url';
 export const MARKER = 'garlic-cross-review';
 // 이보다 긴 명령은 낱말로 나누지 않고 거친 검사만 한다. 훅 시간 제한(40초) 안에 끝내려고다.
 export const MAX_COMMAND = 100_000;
+// 명령 하나를 볼 때 git에게 묻는 서로 다른 질문의 수. 넘으면 읽지 못한 것(null)으로 보아 대상을 생략한 push를 막는다.
+export const MAX_GIT_READS = 32;
 
 const PASSED = new Set(['SUCCESS', 'SKIPPED', 'NEUTRAL']);
 
 // 명령 앞에 붙어도 뒤 명령을 그대로 돌리는 낱말. 이것들을 걷어 내고 본다.
 const PREFIX = new Set(['{', '}', '!', 'if', 'then', 'else', 'elif', 'do', 'while', 'until']);
 // 뒤 명령을 돌리는 감싸개. valued는 값을 다음 낱말로 받는 선택지, script는 값이 셸 명령인 선택지,
-// positional은 명령 앞에 오는 자리 인자 수(timeout의 시간, flock의 잠금 파일)다. joined는 남은 낱말을 이어 셸 명령으로 돌리는 감싸개(watch)다.
+// chdir은 뒤 명령이 돌 폴더를 받는 선택지, positional은 명령 앞에 오는 자리 인자 수(timeout의 시간, flock의 잠금 파일)다. joined는 남은 낱말을 이어 셸 명령으로 돌리는 감싸개(watch)다.
 const WRAPPERS = {
-  env: { valued: ['-u', '--unset', '-C', '--chdir'], script: ['-S', '--split-string'] },
-  sudo: { valued: ['-u', '-g', '-C', '-D', '-h', '-p', '-r', '-t', '-U'] },
+  env: { valued: ['-u', '--unset'], script: ['-S', '--split-string'], chdir: ['-C', '--chdir'] },
+  sudo: { valued: ['-u', '-g', '-C', '-h', '-p', '-r', '-t', '-U'], chdir: ['-D', '--chdir'] },
   doas: { valued: ['-u', '-C'] },
   watch: { valued: ['-n', '--interval', '-q', '--equexit'], joined: true },
   script: { valued: ['-E', '--echo', '-I', '--log-in', '-O', '--log-out', '-B', '--log-io', '-T', '--log-timing', '-m', '--logging-format'], script: ['-c', '--command'] },
@@ -48,6 +55,9 @@ const WRAPPERS = {
   taskset: { positional: 1 },
   flock: { valued: ['-w', '--wait', '--timeout', '-E', '--conflict-exit-code'], script: ['-c', '--command'], positional: 1 },
   // xargs는 표준 입력에서 읽은 낱말을 뒤 명령에 붙인다. analyze가 따로 보수적으로 본다.
+  strace: { valued: ['-a', '-b', '-e', '-E', '-I', '-o', '-O', '-p', '-P', '-s', '-S', '-u', '-U', '-X'] },
+  ltrace: { valued: ['-a', '-A', '-D', '-e', '-F', '-l', '-n', '-o', '-p', '-s', '-u', '-w', '-x'] },
+  unbuffer: {},
   xargs: { valued: ['-I', '-L', '-n', '-P', '-s', '-d', '-E', '-a', '--arg-file', '--delimiter', '--max-args', '--max-procs', '--max-chars', '--max-lines', '--eof', '--process-slot-var'] },
 };
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'mksh', 'fish']);
@@ -60,9 +70,16 @@ const GH_VALUE = new Set(['-R', '--repo', '--hostname', '-b', '--body', '-t', '-
 // main을 바꿀 수 있는 GraphQL 변경. ref는 ID로 가리켜 어느 브랜치인지 알 수 없으니 모두 막는다.
 const MERGE_GRAPHQL = /\b(?:mergePullRequest|enablePullRequestAutoMerge|mergeBranch|updateRefs?|createCommitOnBranch)\b/;
 // 거친 검사에서 gh api, curl 명령에 이 글이 있으면 막는다.
-const ROUGH_API = /pulls\/\d+\/merge\b|\/merges\b|git\/refs\/heads\/main\b|\/contents\/|branches\/main\b|\b(?:mergePullRequest|enablePullRequestAutoMerge|mergeBranch|updateRefs?|createCommitOnBranch)\b/;
+const ROUGH_API = /pulls\/[^/]+\/merge\b|\/merges\b|git\/refs\/heads\/main\b|\/contents\/|branches\/main\b|\b(?:mergePullRequest|enablePullRequestAutoMerge|mergeBranch|updateRefs?|createCommitOnBranch)\b/;
 const MAIN = /^(?:refs\/heads\/|heads\/)?main$/;
 const BLOCK = Object.freeze({ target: null, block: true });
+// 앞에서 바꾼 브랜치를 알 수 없을 때(`git checkout -`, `git checkout $B`).
+const UNKNOWN_BRANCH = Symbol('unknown-branch');
+// 대상을 생략한 push가 어디로 갈지 바꾸는 설정 이름.
+const PUSH_CONFIG = /^(?:push|remote|branch)\./i;
+// 대상을 적은 push(`git push origin feature`)도 다른 곳으로 보내는 설정.
+const REMOTE_PUSH = /^remote\..+\.push(?:=|$)/i;
+const blocked = (hint) => Object.freeze({ target: null, block: true, hint });
 
 /** text[at]에서 시작하는 here-document(<<, <<-)의 구분자를 읽는다. 구분자에 따옴표나 역슬래시가 있으면 본문을 펼치지 않는다(quoted). */
 function heredocAt(text, at) {
@@ -221,6 +238,8 @@ function ansiQuote(text, at) {
  * here-document 본문은 명령이 아니라 입력이라 건너뛴다. 구분자에 따옴표가 없을 때만 본문 속 $( )와 `` ` ``를 nested에 넣는다.
  * inputs는 commands와 같은 차례로 명령마다 { stdin, piped }를 담는다. stdin은 그 명령이 받는 here-document 본문과
  * here-string(<<<) 값이고, piped는 앞 명령의 출력을 파이프(|)로 받는지다. 셸이 표준 입력에서 명령을 읽는 꼴을 보려고 쓴다.
+ * start, end는 명령이 command에서 차지하는 자리다(here-document 본문은 들지 않는다). 파이프 한 줄만 거친 검사로 보려고 쓴다.
+ * 프로세스 치환(<( ), >( ))은 낱말로 남기고 안쪽을 nested에 넣는다.
  * $( )의 닫는 괄호를 찾지 못하면 unbalanced가 true다. 그때 analyze는 예전의 보수적인 정규식 검사를 더 한다.
  */
 export function split(command) {
@@ -235,6 +254,8 @@ export function split(command) {
   let inWord = false;
   // 리다이렉션 다음 낱말을 어떻게 다룰지. 'drop'은 버리고(파일 이름), 'stdin'은 here-string이라 표준 입력으로 담는다.
   let redirect = null;
+  // 지금 명령이 시작한 자리. 명령을 끊는 글자와 here-document 본문을 지난 뒤로 옮긴다.
+  let segStart = 0;
   const endWord = () => {
     if (inWord && redirect === 'stdin') meta.stdin.push(word);
     else if (inWord && !redirect) words.push(word);
@@ -246,6 +267,8 @@ export function split(command) {
     endWord();
     redirect = null;
     if (words.length > 0) {
+      meta.start = segStart;
+      meta.end = Math.min(i, command.length);
       commands.push(words);
       inputs.push(meta);
       meta = { stdin: [], piped: false };
@@ -337,6 +360,13 @@ export function split(command) {
       word += command.slice(i, end);
       inWord = true;
       i = end;
+    } else if ((c === '<' || c === '>') && command[i + 1] === '(') {
+      // 프로세스 치환. `bash <(curl ...)`, `bash < <(curl ...)`처럼 셸이 안쪽 출력을 명령으로 읽을 수 있어 낱말로 남긴다.
+      if (!inWord) redirect = null;
+      const end = subshell(i + 1);
+      word += command.slice(i, end);
+      inWord = true;
+      i = end;
     } else if (c === '<' && command[i + 1] === '<' && command[i + 2] !== '<' && heredocAt(command, i)) {
       if (/^\d+$/.test(word)) {
         word = '';
@@ -359,6 +389,7 @@ export function split(command) {
     } else if (c === '(' && command[i + 1] === '(' && !inWord && arithmetic(command, i)) {
       endCommand();
       i = math(i);
+      segStart = i;
     } else if (c === '\n' || ';&|()'.includes(c)) {
       // a | b와 a |& b만 파이프다. a || b는 아니다.
       endCommand(c === '|' && command[i + 1] !== '|' && command[i - 1] !== '|');
@@ -371,6 +402,7 @@ export function split(command) {
           i = end;
         }
       }
+      segStart = i;
     } else if (/\s/.test(c)) {
       endWord();
       i++;
@@ -391,11 +423,13 @@ export function split(command) {
 /**
  * 명령 앞의 변수 대입(FOO=bar)과 env, sudo, timeout, nice 같은 감싸개를 걷어 내고 실제 명령과 대입한 변수를 돌려준다.
  * scripts는 감싸개가 셸 명령으로 받은 값(flock -c, env -S, su -c, script -qc, watch의 나머지)이고,
- * xargs는 표준 입력의 낱말이 뒤에 붙는지다. `function 이름 {`의 function과 이름도 걷어 낸다.
+ * xargs는 표준 입력의 낱말이 뒤에 붙는지다. chdir은 감싸개가 옮겨 간 폴더(env -C, sudo -D)다.
+ * `function 이름 {`의 function과 이름, `coproc 이름 {`의 coproc과 이름도 걷어 낸다.
  */
 function unwrap(words) {
   const env = {};
   const scripts = [];
+  const chdir = [];
   let xargs = false;
   let i = 0;
   while (i < words.length) {
@@ -409,6 +443,8 @@ function unwrap(words) {
       i++;
     } else if (word === 'function') {
       i += 2;
+    } else if (word === 'coproc') {
+      i += words[i + 2] === '{' ? 2 : 1;
     } else if (spec) {
       if (word === 'xargs') xargs = true;
       i++;
@@ -423,8 +459,11 @@ function unwrap(words) {
           // -qc처럼 짧은 선택지를 붙여 쓴 꼴은 끝 글자가 값을 받는 선택지인지 본다.
           const last = /^-[A-Za-z]{2,}$/.test(option) ? `-${option.at(-1)}` : option;
           const script = spec.script?.includes(option) || spec.script?.includes(last);
+          const dir = spec.chdir?.includes(option) || spec.chdir?.includes(last);
           if (script) scripts.push(words[i + 1] ?? '');
-          i += script || spec.valued?.includes(option) || spec.valued?.includes(last) ? 2 : 1;
+          if (dir) chdir.push(words[i + 1] ?? '.');
+          else if (spec.chdir && option.startsWith('--chdir=')) chdir.push(option.slice('--chdir='.length));
+          i += script || dir || spec.valued?.includes(option) || spec.valued?.includes(last) ? 2 : 1;
         }
         if (need === 0 || i >= words.length) break;
         i++;
@@ -438,7 +477,7 @@ function unwrap(words) {
       break;
     }
   }
-  return { env, scripts, xargs, words: words.slice(i) };
+  return { env, scripts, chdir, xargs, words: words.slice(i) };
 }
 
 /** 낱말 앞뒤의 따옴표, 괄호, $, 역따옴표를 걷어 낸다. 정규식 없이 한 번 훑는다. */
@@ -509,15 +548,24 @@ function readRef(cwd, pre, env, ref) {
   return result.status === 0 ? result.stdout.trim() : null;
 }
 
-/** refspec 하나가 main에 쓰는지. 'HEAD'처럼 대상이 생략된 꼴은 지금 브랜치로 본다. 와일드카드 대상은 main도 덮으므로 막는다. */
-function refspecToMain(refspec, current) {
+/**
+ * refspec 하나가 main에 쓰는지. 'HEAD'처럼 대상이 생략된 꼴은 지금 브랜치로 본다. 와일드카드 대상은 main도 덮으므로 막는다.
+ * 지금 브랜치를 알 수 없으면(앞에서 `git checkout -`) HEAD는 main일 수 있으니 막는다. configured(push 설정을 바꾼 때)면
+ * `:대상` 없는 refspec도 remote.*.push로 어디든 갈 수 있으니 막는다.
+ */
+function refspecToMain(refspec, current, configured = false) {
   const spec = refspec.replace(/^\+/, '');
   const colon = spec.indexOf(':');
   const source = colon < 0 ? spec : spec.slice(0, colon);
   let target = colon < 0 ? spec : spec.slice(colon + 1);
   if (colon >= 0 && target === '') target = source;
+  if (colon < 0 && configured) return true;
   // HEAD, @, HEAD:, @:는 지금 브랜치에 쓴다.
-  if (target === 'HEAD' || target === '@') target = current() ?? '';
+  if (target === 'HEAD' || target === '@') {
+    const branch = current();
+    if (branch === null) return true;
+    target = branch;
+  }
   return MAIN.test(target) || target.includes('*');
 }
 
@@ -546,48 +594,145 @@ function resolveDynamic(word, vars, current) {
   return unknown || /[$`{}]/.test(resolved) ? null : resolved;
 }
 
-function gitBlocks(args, env, state, readGit, appended = false) {
+/**
+ * git 전역 선택지(-C, -c, --git-dir 따위)를 읽어 폴더, readRef에 넘길 선택지, 하위 명령과 그 인자를 돌려준다.
+ * configured는 -c로 push 대상을 바꾸는 설정(push.default, remote.*.push, branch.*.merge)을 주었거나 --config-env를 쓴 때,
+ * remotePush는 그 가운데 대상을 적은 push도 바꾸는 remote.*.push를 준 때다.
+ */
+function gitGlobal(args, cwd) {
   const pre = [];
-  let cwd = state.cwd;
+  let configured = false;
+  let remotePush = false;
   let i = 0;
   while (i < args.length && args[i].startsWith('-')) {
     const option = args[i];
     if (GIT_VALUE.has(option)) {
-      if (option === '-C' && args[i + 1] !== undefined) cwd = path.resolve(cwd, expandHome(args[i + 1]));
-      else pre.push(option, args[i + 1] ?? '');
+      const value = args[i + 1] ?? '';
+      if (option === '-C' && args[i + 1] !== undefined) cwd = path.resolve(cwd, expandHome(value));
+      else pre.push(option, value);
+      if (option === '--config-env' || (option === '-c' && PUSH_CONFIG.test(value))) configured = true;
+      if (option === '--config-env' || (option === '-c' && REMOTE_PUSH.test(value))) remotePush = true;
       i += 2;
     } else {
       if (/^--(?:git-dir|work-tree|namespace)=/.test(option)) pre.push(option);
+      if (option.startsWith('--config-env=')) configured = remotePush = true;
       i++;
     }
   }
-  if (args[i] !== 'push') return false;
+  return { cwd, pre, configured, remotePush, sub: args[i], rest: args.slice(i + 1) };
+}
+
+/**
+ * `git checkout`, `git switch`가 옮겨 갈 브랜치를 읽는다. 파일을 되돌리는 꼴(`--`, 경로 여럿, --ours)이나 아무것도 바꾸지 않는
+ * 꼴이면 undefined, 어느 브랜치인지 알 수 없으면(`-`, 풀지 못한 $B, --detach, @{-1}) UNKNOWN_BRANCH,
+ * 아니면 { name, created }다. created는 -b, -c 따위로 새로 만드는 브랜치다.
+ */
+function switchTarget(sub, rest, vars) {
+  let created = null;
+  let track = false;
+  let detach = false;
+  const positionals = [];
+  for (let j = 0; j < rest.length; j++) {
+    const word = rest[j];
+    if (word === '--' || word === '--ours' || word === '--theirs' || word.startsWith('--pathspec-from-file') || (sub === 'checkout' && (word === '-p' || word === '--patch'))) return undefined;
+    if (['-b', '-B', '-c', '-C', '--orphan', '--create', '--force-create'].includes(word)) {
+      created = rest[j + 1] ?? '';
+      j++;
+    } else if (/^-[bBcC]./.test(word)) {
+      created = word.slice(2);
+    } else if (/^--(?:orphan|create|force-create)=/.test(word)) {
+      created = word.slice(word.indexOf('=') + 1);
+    } else if (word === '-t' || word === '--track' || word.startsWith('--track=')) {
+      track = true;
+    } else if (word === '-d' || word === '--detach') {
+      detach = true;
+    } else if (word === '-') {
+      positionals.push(word);
+    } else if (!word.startsWith('-')) {
+      positionals.push(word);
+    }
+  }
+  const resolve = (word) => resolveDynamic(word, vars, () => null);
+  if (created !== null) {
+    const name = resolve(created);
+    return name === null || name === '' ? UNKNOWN_BRANCH : { name, created: true };
+  }
+  if (detach) return UNKNOWN_BRANCH;
+  if (positionals.length === 0) return undefined;
+  if (positionals.length > 1) return sub === 'switch' ? UNKNOWN_BRANCH : undefined;
+  if (positionals[0] === '-') return UNKNOWN_BRANCH;
+  let name = resolve(positionals[0]);
+  if (name === null || /@\{|[~^:]/.test(name)) return UNKNOWN_BRANCH;
+  // `git checkout -t origin/main`은 main 브랜치를 만든다.
+  if (track) name = name.replace(/^[^/]+\//, '');
+  return name === 'HEAD' ? undefined : { name, created: false };
+}
+
+/** `git config`가 push 대상을 바꾸는 설정을 쓰는지 { push, remotePush }로 돌려준다. 읽기(--get, --list, get, list)는 아니다. */
+function configWritesPush(rest) {
+  const none = { push: false, remotePush: false };
+  if (rest.some((word) => /^--(?:get|get-all|get-regexp|get-urlmatch|list|show-origin|show-scope)$/.test(word) || word === '-l')) return none;
+  const words = rest.filter((word) => !word.startsWith('-'));
+  if (words[0] === 'get' || words[0] === 'list') return none;
+  return { push: words.some((word) => PUSH_CONFIG.test(word)), remotePush: words.some((word) => REMOTE_PUSH.test(word)) };
+}
+
+const UNKNOWN_HINT = '앞에서 브랜치나 push 설정을 바꿔 대상을 생략한 push가 어디로 갈지 알 수 없어 막았다. git push -u origin <브랜치 이름>처럼 브랜치 이름을 그대로 적는다.';
+
+/**
+ * git 명령 하나가 main에 푸시하는지 본다. 막을 때는 BLOCK이나 까닭(hint)을 단 막음을, 아니면 null을 돌려준다.
+ * state.git.branch는 같은 명령 줄에서 앞서 바꾼 브랜치, state.git.pushConfig와 remotePush는 앞서 바꾼 push 설정이다.
+ */
+function gitBlocks(args, env, state, readGit, appended = false, cwd = state.cwd) {
+  const git = gitGlobal(args, cwd);
+  if (git.sub !== 'push') return null;
   // xargs가 표준 입력의 낱말(main일 수 있다)을 붙이면 대상을 알 수 없으니 막는다.
-  if (appended) return true;
+  if (appended) return BLOCK;
   const remotes = [];
   let all = false;
   let rest = false;
-  for (let j = i + 1; j < args.length; j++) {
-    const word = args[j];
+  for (let j = 0; j < git.rest.length; j++) {
+    const word = git.rest[j];
     if (!rest && word === '--') rest = true;
     else if (!rest && word.startsWith('-') && word.length > 1) {
       if (PUSH_ALL.has(word)) all = true;
       if (PUSH_VALUE.has(word)) j++;
     } else remotes.push(word);
   }
-  if (all) return true;
-  const current = () => readGit(cwd, pre, env, 'HEAD');
+  if (all) return BLOCK;
+  const configured = git.configured || state.git.pushConfig || Object.keys(env).some((key) => key.startsWith('GIT_CONFIG'));
+  let head;
+  const current = () => {
+    if (head !== undefined) return head;
+    const switched = state.git.branch;
+    if (switched === UNKNOWN_BRANCH) return (head = null);
+    // 앞에서 옮긴 브랜치가 있으면 그것을 쓴다. 로컬 브랜치가 아니면(`git checkout README.md`) 파일을 되돌린 것으로 본다.
+    if (switched && (switched.created || MAIN.test(switched.name) || readGit(git.cwd, git.pre, env, `refs/heads/${switched.name}`) !== null)) return (head = switched.name);
+    return (head = readGit(git.cwd, git.pre, env, 'HEAD'));
+  };
   const refspecs = remotes.slice(1);
   if (refspecs.length === 0) {
-    if (current() === 'main') return true;
-    const pushTo = readGit(cwd, pre, env, '@{push}');
-    return pushTo !== null && /\/main$/.test(pushTo);
+    if (configured) return blocked(UNKNOWN_HINT);
+    const branch = current();
+    if (branch === null) return blocked(state.git.branch === UNKNOWN_BRANCH ? UNKNOWN_HINT : '지금 브랜치를 읽지 못해 대상을 생략한 push를 막았다. git push -u origin <브랜치 이름>처럼 브랜치 이름을 적는다.');
+    if (MAIN.test(branch)) return BLOCK;
+    const pushTo = readGit(git.cwd, git.pre, env, `${branch}@{push}`);
+    if (pushTo === null) return blocked(`${branch}의 push 대상(@{push})을 읽지 못해 막았다. 처음 올리는 브랜치면 git push -u origin ${branch}처럼 브랜치 이름을 적는다.`);
+    return /(?:^|\/)main$/.test(pushTo) ? BLOCK : null;
   }
-  return refspecs.some((refspec) => {
-    const resolved = resolveDynamic(refspec, state.vars, current);
+  let unknownHead = false;
+  const watched = () => {
+    const branch = current();
+    if (branch === null) unknownHead = true;
+    return branch;
+  };
+  const found = refspecs.some((refspec) => {
+    const resolved = resolveDynamic(refspec, state.vars, watched);
     // 셸이 펼쳐야 아는 대상(${B:-main}, {main,x}, for 반복의 $b)은 main일 수 있으니 막는다.
-    return resolved === null || refspecToMain(resolved, current);
+    return resolved === null || refspecToMain(resolved, watched, git.remotePush || state.git.remotePush);
   });
+  if (!found) return null;
+  return unknownHead && state.git.branch === UNKNOWN_BRANCH ? blocked(UNKNOWN_HINT) : BLOCK;
 }
 
 /** 낱말 하나가 `--name=값`이나 `-x값` 꼴이면 값을, 아니면 null을 돌려준다. */
@@ -611,7 +756,8 @@ export function apiChangesMain(endpoint, method, fields = {}, unknownBody = fals
   const verb = method.toUpperCase();
   if (verb === 'GET' || verb === 'HEAD') return false;
   const mainOrUnknown = (name) => unknownBody || fields[name] === undefined || MAIN.test(fields[name]);
-  if (/(?:^|\/)pulls\/\d+\/merge$/.test(route)) return true;
+  // PR 번호가 $N이나 $(gh pr view ...)여도 머지 주소다.
+  if (/(?:^|\/)pulls\/.+\/merge$/.test(route)) return true;
   if (/(?:^|\/)merges$/.test(route)) return mainOrUnknown('base');
   if (/(?:^|\/)git\/refs\/(?:heads\/)?main$/.test(route)) return true;
   if (/(?:^|\/)git\/refs$/.test(route)) return mainOrUnknown('ref');
@@ -627,78 +773,139 @@ function addField(fields, text) {
   if (eq > 0) fields[text.slice(0, eq).replace(/\[\]$/, '')] = text.slice(eq + 1);
 }
 
-/** gh api 인자(api 다음 낱말들)를 읽어 main을 바꾸는 요청인지 본다. */
-function ghApiBlocks(args) {
-  if (args.some((word) => MERGE_GRAPHQL.test(word))) return true;
+/**
+ * `-sXPUT`, `-sX PUT`처럼 짧은 선택지를 붙여 쓴 낱말을 [글자, 값] 목록으로 푼다. valued에 든 글자는 값을 받는다.
+ * 값이 낱말 안에 없으면 값 자리에 null을 두어 다음 낱말을 쓰게 한다. 짧은 선택지 꼴이 아니면 null이다.
+ */
+function shortOptions(word, valued) {
+  if (!/^-[A-Za-z]/.test(word)) return null;
+  const options = [];
+  for (let k = 1; k < word.length; k++) {
+    const flag = word[k];
+    if (valued.includes(flag)) {
+      options.push([flag, k + 1 < word.length ? word.slice(k + 1) : null]);
+      return options;
+    }
+    options.push([flag, undefined]);
+  }
+  return options;
+}
+
+/** API 주소가 GraphQL인지. */
+const isGraphql = (endpoint) => /(?:^|\/)graphql$/.test(apiPath(endpoint));
+
+/**
+ * GraphQL 질의 하나가 main을 바꿀 수 있는지. 앞에서 대입한 변수는 풀어 본다. $( )나 `로 만드는 질의,
+ * 중괄호 없이 $만 있는 질의("$Q")는 셸이 펼친 뒤에야 알 수 있으니 막는다. 중괄호 안의 $id는 GraphQL 변수라 그대로 둔다.
+ */
+function graphqlBlocks(query, vars) {
+  const known = query.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}|\$([A-Za-z_][A-Za-z0-9_]*)/g, (all, braced, plain) => {
+    const name = braced ?? plain;
+    return name in vars ? vars[name] : all;
+  });
+  if (MERGE_GRAPHQL.test(known)) return true;
+  if (/\$\(|`/.test(known)) return true;
+  return known.includes('$') && !known.includes('{');
+}
+
+/**
+ * gh api 인자(api 다음 낱말들)를 읽어 main을 바꾸는 요청인지 본다. GraphQL은 query 필드만 본다. 다른 주소의 필드(댓글 본문)에
+ * mergePullRequest 같은 글이 있어도 막지 않는다. 질의를 파일(-F query=@q.graphql, --input)에서 읽으면 알 수 없으니 막는다.
+ */
+function ghApiBlocks(args, vars = {}) {
   let method = null;
   let endpoint = null;
   let body = false;
   let unknownBody = false;
+  let queryFromFile = false;
   const fields = {};
+  const field = (text, typed) => {
+    addField(fields, text);
+    body = true;
+    const eq = text.indexOf('=');
+    // -F name=@file은 파일 내용을 값으로 보낸다(-f는 글자 그대로).
+    if (typed && eq > 0 && text[eq + 1] === '@') {
+      unknownBody = true;
+      if (text.slice(0, eq) === 'query') queryFromFile = true;
+    }
+  };
+  const LONG_VALUE = ['--header', '--jq', '--template', '--hostname', '--preview', '--cache'];
   for (let i = 0; i < args.length; i++) {
     const word = args[i];
-    const methodValue = attached(word, '--method', '-X');
-    const fieldValue = attached(word, '--field', '-F') ?? attached(word, '--raw-field', '-f');
-    if (word === '-X' || word === '--method') {
-      method = args[i + 1] ?? '';
-      i++;
-    } else if (methodValue !== null) {
-      method = methodValue;
-    } else if (['-f', '-F', '--field', '--raw-field'].includes(word)) {
-      addField(fields, args[i + 1] ?? '');
-      body = true;
-      i++;
-    } else if (fieldValue !== null) {
-      addField(fields, fieldValue);
-      body = true;
-    } else if (word === '--input' || word.startsWith('--input=')) {
-      body = true;
-      unknownBody = true;
-      if (word === '--input') i++;
-    } else if (['-H', '--header', '-q', '--jq', '-t', '--template', '--hostname', '-p', '--preview', '--cache'].includes(word)) {
-      i++;
-    } else if (!word.startsWith('-') && endpoint === null) {
+    const next = () => args[++i] ?? '';
+    if (word.startsWith('--')) {
+      const eq = word.indexOf('=');
+      const name = eq < 0 ? word : word.slice(0, eq);
+      const value = () => (eq < 0 ? next() : word.slice(eq + 1));
+      if (name === '--method') method = value();
+      else if (name === '--field') field(value(), true);
+      else if (name === '--raw-field') field(value(), false);
+      else if (name === '--input') {
+        value();
+        body = true;
+        unknownBody = true;
+        queryFromFile = true;
+      } else if (LONG_VALUE.includes(name) && eq < 0) i++;
+      continue;
+    }
+    const options = shortOptions(word, 'FfHXpqt');
+    if (options) {
+      for (const [flag, attachedValue] of options) {
+        const value = attachedValue === undefined ? null : attachedValue ?? next();
+        if (flag === 'X') method = value;
+        else if (flag === 'F') field(value, true);
+        else if (flag === 'f') field(value, false);
+      }
+    } else if (endpoint === null) {
       endpoint = word;
     }
   }
   if (endpoint === null) return false;
-  return apiChangesMain(endpoint, method ?? (body ? 'POST' : 'GET'), fields, unknownBody);
+  const resolved = resolveDynamic(endpoint, vars, () => null) ?? endpoint;
+  if (isGraphql(resolved)) return queryFromFile || (fields.query !== undefined && graphqlBlocks(fields.query, vars));
+  // 주소를 펼쳐야 알면 GraphQL일 수도 있다. 필드 가운데 머지 변경이 있으면 막는다.
+  if (/[$`]/.test(resolved) && Object.values(fields).some((value) => MERGE_GRAPHQL.test(value))) return true;
+  return apiChangesMain(resolved, method ?? (body ? 'POST' : 'GET'), fields, unknownBody);
 }
 
+// curl에서 값을 받는 짧은 선택지 글자.
+const CURL_SHORT_VALUE = 'AbcCdDeEFHKmoPQrtTuUwxXyYz';
+const CURL_DATA = ['--data', '--data-raw', '--data-binary', '--data-ascii', '--data-urlencode', '--json', '--form', '--form-string'];
+const CURL_LONG_VALUE = ['--header', '--output', '--user', '--user-agent', '--referer', '--cookie', '--cookie-jar', '--write-out', '--proxy', '--max-time', '--connect-timeout', '--config', '--cacert', '--cert', '--key', '--range', '--retry', '--oauth2-bearer', '--dump-header', '--continue-at'];
+
 /** curl 인자를 읽어 GitHub API로 main을 바꾸는 요청인지 본다. 본문은 JSON이면 읽고, 아니면 모르는 것으로 본다. */
-function curlBlocks(args) {
-  if (args.some((word) => MERGE_GRAPHQL.test(word))) return true;
+function curlBlocks(args, vars = {}) {
   let method = null;
   let upload = false;
   const urls = [];
   const bodies = [];
-  const DATA = ['-d', '--data', '--data-raw', '--data-binary', '--data-ascii', '--data-urlencode', '--json', '-F', '--form', '--form-string'];
-  const VALUED = ['-H', '--header', '-o', '--output', '-u', '--user', '-A', '--user-agent', '-e', '--referer', '-b', '--cookie', '-c', '--cookie-jar', '-w', '--write-out', '-x', '--proxy', '-m', '--max-time', '--connect-timeout', '-K', '--config', '--cacert', '--cert', '--key', '-E', '-r', '--range', '--retry', '-y', '-Y', '-z', '--oauth2-bearer'];
   for (let i = 0; i < args.length; i++) {
     const word = args[i];
-    const methodValue = attached(word, '--request', '-X');
-    if (word === '-X' || word === '--request') {
-      method = args[i + 1] ?? '';
-      i++;
-    } else if (methodValue !== null) {
-      method = methodValue;
-    } else if (DATA.includes(word)) {
-      bodies.push(args[i + 1] ?? '');
-      i++;
-    } else if (DATA.some((option) => option.startsWith('--') && word.startsWith(`${option}=`))) {
-      bodies.push(word.slice(word.indexOf('=') + 1));
-    } else if (/^-d./.test(word)) {
-      bodies.push(word.slice(2));
-    } else if (word === '-T' || word === '--upload-file') {
-      upload = true;
-      i++;
-    } else if (word === '--url') {
-      urls.push(args[i + 1] ?? '');
-      i++;
-    } else if (VALUED.includes(word)) {
-      i++;
-    } else if (!word.startsWith('-')) {
+    const next = () => args[++i] ?? '';
+    if (word.startsWith('--')) {
+      const eq = word.indexOf('=');
+      const name = eq < 0 ? word : word.slice(0, eq);
+      const value = () => (eq < 0 ? next() : word.slice(eq + 1));
+      if (name === '--request') method = value();
+      else if (CURL_DATA.includes(name)) bodies.push(value());
+      else if (name === '--upload-file') {
+        value();
+        upload = true;
+      } else if (name === '--url') urls.push(value());
+      else if (CURL_LONG_VALUE.includes(name) && eq < 0) i++;
+      continue;
+    }
+    const options = shortOptions(word, CURL_SHORT_VALUE);
+    if (!options) {
       urls.push(word);
+      continue;
+    }
+    for (const [flag, attachedValue] of options) {
+      if (attachedValue === undefined) continue;
+      const value = attachedValue ?? next();
+      if (flag === 'X') method = value;
+      else if (flag === 'd' || flag === 'F') bodies.push(value);
+      else if (flag === 'T') upload = true;
     }
   }
   const fields = {};
@@ -715,6 +922,13 @@ function curlBlocks(args) {
     } catch {
       unknownBody = true;
     }
+  }
+  // GraphQL 주소이거나 펼쳐야 아는 주소면 본문의 질의를 본다. 다른 주소의 본문 글(댓글)은 보지 않는다.
+  const graphql = urls.some((url) => isGraphql(url) || /[$`]/.test(url));
+  if (graphql) {
+    if (bodies.some((body) => MERGE_GRAPHQL.test(body))) return true;
+    if (urls.some(isGraphql) && (upload || bodies.some((body) => body.startsWith('@')) || (fields.query !== undefined && graphqlBlocks(fields.query, vars)))) return true;
+    if (urls.some(isGraphql) && bodies.length > 0 && fields.query === undefined) return true;
   }
   const verb = method ?? (upload ? 'PUT' : bodies.length > 0 ? 'POST' : 'GET');
   return urls.some((url) => apiChangesMain(url, verb, fields, unknownBody));
@@ -738,7 +952,7 @@ function otherHttpBlocks(name, args) {
   return urls.some((url) => apiChangesMain(url, verb, {}, true));
 }
 
-function ghMerge(args, env) {
+function ghMerge(args, env, vars) {
   const positionals = [];
   let repo = env.GH_REPO ?? null;
   for (let i = 0; i < args.length; i++) {
@@ -756,7 +970,7 @@ function ghMerge(args, env) {
       positionals.push(word);
     }
     if (positionals[0] === 'api') {
-      return ghApiBlocks(args.slice(i + 1)) ? BLOCK : null;
+      return ghApiBlocks(args.slice(i + 1), vars) ? BLOCK : null;
     }
   }
   if (positionals[0] === 'pr' && positionals[1] === 'merge') {
@@ -768,22 +982,48 @@ function ghMerge(args, env) {
 const DECLARE = new Set(['export', 'declare', 'typeset', 'local', 'readonly']);
 const DYNAMIC = /[$`]/;
 
-/** 셸 명령 하나를 읽어 머지(gh pr merge)면 대상을, main에 넣는 명령이면 block을 돌려준다. 해당 없으면 null. */
-export function analyze(command, { cwd = process.cwd(), readGit = readRef, depth = 0, vars = Object.create(null) } = {}) {
+const SOURCE = new Set(['source', '.']);
+/** 낱말을 셸이 다시 같은 낱말로 읽도록 이어 붙인다. 셸을 거치지 않고 바로 돌리는 명령(find -exec, bisect run)에 쓴다. */
+const quoteJoin = (words) => words.map((word) => (/^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`)).join(' ');
+// 프로세스 치환 낱말(<( ), >( ))의 안쪽.
+const substitution = (word, open) => (word.startsWith(`${open}(`) ? word.slice(2, word.endsWith(')') ? -1 : undefined) : null);
+
+/**
+ * 셸 명령 하나를 읽어 머지(gh pr merge)면 대상을, main에 넣는 명령이면 block을 돌려준다. 해당 없으면 null.
+ * git은 같은 명령 줄에서 앞서 바꾼 브랜치와 push 설정이다. 저장소 상태라 안쪽 명령(bash -c, $( ))과 함께 쓴다.
+ */
+export function analyze(command, { cwd = process.cwd(), readGit = readRef, depth = 0, vars = Object.create(null), git = { branch: undefined, pushConfig: false, remotePush: false } } = {}) {
   // 너무 깊이 겹친 명령과 너무 긴 명령은 낱말로 나누지 않고 거친 검사로 본다(늘 길이에 비례하는 시간에 끝난다).
   if (depth > 4 || command.length > MAX_COMMAND) return roughCheck(command);
   const { commands, inputs, nested, unbalanced } = split(command);
   // 안쪽 명령의 대입은 바깥에 새지 않게 원형 사슬로 잇는다(복사하지 않아 변수가 많아도 빠르다).
-  const state = { cwd, vars: Object.create(vars) };
-  const deeper = (text) => analyze(text, { cwd: state.cwd, readGit, depth: depth + 1, vars: state.vars });
-  // 셸로 이어지는 파이프가 많아도 명령 전체의 거친 검사는 한 번만 한다.
+  const state = { cwd, vars: Object.create(vars), git };
+  const deeper = (text, at = state.cwd) => analyze(text, { cwd: at, readGit, depth: depth + 1, vars: state.vars, git });
   let rough;
   const roughWhole = () => (rough ??= { found: roughCheck(command) }).found;
+  // 셸로 이어지는 파이프는 그 파이프 줄(a | b | sh)과 그 줄이 받는 here-document만 거친 검사로 본다.
+  // 앞의 `git commit -m '... git push origin main ...' &&`까지 보지 않으려는 것이다. 파이프 줄마다 한 번만 본다.
+  const pipelineStart = [];
+  for (const [index, meta] of inputs.entries()) pipelineStart.push(meta.piped && index > 0 ? pipelineStart[index - 1] : index);
+  const pipelineRough = new Map();
+  const roughPipeline = (index) => {
+    const first = pipelineStart[index];
+    if (pipelineRough.has(first)) return pipelineRough.get(first);
+    let last = first;
+    while (last + 1 < inputs.length && pipelineStart[last + 1] === first) last++;
+    const parts = [command.slice(inputs[first].start, inputs[last].end)];
+    for (let k = first; k <= last; k++) parts.push(...inputs[k].stdin);
+    const found = roughCheck(parts.join('\n'));
+    pipelineRough.set(first, found);
+    return found;
+  };
   for (const [index, raw] of commands.entries()) {
     const { stdin, piped } = inputs[index];
-    const { env, scripts, xargs, words } = unwrap(raw);
+    const { env, scripts, chdir, xargs, words } = unwrap(raw);
+    // env -C, sudo -D로 옮긴 폴더. 이 명령에만 쓴다.
+    const here = chdir.reduce((dir, next) => path.resolve(dir, expandHome(next)), state.cwd);
     for (const script of scripts) {
-      const found = deeper(script);
+      const found = deeper(script, here);
       if (found) return found;
     }
     if (words.length === 0) {
@@ -792,6 +1032,14 @@ export function analyze(command, { cwd = process.cwd(), readGit = readRef, depth
     }
     const name = path.basename(words[0]);
     const args = words.slice(1);
+    // `tee >(bash)`처럼 출력을 셸로 보내는 프로세스 치환은 셸로 가는 파이프처럼 본다.
+    for (const word of args) {
+      const inner = substitution(word, '>');
+      if (inner !== null && SHELLS.has(path.basename(inner.trim().split(/\s+/)[0] ?? ''))) {
+        const found = roughPipeline(index);
+        if (found) return found;
+      }
+    }
     // 이름이 펼쳐져야 아는 명령($(echo git), "$GIT")은 git이나 gh일 수 있으니 거친 검사로 본다.
     if (DYNAMIC.test(words[0])) {
       const found = roughCheck(['git', ...args].join(' ')) ?? roughCheck(['gh', ...args].join(' ')) ?? roughCheck(raw.join(' '));
@@ -809,36 +1057,66 @@ export function analyze(command, { cwd = process.cwd(), readGit = readRef, depth
       if (args[0] && args[0] !== '-') state.cwd = path.resolve(state.cwd, expandHome(args[0]));
       continue;
     }
-    if (SHELLS.has(name)) {
-      const flag = args.findIndex((word) => /^-[a-z]*c[a-z]*$/.test(word));
+    if (SHELLS.has(name) || SOURCE.has(name)) {
+      const flag = SHELLS.has(name) ? args.findIndex((word) => /^-[a-z]*c[a-z]*$/.test(word)) : -1;
       if (flag >= 0 && args[flag + 1] !== undefined) {
-        const found = deeper(args[flag + 1]);
+        const found = deeper(args[flag + 1], here);
         if (found) return found;
         continue;
       }
-      // -c가 없는 셸은 표준 입력에서 명령을 읽는다. here-document와 here-string 본문은 명령으로 보고,
-      // 파이프로 받는 글은 어디서 오는지 다 알 수 없으니 명령 전체를 거친 검사로 본다.
+      // `bash <(curl ...)`, `source <(...)`는 안쪽 출력을 명령으로 읽는다. 출력은 알 수 없으니 안쪽 글을 거친 검사로 본다.
+      for (const word of args) {
+        const inner = substitution(word, '<');
+        const found = inner === null ? null : roughCheck(inner);
+        if (found) return found;
+      }
+      // -c가 없는 셸(과 `. /dev/stdin`)은 표준 입력에서 명령을 읽는다. here-document와 here-string 본문은 명령으로 보고,
+      // 파이프로 받는 글은 어디서 오는지 다 알 수 없으니 그 파이프 줄을 거친 검사로 본다.
       for (const text of stdin) {
-        const found = deeper(text);
+        const found = deeper(text, here);
         if (found) return found;
       }
       if (piped) {
-        const found = roughWhole();
+        const found = roughPipeline(index);
         if (found) return found;
       }
       continue;
     }
     if (name === 'eval') {
-      const found = deeper(args.join(' '));
+      const found = deeper(args.join(' '), here);
       if (found) return found;
       continue;
     }
-    if (name === 'git' && gitBlocks(args, env, state, readGit, xargs)) return BLOCK;
+    // trap '명령' EXIT는 나중에 그 명령을 돌린다.
+    if (name === 'trap') {
+      let k = 0;
+      while (k < args.length && ['--', '-l', '-p', '-lp', '-pl'].includes(args[k])) k++;
+      const action = args[k];
+      const found = action === undefined || action === '-' ? null : deeper(action, here);
+      if (found) return found;
+      continue;
+    }
+    // find ... -exec 명령 {} \; 의 명령. {}는 찾은 파일 이름이라 펼쳐야 아는 낱말로 남는다.
+    if (name === 'find') {
+      for (let k = 0; k < args.length; k++) {
+        if (!['-exec', '-execdir', '-ok', '-okdir'].includes(args[k])) continue;
+        let stop = k + 1;
+        while (stop < args.length && args[stop] !== ';' && args[stop] !== '+') stop++;
+        const found = deeper(quoteJoin(args.slice(k + 1, stop)), here);
+        if (found) return found;
+        k = stop;
+      }
+      continue;
+    }
+    if (name === 'git') {
+      const found = gitCommand(args, env, state, readGit, xargs, here, deeper);
+      if (found) return found;
+    }
     if (name === 'gh') {
-      const found = ghMerge(args, env);
+      const found = ghMerge(args, env, state.vars);
       if (found) return xargs ? BLOCK : found;
     }
-    if (name === 'curl' && curlBlocks(args)) return BLOCK;
+    if (name === 'curl' && curlBlocks(args, state.vars)) return BLOCK;
     if (['wget', 'http', 'https', 'xh', 'xhs'].includes(name) && otherHttpBlocks(name, args)) return BLOCK;
   }
   for (const inner of nested) {
@@ -846,6 +1124,51 @@ export function analyze(command, { cwd = process.cwd(), readGit = readRef, depth
     if (found) return found;
   }
   return unbalanced ? roughWhole() : null;
+}
+
+/**
+ * git 명령 하나를 본다. 브랜치를 바꾸거나(checkout, switch, branch -m) push 설정을 바꾸면(config, branch -u) state.git에 적고,
+ * 다른 명령을 돌리는 하위 명령(submodule foreach, rebase --exec, bisect run)은 그 명령을 deeper로 본다. 그 밖에는 gitBlocks다.
+ */
+function gitCommand(args, env, state, readGit, xargs, cwd, deeper) {
+  const { sub, rest } = gitGlobal(args, cwd);
+  if (sub === 'checkout' || sub === 'switch') {
+    const target = switchTarget(sub, rest, state.vars);
+    if (target !== undefined) state.git.branch = target;
+  } else if (sub === 'branch') {
+    const positionals = rest.filter((word) => !word.startsWith('-'));
+    if (rest.some((word) => ['-m', '-M', '--move', '-c', '-C', '--copy'].includes(word))) {
+      // `git branch -M main`은 지금 브랜치 이름을 main으로 바꾼다. 다른 브랜치를 바꾸는 꼴은 알 수 없다고 본다.
+      if (rest.some((word) => ['-m', '-M', '--move'].includes(word))) {
+        const name = positionals.length === 1 ? resolveDynamic(positionals[0], state.vars, () => null) : null;
+        state.git.branch = name === null ? UNKNOWN_BRANCH : { name, created: true };
+      }
+    } else if (rest.some((word) => /^(?:-u|--set-upstream-to(?:=.*)?|--track(?:=.*)?|-t)$/.test(word) || /^-u./.test(word))) {
+      state.git.pushConfig = true;
+    }
+  } else if (sub === 'config') {
+    const writes = configWritesPush(rest);
+    if (writes.push) state.git.pushConfig = true;
+    if (writes.remotePush) state.git.remotePush = true;
+  } else if (sub === 'symbolic-ref' && rest.filter((word) => !word.startsWith('-')).length >= 2) {
+    state.git.branch = UNKNOWN_BRANCH;
+  } else if (sub === 'submodule' && rest.includes('foreach')) {
+    const after = rest.slice(rest.indexOf('foreach') + 1);
+    while (after[0]?.startsWith('-')) after.shift();
+    const found = deeper(after.join(' '), cwd);
+    if (found) return found;
+  } else if (sub === 'rebase') {
+    for (let k = 0; k < rest.length; k++) {
+      const word = rest[k];
+      const script = word === '--exec' || word === '-x' ? rest[++k] : word.startsWith('--exec=') ? word.slice(7) : /^-x./.test(word) ? word.slice(2) : null;
+      const found = script ? deeper(script, cwd) : null;
+      if (found) return found;
+    }
+  } else if (sub === 'bisect' && rest[0] === 'run') {
+    const found = deeper(quoteJoin(rest.slice(1)), cwd);
+    if (found) return found;
+  }
+  return gitBlocks(args, env, state, readGit, xargs, cwd);
 }
 
 /**
@@ -862,8 +1185,16 @@ export function mergeCommand(raw, options = {}) {
   const command = input?.tool_input?.command;
   if (typeof command !== 'string') return null;
   const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : process.cwd();
+  // 같은 질문은 한 번만 묻고, 묻는 수에 한도를 둔다. `git push;`를 수천 번 이은 명령도 git을 수천 번 띄우지 않는다.
+  const readGit = options.readGit ?? readRef;
+  const answers = new Map();
+  const cachedRead = (dir, pre, env, ref) => {
+    const key = JSON.stringify([dir, pre, env, ref]);
+    if (!answers.has(key)) answers.set(key, answers.size < MAX_GIT_READS ? readGit(dir, pre, env, ref) : null);
+    return answers.get(key);
+  };
   try {
-    return analyze(command, { cwd, ...options });
+    return analyze(command, { cwd, ...options, readGit: cachedRead });
   } catch (error) {
     process.stderr.write(`merge-guard: 명령을 읽다가 오류가 나서 거친 검사로 본다: ${error?.message ?? error}\n`);
     return roughCheck(command);
@@ -903,7 +1234,7 @@ function main() {
     merge = mergeCommand(readFileSync(0, 'utf8'));
     if (!merge) return 0;
     if (merge.block) {
-      process.stderr.write('사람이 머지한다. 에이전트는 main에 넣지 않는다. 브랜치에 푸시하려던 것이면 대상을 $변수나 {a,b} 없이 브랜치 이름 그대로 적는다.\n');
+      process.stderr.write(`${merge.hint ?? '사람이 머지한다. 에이전트는 main에 넣지 않는다. 브랜치에 푸시하려던 것이면 대상을 $변수나 {a,b} 없이 브랜치 이름 그대로 적는다.'}\n`);
       return 2;
     }
     const args = ['pr', 'view', ...(merge.target ? [merge.target] : []), ...(merge.repo ? ['-R', merge.repo] : []), '--json', 'statusCheckRollup,files,headRefOid,comments'];

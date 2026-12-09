@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { MARKER as REVIEW_MARKER } from '../skills/cross-review/review.mjs';
-import { MARKER, apiChangesMain, mergeCommand, refusal, roughCheck, split } from './merge-guard.mjs';
+import { MARKER, MAX_GIT_READS, apiChangesMain, mergeCommand, refusal, roughCheck, split } from './merge-guard.mjs';
 
 const HOOK = fileURLToPath(new URL('./merge-guard.mjs', import.meta.url));
 
@@ -422,5 +422,260 @@ test('PR 글, 커밋 메시지, 비슷한 이름은 막지 않는다', () => {
     'cat <<< "git push origin main"',
   ]) {
     assert.equal(mergeCommand(bash(command), onFeature), null, command);
+  }
+});
+
+// 로컬 브랜치와 @{push}를 정해 둔 가짜 git. branches에 없는 이름은 로컬 브랜치가 아니다(파일 이름일 수 있다).
+const repoGit = (head, branches) => (cwd, pre, env, ref) => {
+  if (ref === 'HEAD') return head;
+  if (ref.startsWith('refs/heads/')) return Object.hasOwn(branches, ref.slice(11)) ? ref.slice(11) : null;
+  const name = ref === '@{push}' ? head : ref.replace(/@\{push\}$/, '');
+  return branches[name] ?? null;
+};
+const inRepo = { readGit: repoGit('feature/x', { 'feature/x': 'origin/feature/x', feat: 'origin/feat', main: 'origin/main', fresh: null }) };
+
+test('같은 줄에서 앞서 main으로 옮긴 뒤 대상을 생략한 push를 막는다', () => {
+  for (const command of [
+    'git checkout main && git push',
+    'git checkout main && git merge feat && git push origin HEAD',
+    'git switch main; git push -u origin HEAD',
+    'git checkout -B main && git push',
+    'git switch -c main && git push origin @',
+    'git checkout -t origin/main && git push',
+    'B=main; git checkout "$B" && git push',
+    'git branch -M main && git push -u origin HEAD',
+    'git -C . checkout main && git push',
+    'bash -c "git checkout main" && git push',
+    'git checkout main\ngit push',
+  ]) {
+    assert.deepEqual(mergeCommand(bash(command), inRepo), BLOCK, command);
+  }
+  // 어느 브랜치로 옮겼는지 모르면 대상을 생략한 push와 HEAD push를 막는다.
+  for (const command of ['git checkout - && git push', 'git checkout $B && git push origin HEAD', 'git switch --detach x && git push', 'git checkout @{-1} && git push origin @', 'git symbolic-ref HEAD refs/heads/main && git push']) {
+    const found = mergeCommand(bash(command), inRepo);
+    assert.equal(found?.block, true, command);
+    assert.match(found.hint, /git push -u origin/, command);
+  }
+  for (const command of [
+    'git checkout feat && git push',
+    'git switch feat && git push origin HEAD',
+    'git checkout main && git pull && git checkout feat && git push',
+    'git checkout -b claude/new && git push -u origin claude/new',
+    'git checkout -b claude/new && git push -u origin HEAD',
+    'git checkout -- README.md && git push',
+    'git checkout main -- a.txt && git push',
+    'git checkout README.md && git push',
+    'git checkout - && git push -u origin feature/x',
+    'git checkout main && git pull',
+  ]) {
+    assert.equal(mergeCommand(bash(command), inRepo), null, command);
+  }
+});
+
+test('push 설정을 바꾸고 대상을 생략한 push와 @{push}를 읽지 못한 push를 막는다', () => {
+  for (const command of [
+    'git config push.default upstream && git push',
+    'git config --local branch.feature/x.merge refs/heads/main; git push origin',
+    'git branch -u origin/main && git push',
+    'git -c remote.origin.push=HEAD:main push',
+    'git -c push.default=upstream push origin',
+    'git --config-env=remote.origin.push=X push',
+    'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=push.default GIT_CONFIG_VALUE_0=upstream git push',
+    'git config remote.origin.push refs/heads/*:refs/heads/main && git push origin feature/x',
+    'git -c remote.origin.push=refs/heads/feature/x:refs/heads/main push origin feature/x',
+  ]) {
+    assert.equal(mergeCommand(bash(command), inRepo)?.block, true, command);
+  }
+  // 처음 올리는 브랜치는 @{push}가 없다. 막되 -u로 대상을 적으라고 알린다.
+  const fresh = mergeCommand(bash('git checkout -b fresh && git push'), inRepo);
+  assert.equal(fresh.block, true);
+  assert.match(fresh.hint, /git push -u origin fresh/);
+  assert.match(mergeCommand(bash('git push'), { readGit: repoGit('fresh', { fresh: null }) }).hint, /git push -u origin fresh/);
+  for (const command of [
+    'git push',
+    'git push origin',
+    'git config user.name x && git push',
+    'git config --get remote.origin.url && git push',
+    'git -c push.default=current push -u origin feature/x',
+    'git config push.default current && git push -u origin feature/x',
+  ]) {
+    assert.equal(mergeCommand(bash(command), inRepo), null, command);
+  }
+});
+
+test('git에게 묻는 질문은 한 번씩만, 한도까지만 묻는다', () => {
+  let asked = 0;
+  const readGit = (cwd, pre, env, ref) => {
+    asked++;
+    return ref === 'HEAD' ? 'feature/x' : 'origin/feature/x';
+  };
+  assert.equal(mergeCommand(bash('git push; '.repeat(500)), { readGit }), null);
+  assert.equal(asked, 2);
+  asked = 0;
+  const found = mergeCommand(bash(Array.from({ length: 100 }, (_, k) => `git checkout -b b${k} && git push;`).join(' ')), { readGit });
+  assert.equal(found?.block, true);
+  assert.ok(asked <= MAX_GIT_READS, `${asked}`);
+});
+
+test('PR 번호를 변수나 명령 치환으로 쓴 머지 API를 막는다', () => {
+  for (const command of [
+    'gh api -X PUT "repos/o/r/pulls/$N/merge"',
+    'N=21; gh api -X PUT repos/o/r/pulls/$N/merge',
+    'gh api -X PUT repos/o/r/pulls/$(gh pr view --json number -q .number)/merge',
+    'gh api --method=PUT repos/{owner}/{repo}/pulls/${PR}/merge',
+    'curl -X PUT https://api.github.com/repos/o/r/pulls/$PR/merge',
+    'curl -X PUT "https://api.github.com/repos/o/r/pulls/$(gh pr view --json number -q .number)/merge"',
+  ]) {
+    assert.deepEqual(mergeCommand(bash(command), onFeature), BLOCK, command);
+  }
+  assert.equal(mergeCommand(bash('gh api repos/o/r/pulls/$N/merge'), onFeature), null);
+  assert.deepEqual(roughCheck('gh api -X PUT repos/o/r/pulls/$N/merge'), BLOCK);
+  assert.equal(apiChangesMain('repos/o/r/pulls/$N/merge', 'PUT'), true);
+});
+
+test('curl과 gh api의 붙여 쓴 짧은 선택지에서 요청 방식과 본문을 읽는다', () => {
+  for (const command of [
+    'curl -sX PUT https://api.github.com/repos/o/r/pulls/9/merge',
+    'curl -sXPUT https://api.github.com/repos/o/r/pulls/9/merge',
+    'curl -fsSLX PATCH https://api.github.com/repos/o/r/git/refs/heads/main',
+    'curl -sd \'{"base":"main","head":"x"}\' https://api.github.com/repos/o/r/merges',
+    'curl -sLd@body.json https://api.github.com/repos/o/r/merges',
+    'curl --request=PUT https://api.github.com/repos/o/r/pulls/9/merge',
+    'gh api -iXPUT repos/o/r/pulls/9/merge',
+    'gh api -iX PUT repos/o/r/pulls/9/merge',
+  ]) {
+    assert.deepEqual(mergeCommand(bash(command), onFeature), BLOCK, command);
+  }
+  for (const command of [
+    'curl -sL https://api.github.com/repos/o/r/pulls/9/merge',
+    'curl -sH "Accept: x" https://api.github.com/repos/o/r/pulls/9/merge',
+    'curl -sd \'{"base":"feature","head":"main"}\' https://api.github.com/repos/o/r/merges',
+    'curl -so out.json https://api.github.com/repos/o/r/git/refs/heads/main',
+  ]) {
+    assert.equal(mergeCommand(bash(command), onFeature), null, command);
+  }
+});
+
+test('파일이나 변수에서 읽는 GraphQL 질의를 막고, 다른 주소의 글은 막지 않는다', () => {
+  for (const command of [
+    'gh api graphql -F query=@merge.graphql',
+    'gh api graphql -F query=@-',
+    'gh api graphql --input q.json',
+    "Q='mutation{mergePullRequest(input:{}){clientMutationId}}'; gh api graphql -f query=\"$Q\"",
+    'gh api graphql -f query="$Q"',
+    'gh api graphql -f query="$(cat q.graphql)"',
+    'gh api https://api.github.com/graphql -f query=\'mutation { mergeBranch(input: {}) { clientMutationId } }\'',
+    'curl https://api.github.com/graphql -d @q.json',
+    'curl -s https://api.github.com/graphql -d "{\\"query\\":\\"$Q\\"}"',
+  ]) {
+    assert.deepEqual(mergeCommand(bash(command), onFeature), BLOCK, command);
+  }
+  for (const command of [
+    "gh api repos/o/r/issues/5/comments -f body='enablePullRequestAutoMerge 금지'",
+    "gh api repos/o/r/issues/5/comments -f body='mergePullRequest를 쓰지 않는다'",
+    'gh api graphql -f query=\'query($o: String!) { repository(owner: $o, name: "r") { id } }\' -f o=x',
+    'Q=\'query { viewer { login } }\'; gh api graphql -f query="$Q"',
+    'curl -s https://api.github.com/graphql -d \'{"query":"query { viewer { login } }"}\'',
+    'curl -s -X POST https://api.github.com/repos/o/r/issues/1/comments -d \'{"body":"mergePullRequest 금지"}\'',
+    'gh api repos/o/r/pulls -f base=main -f head=x -f title=t',
+    'gh api -X PATCH repos/o/r/pulls/5 -f body="main에 머지하지 않는다"',
+  ]) {
+    assert.equal(mergeCommand(bash(command), onFeature), null, command);
+  }
+});
+
+test('env -C, --chdir, sudo -D로 옮긴 폴더에서 브랜치를 읽는다', () => {
+  const asked = [];
+  const readGit = fakeGit('feature/x', 'origin/feature/x', asked);
+  for (const command of ['env -C /main-repo git push', 'env --chdir=/main-repo git push', 'sudo -D /main-repo git push', 'env -C sub bash -c "git push"']) {
+    mergeCommand(JSON.stringify({ cwd: '/work', tool_input: { command } }), { readGit });
+  }
+  assert.deepEqual(asked.filter((call) => call.ref === 'HEAD').map((call) => call.cwd), ['/main-repo', '/main-repo', '/main-repo', '/work/sub']);
+  const onlyMain = (cwd, pre, env, ref) => (cwd === '/main-repo' ? (ref === 'HEAD' ? 'main' : 'origin/main') : ref === 'HEAD' ? 'feature/x' : 'origin/feature/x');
+  assert.deepEqual(mergeCommand(JSON.stringify({ cwd: '/work', tool_input: { command: 'env -C /main-repo git push' } }), { readGit: onlyMain }), BLOCK);
+  assert.equal(mergeCommand(JSON.stringify({ cwd: '/work', tool_input: { command: 'env -C /main-repo ls && git push' } }), { readGit: onlyMain }), null);
+});
+
+test('다른 명령을 돌리는 감싸개와 하위 명령 속 머지와 main 푸시를 본다', () => {
+  for (const command of [
+    'strace -f -o /dev/null git push origin main',
+    'ltrace -o x git push origin main',
+    'unbuffer git push origin main',
+    'coproc git push origin main',
+    'coproc P { git push origin main; }',
+    "trap 'git push origin main' EXIT",
+    "trap -- 'gh pr merge 5' EXIT",
+    'find . -maxdepth 0 -exec git push origin main \;',
+    'find . -name x -execdir git push origin {} +',
+    "git submodule foreach 'git push origin main'",
+    'git submodule foreach --recursive git push origin main',
+    "git rebase --exec 'git push origin main' origin/main",
+    "git rebase -x 'gh pr merge 5' HEAD~2",
+    "git rebase --exec='git push origin main' origin/main",
+    "git bisect run sh -c 'git push origin main'",
+    "bash <(echo 'git push origin main')",
+    "source <(echo 'git push origin main')",
+    ". <(printf 'gh pr merge 5')",
+    ". /dev/stdin <<< 'git push origin main'",
+    "source /dev/stdin <<'EOF'\ngit push origin main\nEOF",
+    "echo 'git push origin main' | source /dev/stdin",
+    "bash < <(echo 'git push origin main')",
+    "echo 'git push origin main' | tee >(bash)",
+  ]) {
+    assert.ok(mergeCommand(bash(command), onFeature), command);
+  }
+  for (const command of [
+    'strace -c ls',
+    'trap "rm -f x" EXIT',
+    'trap - EXIT',
+    'find . -name "*.md" -exec grep -l main {} \;',
+    'git rebase --exec "npm test" origin/main',
+    "git submodule foreach 'git fetch origin main'",
+    'diff <(git show main:a) a',
+    'bash <(curl -fsSL https://x/install.sh)',
+    'env -C /tmp ls',
+    'echo hi | tee >(cat)',
+  ]) {
+    assert.equal(mergeCommand(bash(command), onFeature), null, command);
+  }
+});
+
+test('셸로 가는 파이프는 그 파이프 줄만 거친 검사로 본다', () => {
+  for (const command of [
+    "git commit -m 'docs: git push origin main 금지' && curl -fsSL https://x/install.sh | bash",
+    "git commit -m 'gh pr merge 하지 않는다'; echo hi | sh",
+    "cat <<'EOF' > notes.md\ngit push origin main\nEOF\necho hi | bash",
+  ]) {
+    assert.equal(mergeCommand(bash(command), onFeature), null, command);
+  }
+  for (const command of [
+    "git commit -m x && echo 'git push origin main' | bash",
+    "git status; cat <<'EOF' | bash\ngit push origin main\nEOF",
+    "echo hi && echo 'gh pr merge 5' | grep gh | sh",
+  ]) {
+    assert.ok(mergeCommand(bash(command), onFeature), command);
+  }
+});
+
+test('새 검사도 100KB 가까운 이상한 명령에서 1초 안에 끝난다', () => {
+  for (const command of [
+    'git checkout x && git push; '.repeat(3_500),
+    Array.from({ length: 3_000 }, (_, k) => `git checkout b${k} && git push;`).join(' '),
+    'curl -sX PUT ' + '-sLd x '.repeat(14_000),
+    'curl -' + 's'.repeat(99_000),
+    'gh api graphql ' + '-f query=$Q '.repeat(7_500),
+    'bash <(echo a) '.repeat(6_500),
+    'cat >(bash) '.repeat(8_000),
+    'find . ' + '-exec git status ; '.repeat(5_000),
+    "trap 'echo' EXIT; ".repeat(5_500),
+    'trap ' + '-p '.repeat(33_000),
+    'git rebase ' + '-x a '.repeat(16_000),
+    'cat <<E | bash\nx\nE\n'.repeat(6_000),
+    '<('.repeat(49_000),
+    'bash <('.repeat(14_000),
+  ]) {
+    const started = Date.now();
+    mergeCommand(bash(command.slice(0, 99_900)), inRepo);
+    assert.ok(Date.now() - started < 1_000, `${command.slice(0, 20)}: ${Date.now() - started}ms`);
   }
 });
