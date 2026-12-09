@@ -16,7 +16,8 @@ concurrency:
 
 jobs:
   check:
-    if: github.repository == 'pbs3839-afk/garlic'
+    # 새 판을 올린 뒤 사람이 저장소 변수 GARLIC_UPTIME 을 on 으로 켜야 돈다(docs/deploy.md "서버가 멈추면 알린다").
+    if: github.repository == 'pbs3839-afk/garlic' && vars.GARLIC_UPTIME == 'on'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

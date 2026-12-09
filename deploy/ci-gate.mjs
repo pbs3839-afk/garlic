@@ -17,25 +17,31 @@ function newer(candidate, current) {
   return candidateId > currentId;
 }
 
-let body;
+// deploy/ship.sh 는 검사 이름마다 읽은 응답을 배열로 묶어 보낸다. 응답 하나만 와도 받는다.
+let bodies;
 try {
-  body = JSON.parse(readFileSync(0, 'utf8'));
+  const input = JSON.parse(readFileSync(0, 'utf8'));
+  bodies = Array.isArray(input) ? input : [input];
 } catch {
   fail(['CI 응답을 읽지 못했다.']);
 }
 
-if (
-  body === null ||
-  typeof body !== 'object' ||
-  Array.isArray(body) ||
-  !Array.isArray(body.check_runs) ||
-  typeof body.total_count !== 'number'
-) {
-  fail(['CI 응답을 읽지 못했다.']);
-}
-
-if (body.check_runs.length < body.total_count) {
-  fail(['CI 목록이 잘려 판단을 멈춘다.']);
+const body = { total_count: 0, check_runs: [] };
+for (const part of bodies) {
+  if (
+    part === null ||
+    typeof part !== 'object' ||
+    Array.isArray(part) ||
+    !Array.isArray(part.check_runs) ||
+    typeof part.total_count !== 'number'
+  ) {
+    fail(['CI 응답을 읽지 못했다.']);
+  }
+  if (part.check_runs.length < part.total_count) {
+    fail(['CI 목록이 잘려 판단을 멈춘다.']);
+  }
+  body.total_count += part.total_count;
+  body.check_runs.push(...part.check_runs);
 }
 
 const latest = new Map();

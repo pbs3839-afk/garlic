@@ -117,14 +117,20 @@ export async function run({ env, fetch, wait, log, now, mcpJson, probeOptions = 
   return announced ? 0 : 1;
 }
 
+// 이 스크립트가 예상하지 못한 예외로 죽으면 health 스텝을 실패로 두지 않는다. 실패는 "멈췄다고 알렸다"는 뜻이라서다.
+// 대신 실행 화면에 오류 표시만 남긴다.
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const code = await run({
-    env: process.env,
-    fetch: globalThis.fetch,
-    wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
-    log: (line) => console.log(line),
-    now: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
-    mcpJson: readFileSync(new URL('../.mcp.json', import.meta.url), 'utf8'),
-  });
-  process.exitCode = code;
+  try {
+    process.exitCode = await run({
+      env: process.env,
+      fetch: globalThis.fetch,
+      wait: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      log: (line) => console.log(line),
+      now: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
+      mcpJson: readFileSync(new URL('../.mcp.json', import.meta.url), 'utf8'),
+    });
+  } catch (error) {
+    console.log(`::error::가동 확인 스크립트가 끝까지 가지 못했다: ${error instanceof Error ? error.message : String(error)}`);
+    process.exitCode = 0;
+  }
 }

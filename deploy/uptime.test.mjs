@@ -1,8 +1,14 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
 import { STEP, healthUrl, message, previousState, probe, run } from './uptime.mjs';
 
+const DIR = path.dirname(fileURLToPath(import.meta.url));
+const REPO = path.resolve(DIR, '..');
 const MCP = JSON.stringify({ mcpServers: { garlic: { type: 'http', url: 'https://garlic.example/p/garlic/mcp' } } });
 const HOOK = 'https://discord.com/api/webhooks/1/abc';
 const NOW = '2026-12-09T00:00:00Z';
@@ -135,4 +141,24 @@ test('직전 실행을 읽지 못하면 멈췄을 때만 알린다', async () =>
   const up = fakeFetch({ health: [200], runsStatus: 403 });
   assert.equal(await run(context(up.fetch).options), 0);
   assert.equal(posts(up.calls).length, 0);
+});
+
+test('저장소의 .mcp.json 에서 상태 주소를 만들 수 있다', () => {
+  assert.match(healthUrl(fs.readFileSync(path.join(REPO, '.mcp.json'), 'utf8')), /^https:\/\/[^/]+\/healthz$/);
+});
+
+test('워크플로의 스텝 이름이 직전 상태를 읽는 이름과 같고, 변수를 켜야 돈다', () => {
+  const yml = fs.readFileSync(path.join(REPO, '.github/workflows/uptime.yml'), 'utf8');
+  assert.match(yml, new RegExp(`^      - name: ${STEP}\\n        run: node deploy/uptime\\.mjs$`, 'm'));
+  assert.match(yml, /vars\.GARLIC_UPTIME == 'on'/);
+});
+
+test('예상하지 못한 예외로 죽어도 health 스텝을 실패로 두지 않는다', () => {
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    JSON.parse = () => { throw new Error('부러뜨린 JSON'); };
+    process.argv[1] = ${JSON.stringify(path.join(DIR, 'uptime.mjs'))};
+    await import(${JSON.stringify(path.join(DIR, 'uptime.mjs'))});
+  `], { encoding: 'utf8', env: { PATH: process.env.PATH, GH_TOKEN: 't', GITHUB_REPOSITORY: 'o/r' }, timeout: 120_000 });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /::error::가동 확인 스크립트가 끝까지 가지 못했다: 부러뜨린 JSON/);
 });

@@ -145,6 +145,20 @@ test('CI 응답이 JSON 이 아니거나 형식이 아니면 멈춘다', () => {
   assertRefusal({ total_count: 0, check_runs: null }, ['CI 응답을 읽지 못했다.']);
 });
 
+test('검사 이름마다 읽은 응답을 묶어 판단하고, 하나라도 잘렸으면 멈춘다', () => {
+  const [hooks, server, web] = passed().check_runs;
+  const part = (run) => ({ total_count: 1, check_runs: [run] });
+  assert.equal(runGate([part(hooks), part(server), part(web)]).status, 0);
+  assertRefusal([part(hooks), part(server), { total_count: 2, check_runs: [web] }], ['CI 목록이 잘려 판단을 멈춘다.']);
+  assertRefusal([part(hooks), part(server), null], ['CI 응답을 읽지 못했다.']);
+});
+
+test('ship.sh 가 읽는 검사 이름이 ci-gate 가 보는 이름과 같다', () => {
+  const ship = fs.readFileSync(SHIP, 'utf8');
+  assert.match(ship, /for name in hooks server web; do/);
+  assert.match(fs.readFileSync(GATE, 'utf8'), /const REQUIRED = \['hooks', 'server', 'web'\];/);
+});
+
 test('필요한 검사 이름은 test.yml 의 잡 이름이다', () => {
   const yml = fs.readFileSync(path.join(REPO, '.github/workflows/test.yml'), 'utf8');
   for (const name of ['hooks', 'server', 'web']) {
@@ -222,7 +236,9 @@ test('CI가 통과하지 않으면 y 를 눌러도 묶음을 만들지 않는다
   assert.match(run.result.stderr, /hooks: 실패/);
   assert.doesNotMatch(run.result.stdout, /이 판을 올리려면/);
   assert.match(run.ghLog, new RegExp(`cwd=${REPO}`));
-  assert.match(run.ghLog, /repos\/\{owner\}\/\{repo\}\/commits\/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\/check-runs\?filter=latest&per_page=100/);
+  for (const name of ['hooks', 'server', 'web']) {
+    assert.match(run.ghLog, new RegExp(`repos/\\{owner\\}/\\{repo\\}/commits/${SHA}/check-runs\\?check_name=${name}&filter=latest&per_page=100`));
+  }
 });
 
 test('CI가 통과하면 확인을 묻고, n 이면 올리지 않는다', () => {
