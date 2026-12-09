@@ -79,7 +79,9 @@ test('Grok은 같은 질문을 인자로 받고 읽기 도구만 쓰며, MCP·�
   assert.ok(after('--model', GROK_MODEL));
   assert.match(GROK_MODEL, /^grok-/);
   for (const tool of ['Edit', 'Bash', 'MCPTool', 'WebFetch', 'WebSearch']) assert.ok(after('--deny', tool), tool);
-  for (const name of ['GROK_CLAUDE_MCPS_ENABLED', 'GROK_CURSOR_MCPS_ENABLED', 'GROK_CLAUDE_HOOKS_ENABLED', 'GROK_CURSOR_HOOKS_ENABLED', 'GROK_CLAUDE_AGENTS_ENABLED', 'GROK_WRITE_FILE']) assert.equal(grok.env[name], '0', name);
+  for (const tool of ['Read', 'Grep']) assert.ok(after('--allow', tool), tool);
+  for (const flag of ['--disable-web-search', '--no-subagents', '--no-memory', '--no-auto-update']) assert.ok(grok.args.includes(flag), flag);
+  for (const name of ['GROK_CLAUDE_MCPS_ENABLED', 'GROK_CURSOR_MCPS_ENABLED', 'GROK_CLAUDE_HOOKS_ENABLED', 'GROK_CURSOR_HOOKS_ENABLED', 'GROK_CLAUDE_AGENTS_ENABLED', 'GROK_WRITE_FILE', 'GROK_SUBAGENTS']) assert.equal(grok.env[name], '0', name);
 
   const long = reviewers('가'.repeat(400_000), '/tmp/out.md')[2];
   assert.match(long.skip, /grok은 프롬프트를 인자로 받고/);

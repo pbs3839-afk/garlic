@@ -195,7 +195,7 @@ export function report({ head, results, cut }) {
     '같은 질문을 여러 회사의 모델에게 보내 받은 리뷰다. 지적마다 맞는지 따져서 고치거나, 고치지 않는 이유를 답글로 남긴다.',
   ];
   if (cut) lines.push('', `diff가 ${DIFF_LIMIT}자를 넘어 앞부분만 리뷰했다. 전체를 리뷰하지 못했다. PR을 작게 나눠 다시 돌린다. 머지는 사람이 한다.`);
-  else if (quota) lines.push('', '한도 예외: 다른 회사 리뷰어(Gemini, Codex, 깔려 있으면 Grok)가 모두 사용량 한도로 리뷰하지 못해서, 이번에는 Claude 리뷰를 머지 조건에 셌다. 한도가 풀리면 다시 돌려 다른 회사 리뷰를 받는 것이 낫다.');
+  else if (quota) lines.push('', '한도 예외: 다른 회사 리뷰어(Gemini, Codex, 깔려 있고 켜져 있으면 Grok)가 모두 사용량 한도로 리뷰하지 못해서, 이번에는 Claude 리뷰를 머지 조건에 셌다. 한도가 풀리면 다시 돌려 다른 회사 리뷰를 받는 것이 낫다.');
   else if (ok === 0 && results.some(reviewed)) lines.push('', 'Claude의 리뷰는 덧붙이는 리뷰라 머지 조건에 세지 않는다. 사람이 머지하려면 다른 회사 리뷰어(Gemini, Codex, Grok) 가운데 하나의 리뷰가 있어야 한다. 그들이 모두 사용량 한도로만 실패했을 때는 Claude 리뷰를 센다.');
   for (const result of results) {
     lines.push('', `### ${result.name}`, '', section(result));
@@ -300,7 +300,7 @@ async function main() {
     grok.skip ??= grokOff(process.env, onPath('grok'));
     if (!grok.skip) {
       spawnSync('git', ['worktree', 'prune']);
-      const added = spawnSync('git', ['worktree', 'add', '--detach', '--quiet', grokCopy, 'HEAD'], { encoding: 'utf8' });
+      const added = spawnSync('git', ['worktree', 'add', '--detach', '--quiet', grokCopy, head], { encoding: 'utf8' });
       if (added.status !== 0) grok.skip = `Grok을 돌릴 임시 폴더를 만들지 못해 건너뛰었다: ${added.stderr.trim()}`;
     }
     const results = await Promise.all(list.map((reviewer) => run(reviewer)));
