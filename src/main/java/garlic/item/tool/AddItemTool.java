@@ -49,11 +49,7 @@ public class AddItemTool {
 	}
 
 	@McpTool(name = "add_item",
-			description = "팀이 알아야 할 사실이나 결정 하나를 넣는다. 한 항목에는 하나만 담는다. "
-					+ "결정, 규칙, 파트 간 약속처럼 승인이 필요한 종류는 " + ItemStatus.REVIEW
-					+ "(검토 필요)로 들어가고, 사람이 승인해야 팀이 따른다. "
-					+ "기존 항목을 바꾸려면 고치지 말고 replaces에 그 번호를 적어 새 항목을 넣는다. "
-					+ "토큰이나 비밀번호는 넣지 않는다.",
+			description = "팀이 알아야 할 사실이나 결정 하나를 넣는다. 결정, 규칙, 약속 같은 종류는 사람이 승인해야 따른다. 기존 항목을 바꾸려면 replaces에 그 번호를 적는다. 토큰이나 비밀번호는 넣지 않는다.",
 			annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false,
 					idempotentHint = false, openWorldHint = false))
 	public CallToolResult addItem(McpSyncRequestContext context,

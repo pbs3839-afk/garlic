@@ -63,12 +63,7 @@ public class LogWorkTool {
 	}
 
 	@McpTool(name = "log_work",
-			description = "작업을 끝낸 뒤 부른다. 무엇을 바꿨는지와 근거로 쓴 항목을 남긴다. "
-					+ "이어받을 역할이 있으면 next_role과 handoff_note를 같이 적는다. 그 역할의 에이전트가 다음에 넘겨받는다. "
-					+ "branch를 적으면 그 브랜치에 등록한 내 작업 중 표시가 풀린다. 작업을 이어서 할 것이면 keep_claim을 true로 적는다. "
-					+ "작업 기록은 고치거나 지울 수 없다. 틀렸으면 새 기록을 남긴다. 토큰이나 비밀번호는 넣지 않는다. "
-					+ "할 일을 하던 중이면 task_id에 그 번호를 적고, PR을 올렸으면 pr에 그 번호를 같이 적는다. "
-					+ "할 일은 사람이 화면에서 끝낸다(Garlic 서버를 만드는 프로젝트만은 적힌 PR이 모두 배포되면 서버가 끝낸다).",
+			description = "작업을 끝낸 뒤 바꾼 것과 근거 항목을 남긴다. 이어받을 역할이 있으면 next_role과 handoff_note를 적는다. branch를 적으면 내 작업 중 표시가 풀린다. 할 일이면 task_id를, PR을 올렸으면 pr을 적는다. 기록은 고칠 수 없다. 토큰이나 비밀번호는 넣지 않는다.",
 			annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false,
 					idempotentHint = false, openWorldHint = false))
 	public CallToolResult logWork(McpSyncRequestContext context,
@@ -77,11 +72,11 @@ public class LogWorkTool {
 			@McpToolParam(description = "바뀐 것. 파일, 동작, 확인한 방법. 1000자까지") String changed,
 			@McpToolParam(description = "근거로 쓴 항목의 번호들", required = false) List<Long> item_ids,
 			@McpToolParam(description = "이어받을 역할의 영어 키", required = false) String next_role,
-			@McpToolParam(description = "다음 역할에 넘길 말. next_role을 적었으면 꼭 적는다. 1000자까지", required = false) String handoff_note,
-			@McpToolParam(description = "작업한 브랜치 이름. 적으면 그 브랜치의 내 작업 중 표시가 풀린다", required = false) String branch,
-			@McpToolParam(description = "PR 번호나 주소. task_id와 같이 적으면 할 일과 PR이 이어진다", required = false) String pr,
-			@McpToolParam(description = "true면 작업 중 표시를 풀지 않는다. 비우면 푼다", required = false) Boolean keep_claim,
-			@McpToolParam(description = "이 작업이 어느 할 일인지. 적으면 기록이 그 할 일에 붙는다. 내 주인이 맡은 할 일만 받는다",
+			@McpToolParam(description = "넘길 말. next_role을 적으면 꼭 적는다. 1000자까지", required = false) String handoff_note,
+			@McpToolParam(description = "작업한 브랜치 이름", required = false) String branch,
+			@McpToolParam(description = "PR 번호나 주소", required = false) String pr,
+			@McpToolParam(description = "true면 작업 중 표시를 풀지 않는다", required = false) Boolean keep_claim,
+			@McpToolParam(description = "내 주인이 맡은 할 일의 번호",
 					required = false) Long task_id) {
 		Caller caller = Caller.from(context.transportContext());
 		String tool = ToolNames.of(context.clientInfo());

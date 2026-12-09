@@ -37,9 +37,7 @@ public class SearchItemsTool {
 	}
 
 	@McpTool(name = "search_items",
-			description = "제목, 요약, 본문에 검색어가 든 항목을 찾는다. 한 줄에 항목 하나를 번호, 종류, 상태, 제목, 요약 순서로 돌려준다. "
-					+ "제목과 요약을 먼저 보고, 본문이 필요한 항목만 get_item으로 연다. 따로 적지 않으면 " + ItemStatus.VALID
-					+ "(유효) 항목만 찾는다.",
+			description = "제목, 요약, 본문으로 항목을 찾아 한 줄씩 돌려준다. 본문은 get_item으로 연다.",
 			annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false,
 					idempotentHint = true, openWorldHint = false))
 	public CallToolResult searchItems(McpSyncRequestContext context,

@@ -21,8 +21,7 @@ public class GetItemTool {
 	}
 
 	@McpTool(name = "get_item",
-			description = "항목 하나를 본문까지 돌려준다. 목록에서 제목과 요약을 보고, 필요한 항목만 이 도구로 연다. "
-					+ "폐기된 항목이면 그 항목을 대신하는 항목의 번호를 같이 알려 준다.",
+			description = "항목 하나를 본문까지 돌려준다.",
 			annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false,
 					idempotentHint = true, openWorldHint = false))
 	public CallToolResult getItem(McpSyncRequestContext context,
