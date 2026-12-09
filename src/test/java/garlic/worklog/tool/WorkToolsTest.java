@@ -118,7 +118,7 @@ class WorkToolsTest {
 		ToolResult result = retire(KIM, this.kim, ruleId, other);
 
 		assertThat(result.isError()).isTrue();
-		assertThat(result.text()).startsWith("거절: 승인이 필요한 종류(규칙)의 항목은 에이전트가 폐기하지 못한다.")
+		assertThat(result.text()).startsWith("거절: 사람이 승인한 항목은 에이전트가 폐기하지 못한다(승인: lead).")
 			.contains("add_item의 replaces");
 		assertThat(this.jdbc.queryForObject("SELECT status FROM items WHERE id = ?", String.class, ruleId))
 			.isEqualTo("valid");

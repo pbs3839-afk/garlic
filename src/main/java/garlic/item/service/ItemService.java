@@ -103,15 +103,8 @@ public class ItemService {
 		String reason = Inputs.optional(request.reason());
 		KindRuleDto kind = this.settings.kind(key, kindKey)
 			.orElseThrow(() -> ApiError.invalid("이 프로젝트에 없거나 꺼 둔 분류예요(" + kindKey + "). 분류를 다시 골라 주세요."));
-		List<String> roles = roles(key, request.roles());
-		int titleLength = Inputs.length(title);
-		if (titleLength < 1 || titleLength > ItemRules.TITLE_MAX) {
-			throw ApiError.invalid("제목은 1~" + ItemRules.TITLE_MAX + "자예요(지금 " + titleLength + "자). 한 문장으로 된 사실로 줄여 주세요.");
-		}
-		int summaryLength = Inputs.length(summary);
-		if (summaryLength < 1 || summaryLength > ItemRules.SUMMARY_MAX) {
-			throw ApiError.invalid("요약은 1~" + ItemRules.SUMMARY_MAX + "자예요(지금 " + summaryLength + "자). 두 문장 이내로 줄이고 나머지는 본문에 적어 주세요.");
-		}
+		List<String> roles = Inputs.roles(request.roles(), this.settings.roleKeys(key), "roles");
+		ItemRules.checkLengths(title, summary, body, reason);
 		if (kind.needsReason() && reason == null) {
 			throw ApiError.invalid(kind.label() + "에는 이유가 필요해요. 왜 이렇게 정했는지와 버린 대안을 이유 칸에 적어 주세요.");
 		}
@@ -166,21 +159,6 @@ public class ItemService {
 		});
 		log.info("항목 폐기: 프로젝트={} 항목={} 전 상태={} 사람={}", key, id, before, me.userId());
 		return Map.of("id", id, "status", ItemStatus.RETIRED);
-	}
-
-	private List<String> roles(String key, List<String> given) {
-		List<String> known = this.settings.roleKeys(key);
-		List<String> roles = given == null ? List.of()
-				: given.stream().filter(r -> r != null && !r.isBlank()).map(String::trim).distinct().toList();
-		if (roles.isEmpty()) {
-			throw ApiError.invalid("받는 파트를 하나 이상 골라 주세요.");
-		}
-		for (String role : roles) {
-			if (!known.contains(role)) {
-				throw ApiError.invalid("이 프로젝트에 없거나 꺼 둔 파트예요(" + role + "). 파트를 다시 골라 주세요.");
-			}
-		}
-		return roles;
 	}
 
 	private ItemRefResponse ref(String project, Long id) {

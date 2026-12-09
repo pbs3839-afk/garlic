@@ -119,6 +119,17 @@ class AccountControllerTest {
 	}
 
 	@Test
+	void 기본_틀을_빈_글로_보내면_기본_틀로_만든다() throws Exception {
+		Browser boss = signedIn("boss@garlic.test");
+		for (String key : List.of("tmplblank", "tmplspace")) {
+			String templateId = key.equals("tmplblank") ? "" : "  ";
+			HttpResponse<String> made = boss.post("/api/projects", Map.of("key", key, "label", "x", "templateId", templateId));
+			assertThat(made.statusCode()).as(made.body()).isEqualTo(200);
+			assertThat(this.jdbc.queryForObject("SELECT count(*) FROM kinds WHERE project = ?", Integer.class, key)).isPositive();
+		}
+	}
+
+	@Test
 	void 초대로_들어온_사람도_프로젝트를_만들고_남의_프로젝트는_열지_못한다() throws Exception {
 		Browser boss = signedIn("boss@garlic.test");
 		create(boss, "private1");
@@ -296,6 +307,36 @@ class AccountControllerTest {
 	}
 
 	@Test
+	void 주인인_프로젝트가_20개인_사람에게는_주인을_넘기지_못하고_주인_초대도_받지_못한다() throws Exception {
+		Browser boss = signedIn("boss@garlic.test");
+		create(boss, "own20");
+		Browser rich = join(invite(boss, "own20", "rich@garlic.test", "member"), "rich@garlic.test");
+		for (int i = 1; i <= 20; i++) {
+			create(rich, "rich" + i);
+		}
+		long richId = this.jdbc.queryForObject("SELECT id FROM project_people WHERE project='own20' AND name='rich'", Long.class);
+
+		assertThat(error(boss.post("/api/projects/own20/owner", Map.of("personId", richId, "typedKey", "own20")), 409))
+			.isEqualTo("too_many_projects");
+		assertThat(boss.json(boss.get("/api/projects/own20")).get("myRole").asString()).isEqualTo("owner");
+		assertThat(rich.json(rich.get("/api/projects/own20")).get("myRole").asString()).isEqualTo("member");
+
+		String link = invite(boss, "own20", "rich2@garlic.test", "member");
+		Browser rich2 = signedIn("rich2@garlic.test");
+		for (int i = 1; i <= 20; i++) {
+			create(rich2, "rich2x" + i);
+		}
+		this.jdbc.update("UPDATE invites SET role = 'owner', created_by_user = NULL WHERE project = 'own20' AND email = 'rich2@garlic.test'");
+		Browser invited = new Browser(this.port);
+		assertThat(invited.get(Browser.path(link)).statusCode()).isEqualTo(303);
+		assertThat(invited.login("rich2@garlic.test", "rich2", true, "/invite").statusCode()).isEqualTo(302);
+		assertThat(error(invited.post("/api/invite/accept", null), 409)).isEqualTo("too_many_projects");
+		assertThat(this.jdbc.queryForObject("SELECT count(*) FROM project_people WHERE project='own20' AND name='rich2'",
+				Integer.class)).isZero();
+		assertThat(boss.json(boss.get("/api/projects/own20")).get("myRole").asString()).isEqualTo("owner");
+	}
+
+	@Test
 	void 에이전트용_토큰을_발급하면_MCP가_열리고_연결이_보이고_폐기하면_닫힌다() throws Exception {
 		Browser boss = signedIn("boss@garlic.test");
 		create(boss, "agent1");
@@ -329,6 +370,7 @@ class AccountControllerTest {
 
 		assertThat(boss.post("/api/projects/agent1/agent-tokens/" + id + "/revoke", null).statusCode()).isEqualTo(200);
 		assertThat(mcp.post("agent1", token, null, McpTestClient.INITIALIZE).statusCode()).isEqualTo(401);
+		assertThat(error(boss.get("/api/projects/agent1/agent-tokens/" + id + "/connection"), 409)).isEqualTo("revoked");
 	}
 
 	@Test

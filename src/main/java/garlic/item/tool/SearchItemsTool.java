@@ -56,7 +56,8 @@ public class SearchItemsTool {
 		if (query.replaceAll("(?U)\\s+", "").isEmpty()) {
 			throw new Rejection("검색어가 비어 있다.", "query에 찾을 낱말을 적어 다시 부른다.");
 		}
-		if (kind != null && this.settings.kind(project, kind).isEmpty()) {
+		// 꺼 둔 종류도 찾는다. 끄면 새로 넣지 못할 뿐, 이미 있는 항목은 남는다(웹 항목 목록과 같다).
+		if (kind != null && this.settings.kindEvenIfOff(project, kind).isEmpty()) {
 			throw Inputs.unknownKind(kind, this.settings.kindKeys(project), "kind");
 		}
 		if (role != null) {

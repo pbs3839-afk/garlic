@@ -3,6 +3,7 @@ package garlic.item.controller;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.http.HttpResponse;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -288,6 +289,64 @@ class ItemControllerTest {
 		assertThat(retired.get("status").asString()).isEqualTo("retired");
 		assertThat(retired.get("replacedBy").get("id").asLong()).isEqualTo(proposal);
 		assertThat(retired.get("replacedBy").get("title").asString()).isEqualTo("목록 API는 한 번에 30건씩 준다");
+	}
+
+	@Test
+	void 승인한_항목은_분류의_사람_승인을_꺼도_지켜야_할_것에_남는다() throws Exception {
+		TestTeam team = team("hitems10");
+		Map<String, Object> rule = item("rule", "배포는 화요일에 한다", "주 한 번.", List.of("common"));
+		long id = ok(team.kim().post(items("hitems10"), rule)).get("id").asLong();
+		ok(team.han().post(items("hitems10") + "/" + id + "/approve", at(detail(team.han(), "hitems10", id))));
+
+		this.jdbc.update("UPDATE kinds SET needs_approval = 0 WHERE project = 'hitems10' AND `key` = 'rule'");
+		assertThat(titles(this.briefs.binding("hitems10", "frontend"))).contains("배포는 화요일에 한다");
+		assertThat(titles(this.briefs.reference("hitems10", "frontend", 20))).doesNotContain("배포는 화요일에 한다");
+
+		long later = ok(team.kim().post(items("hitems10"), item("rule", "배포 전에 알린다", "채널에 적는다.", List.of("common"))))
+			.get("id")
+			.asLong();
+		assertThat(this.jdbc.queryForObject("SELECT status FROM items WHERE id = ?", String.class, later)).isEqualTo("valid");
+		assertThat(titles(this.briefs.binding("hitems10", "frontend"))).doesNotContain("배포 전에 알린다");
+		assertThat(titles(this.briefs.reference("hitems10", "frontend", 20))).contains("배포 전에 알린다");
+	}
+
+	@Test
+	void 본문은_20000자_이유는_2000자까지_받는다() throws Exception {
+		TestTeam team = team("hitems11");
+		String path = items("hitems11");
+		Map<String, Object> longBody = item("term", "본문 길이 시험", "요약", List.of("common"));
+		longBody.put("body", "가".repeat(20_001));
+		HttpResponse<String> refused = team.kim().post(path, longBody);
+		assertThat(error(refused, 400)).isEqualTo("invalid");
+		assertThat(refused.body()).contains("본문은 20000자까지예요(지금 20001자)");
+		Map<String, Object> longReason = item("term", "이유 길이 시험", "요약", List.of("common"));
+		longReason.put("reason", "가".repeat(2_001));
+		assertThat(error(team.kim().post(path, longReason), 400)).isEqualTo("invalid");
+		assertThat(this.jdbc.queryForObject("SELECT count(*) FROM items WHERE project = 'hitems11'", Integer.class)).isZero();
+
+		longBody.put("body", "가".repeat(20_000));
+		ok(team.kim().post(path, longBody));
+		longReason.put("reason", "가".repeat(2_000));
+		ok(team.kim().post(path, longReason));
+	}
+
+	@Test
+	void 첫_화면은_승인_대기_수와_오래된_다섯_건을_보여_준다() throws Exception {
+		TestTeam team = team("hitems12");
+		List<Long> ids = new ArrayList<>();
+		for (int i = 1; i <= 7; i++) {
+			ids.add(ok(team.kim().post(items("hitems12"), item("rule", "대기 규칙 " + i, "요약", List.of("common"))))
+				.get("id")
+				.asLong());
+		}
+		ok(team.kim().post(items("hitems12"), item("term", "대기 아닌 용어", "요약", List.of("common"))));
+
+		JsonNode waiting = ok(team.kim().get("/api/projects/hitems12/overview")).get("waiting");
+		assertThat(waiting.get("count").asInt()).isEqualTo(7);
+		assertThat(waiting.get("items").valueStream().map(node -> node.get("id").asLong()).toList())
+			.containsExactlyElementsOf(ids.subList(0, 5));
+		assertThat(waiting.get("items").get(0).get("title").asString()).isEqualTo("대기 규칙 1");
+		assertThat(waiting.get("oldestCreatedAt").asLong()).isEqualTo(waiting.get("items").get(0).get("createdAt").asLong());
 	}
 
 	private TestTeam team(String key) throws Exception {

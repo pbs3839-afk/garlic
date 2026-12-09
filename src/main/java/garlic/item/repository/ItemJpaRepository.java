@@ -24,6 +24,10 @@ interface ItemJpaRepository extends JpaRepository<ItemEntity, Long> {
 			+ ItemStatus.VALID + "'")
 	Optional<Long> findValidIdWithTitle(@Param("project") String project, @Param("title") String title);
 
+	@Query("select i.id from ItemEntity i where i.project = :project and i.replaces = :replaces and i.status = '"
+			+ ItemStatus.VALID + "'")
+	Optional<Long> findValidIdReplacing(@Param("project") String project, @Param("replaces") long replaces);
+
 	@Query("select i.id from ItemEntity i where i.id in :ids and i.project = :project")
 	List<Long> findExistingIds(@Param("project") String project, @Param("ids") List<Long> ids);
 
