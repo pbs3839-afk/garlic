@@ -1,6 +1,7 @@
 // 밖에서 Garlic 서버의 /healthz 를 불러 보고, 멈췄거나 돌아왔을 때만 디스코드에 알린다.
 // GitHub Actions(.github/workflows/uptime.yml)가 5분마다 돌린다. 저장소가 공개라 실행 기록에는 응답 코드만 찍는다.
-// 직전 상태는 이 워크플로의 직전 실행 결과로 안다. 멈췄으면 실패(1)로 끝나서 다음 실행이 그걸 읽는다.
+// 실행 결과는 "마지막으로 알린 상태"다. 멈췄다고 알렸으면(또는 이미 알려 둔 상태면) 실패(1)로 끝나고, 다음 실행이 그걸 읽는다.
+// 알리는 데 실패하면 직전 상태를 그대로 남겨, 다음 실행이 다시 알린다.
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
@@ -47,30 +48,32 @@ export function message(result, previous, now) {
   return null;
 }
 
+// 실행 목록을 읽지 못하면 null이다. 그때는 직전 상태를 모르니 멈췄으면 알리고, 돌아왔으면 알리지 않는다.
 async function recentRuns(env, fetch) {
   const api = env.GITHUB_API_URL || 'https://api.github.com';
-  if (!env.GITHUB_REPOSITORY || !env.GH_TOKEN) return [];
+  if (!env.GITHUB_REPOSITORY || !env.GH_TOKEN) return null;
   try {
     const response = await fetch(`${api}/repos/${env.GITHUB_REPOSITORY}/actions/workflows/${WORKFLOW}/runs?status=completed&per_page=10`, {
       headers: { Authorization: `Bearer ${env.GH_TOKEN}`, Accept: 'application/vnd.github+json' },
       signal: AbortSignal.timeout(10_000),
     });
-    if (!response.ok) return [];
+    if (!response.ok) return null;
     const body = await response.json();
-    return Array.isArray(body?.workflow_runs) ? body.workflow_runs : [];
+    return Array.isArray(body?.workflow_runs) ? body.workflow_runs : null;
   } catch {
-    return [];
+    return null;
   }
 }
 
+// 보냈거나 보낼 곳이 없으면 true, 보내다 실패하면 false다.
 async function notify(webhook, text, { fetch, log }) {
   if (!webhook) {
     log('GARLIC_OPS_DISCORD_WEBHOOK 이 없어서 알리지 않는다.');
-    return;
+    return true;
   }
   if (!WEBHOOK.test(webhook)) {
     log('GARLIC_OPS_DISCORD_WEBHOOK 이 디스코드 웹훅 주소가 아니라서 알리지 않는다.');
-    return;
+    return true;
   }
   try {
     const response = await fetch(webhook, {
@@ -80,18 +83,23 @@ async function notify(webhook, text, { fetch, log }) {
       signal: AbortSignal.timeout(10_000),
     });
     log(response.ok ? '디스코드에 알렸다.' : `디스코드에 알리지 못했다(${response.status}).`);
+    return response.ok;
   } catch {
     log('디스코드에 알리지 못했다(연결 실패).');
+    return false;
   }
 }
 
 export async function run({ env, fetch, wait, log, now, mcpJson, probeOptions = {} }) {
   const result = await probe(healthUrl(mcpJson), { fetch, wait, ...probeOptions });
   log(`상태: ${result.up ? '답한다' : '답하지 않는다'} (${result.seen})`);
-  const previous = previousState(await recentRuns(env, fetch), Number(env.GITHUB_RUN_ID));
+  const runs = await recentRuns(env, fetch);
+  if (runs === null) log('직전 실행을 읽지 못했다.');
+  const previous = runs === null ? null : previousState(runs, Number(env.GITHUB_RUN_ID));
   const text = message(result, previous, now);
-  if (text) await notify(env.GARLIC_OPS_DISCORD_WEBHOOK, text, { fetch, log });
-  return result.up ? 0 : 1;
+  const told = text ? await notify(env.GARLIC_OPS_DISCORD_WEBHOOK, text, { fetch, log }) : true;
+  const announced = told ? result.up : previous !== 'down';
+  return announced ? 0 : 1;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

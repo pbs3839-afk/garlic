@@ -3,6 +3,7 @@ package garlic.health.service;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import javax.sql.DataSource;
 
@@ -26,6 +27,8 @@ public class HealthCheck {
 
 	private final Clock clock;
 
+	private final AtomicBoolean asking = new AtomicBoolean();
+
 	private volatile Answer last;
 
 	public HealthCheck(DataSource dataSource, Clock clock) {
@@ -34,16 +37,24 @@ public class HealthCheck {
 		this.clock = clock;
 	}
 
-	// 로그인 없이 열리는 주소라 몇 초 안에 다시 물으면 DB에 다시 묻지 않고 같은 답을 준다.
+	// 로그인 없이 열리는 주소라 DB에는 한 번에 하나만 묻는다. 답을 받은 뒤 몇 초 안에 다시 오거나,
+	// 다른 요청이 묻는 중에 오면 DB에 묻지 않고 직전 답을 준다(직전 답이 없으면 아니라고 답한다).
 	public boolean up() {
-		Instant now = this.clock.instant();
 		Answer seen = this.last;
-		if (seen != null && now.isBefore(seen.at().plus(KEEP))) {
+		if (seen != null && this.clock.instant().isBefore(seen.at().plus(KEEP))) {
 			return seen.up();
 		}
-		boolean up = askDatabase();
-		this.last = new Answer(up, now);
-		return up;
+		if (!this.asking.compareAndSet(false, true)) {
+			return seen != null && seen.up();
+		}
+		try {
+			boolean up = askDatabase();
+			this.last = new Answer(up, this.clock.instant());
+			return up;
+		}
+		finally {
+			this.asking.set(false);
+		}
 	}
 
 	private boolean askDatabase() {

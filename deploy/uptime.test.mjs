@@ -7,7 +7,7 @@ const MCP = JSON.stringify({ mcpServers: { garlic: { type: 'http', url: 'https:/
 const HOOK = 'https://discord.com/api/webhooks/1/abc';
 const NOW = '2026-12-09T00:00:00Z';
 
-function fakeFetch({ health = [], runs = [], hook = 204 }) {
+function fakeFetch({ health = [], runs = [], runsStatus = 200, hook = 204 }) {
   const calls = [];
   const fetch = async (url, options = {}) => {
     calls.push({ url, options });
@@ -17,7 +17,7 @@ function fakeFetch({ health = [], runs = [], hook = 204 }) {
       return { status: next, ok: next === 200 };
     }
     if (url.includes('/actions/workflows/uptime.yml/runs')) {
-      return { ok: true, status: 200, json: async () => ({ workflow_runs: runs }) };
+      return { ok: runsStatus === 200, status: runsStatus, json: async () => ({ workflow_runs: runs }) };
     }
     if (url === HOOK) return { ok: hook < 300, status: hook };
     throw new Error(`모르는 주소: ${url}`);
@@ -99,4 +99,26 @@ test('웹훅이 없거나 디스코드 주소가 아니면 보내지 않는다',
     assert.equal(await run(options), 1);
     assert.equal(calls.filter((call) => call.options.method === 'POST').length, 0);
   }
+});
+
+test('알리지 못하면 직전 상태를 남겨 다음 실행이 다시 알린다', async () => {
+  const down = fakeFetch({ health: [502, 502], runs: [{ id: 8, conclusion: 'success' }], hook: 500 });
+  assert.equal(await run(context(down.fetch).options), 0);
+  assert.equal(posts(down.calls).length, 1);
+
+  const back = fakeFetch({ health: [200], runs: [{ id: 8, conclusion: 'failure' }], hook: 500 });
+  assert.equal(await run(context(back.fetch).options), 1);
+  assert.equal(posts(back.calls).length, 1);
+});
+
+test('직전 실행을 읽지 못하면 멈췄을 때만 알린다', async () => {
+  const down = fakeFetch({ health: [502, 502], runsStatus: 403 });
+  const { options, lines } = context(down.fetch);
+  assert.equal(await run(options), 1);
+  assert.equal(posts(down.calls).length, 1);
+  assert.ok(lines.includes('직전 실행을 읽지 못했다.'));
+
+  const up = fakeFetch({ health: [200], runsStatus: 403 });
+  assert.equal(await run(context(up.fetch).options), 0);
+  assert.equal(posts(up.calls).length, 0);
 });

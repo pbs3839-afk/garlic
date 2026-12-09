@@ -24,14 +24,14 @@ function fakes({ disk = 43, memoryKb = 600 * 1024, states = {}, logs = '' } = {}
   write(path.join(home, 'meminfo'), `MemTotal: 2000000 kB\nMemAvailable: ${memoryKb} kB\n`);
   write(path.join(home, 'logs.txt'), logs);
   const lines = ['#!/bin/bash'];
-  lines.push('if [ "$1 $2 $3" = "compose ps -q" ]; then');
+  lines.push('if [ "$1 $2 $3 $4" = "compose ps -a -q" ]; then');
   for (const service of ['mysql', 'garlic', 'nginx']) {
-    if (states[service] !== null) lines.push(`  [ "$4" = ${service} ] && echo id-${service}`);
+    if (states[service] !== null) lines.push(`  [ "$5" = ${service} ] && echo id-${service}`);
   }
   lines.push('  exit 0', 'fi');
   lines.push('if [ "$1" = inspect ]; then');
   for (const service of ['mysql', 'garlic', 'nginx']) {
-    lines.push(`  [ "$4" = id-${service} ] && echo "${states[service] ?? 'running 0'}"`);
+    if (states[service] !== '') lines.push(`  [ "$4" = id-${service} ] && echo "${states[service] ?? 'running 0'}"`);
   }
   lines.push('  exit 0', 'fi');
   lines.push('if [ "$1 $2" = "compose logs" ]; then cat "$FAKE_HOME/logs.txt"; fi');
@@ -80,6 +80,8 @@ test('오류, 꽉 찬 디스크, 멈춘 컨테이너, 없는 컨테이너가 있
     { memoryKb: 100 * 1024 },
     { states: { garlic: 'restarting 4' } },
     { states: { nginx: null } },
+    { states: { mysql: 'exited 0' } },
+    { states: { garlic: '' } },
   ]) {
     fs.rmSync(path.join(home, 'body.json'), { force: true });
     fakes(options);

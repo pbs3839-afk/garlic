@@ -11,10 +11,13 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import javax.sql.DataSource;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.stubbing.Answer;
 
 class HealthCheckTest {
 
@@ -41,6 +44,43 @@ class HealthCheckTest {
 		hand.pass(Duration.ofMillis(1));
 		check.up();
 		verify(broken, times(2)).getConnection();
+	}
+
+	@Test
+	void 답을_받은_뒤부터_몇_초를_센다() throws SQLException {
+		DataSource slow = mock(DataSource.class);
+		Hand hand = new Hand();
+		when(slow.getConnection()).thenAnswer((Answer<Object>) invocation -> {
+			hand.pass(HealthCheck.KEEP.multipliedBy(6));
+			throw new SQLException("늦게 거절");
+		});
+		HealthCheck check = new HealthCheck(slow, hand);
+
+		check.up();
+		hand.pass(HealthCheck.KEEP.minusMillis(1));
+		check.up();
+		verify(slow, times(1)).getConnection();
+	}
+
+	@Test
+	void 다른_요청이_묻는_중이면_DB에_묻지_않고_직전_답을_준다() throws Exception {
+		DataSource stuck = mock(DataSource.class);
+		CountDownLatch entered = new CountDownLatch(1);
+		CountDownLatch release = new CountDownLatch(1);
+		when(stuck.getConnection()).thenAnswer((Answer<Object>) invocation -> {
+			entered.countDown();
+			release.await(10, TimeUnit.SECONDS);
+			throw new SQLException("늦게 거절");
+		});
+		HealthCheck check = new HealthCheck(stuck, new Hand());
+
+		Thread first = new Thread(check::up);
+		first.start();
+		assertThat(entered.await(10, TimeUnit.SECONDS)).isTrue();
+		assertThat(check.up()).isFalse();
+		release.countDown();
+		first.join(10_000);
+		verify(stuck, times(1)).getConnection();
 	}
 
 	private static final class Hand extends Clock {

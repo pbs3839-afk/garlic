@@ -44,13 +44,21 @@ if ! command -v docker > /dev/null; then
 	worry=true
 else
 	for service in mysql garlic nginx; do
-		id=$(docker compose ps -q "$service" 2> /dev/null || true)
+		# -a: 멈춘 컨테이너도 본다. 다시 만드는 중이면 id가 둘일 수 있어 첫 줄만 쓴다.
+		id=$(docker compose ps -a -q "$service" 2> /dev/null | head -n 1 || true)
 		if [ -z "$id" ]; then
 			lines+=("${service}: 컨테이너가 없어요")
 			worry=true
 			continue
 		fi
-		read -r state restarts < <(docker inspect -f '{{.State.Status}} {{.RestartCount}}' "$id")
+		info=$(docker inspect -f '{{.State.Status}} {{.RestartCount}}' "$id" 2> /dev/null || true)
+		if [ -z "$info" ]; then
+			lines+=("${service}: 상태를 읽지 못했어요")
+			worry=true
+			continue
+		fi
+		state=${info% *}
+		restarts=${info##* }
 		lines+=("${service}: ${state}, 다시 뜬 횟수 ${restarts}")
 		[ "$state" = running ] || worry=true
 	done
