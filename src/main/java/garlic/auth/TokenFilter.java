@@ -214,7 +214,7 @@ public class TokenFilter extends OncePerRequestFilter {
 					+ "\", resource_metadata=\"" + OAuthRules.resourceMetadata(this.settings.origin(request), project) + "\"");
 			refused(request, "insufficient_scope");
 			reject(response, HttpServletResponse.SC_FORBIDDEN, "insufficient_scope",
-					"이 토큰은 파일 수정 전 훅의 경로 확인만 열 수 있어요. MCP는 에이전트에서 /mcp로 로그인해 붙여 주세요.");
+					"이 토큰은 훅의 경로 확인과 프로젝트 소식만 열 수 있어요. MCP는 에이전트에서 /mcp로 로그인해 붙여 주세요.");
 			return;
 		}
 		if (closed(request, response, project, lookup.open())) {

@@ -991,8 +991,10 @@ export function createServiceMock(options: {
     async connection(key: string, tokenId: number): Promise<Connection> {
       await wait();
       const project = find(key);
-      const token = tokens.find((t) => t.id === tokenId && t.project === key && !t.revoked);
+      const token = tokens.find((t) => t.id === tokenId && t.project === key);
       if (!token) throw new ApiError(404, 'not_found', '이 프로젝트에 없는 토큰이에요.');
+      // 서버(AgentTokenService.connection)처럼 폐기한 토큰은 409 revoked다.
+      if (token.revoked) throw new ApiError(409, 'revoked', '폐기한 토큰이에요. 새 토큰을 발급해 연결해 주세요.');
       token.checks += 1;
       if (token.checks >= 2 && token.lastUsedAt === null) token.lastUsedAt = Date.now();
       if (token.lastUsedAt !== null) workOf(project).addExamples(Date.now());

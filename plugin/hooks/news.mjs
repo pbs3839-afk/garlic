@@ -106,11 +106,12 @@ export async function decide(input, env = process.env, fetchFn = fetch) {
   if (lines.length === 0) {
     return null;
   }
-  const more = Number.isSafeInteger(answer.body.more) && answer.body.more > 0 ? [`- 외 ${answer.body.more}건`] : [];
+  // 서버는 새것 가운데 몇 줄을 오래된 것부터 주고, more는 그보다 앞서 빠진 것의 수다. 그래서 줄 앞에 적는다.
+  const more = Number.isSafeInteger(answer.body.more) && answer.body.more > 0 ? [`- 이전 ${answer.body.more}건은 생략`] : [];
   const text = [
     'Garlic에서 지난번 메시지 뒤에 바뀐 것:',
-    ...lines.map((line) => `- ${clean(line, '')}`.slice(0, LINE_MAX + 2)),
     ...more,
+    ...lines.map((line) => `- ${clean(line, '')}`.slice(0, LINE_MAX + 2)),
     `${SERVER_SAID} 자세한 것은 brief나 get_item으로 본다.`,
   ].join('\n');
   return { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: text } };

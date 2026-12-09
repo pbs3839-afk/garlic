@@ -47,12 +47,16 @@ public class SessionFilter extends OncePerRequestFilter {
 	protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
 			throws ServletException, IOException {
 		String source = request.getRemoteAddr();
+		long wait = this.attempts.blockedSeconds(source);
+		// 막힌 곳이라도 세션 쿠키가 있으면 세션을 찾아 본다. 쿠키가 없으면 찾지 않고 바로 막는다.
+		if (wait > 0 && SessionService.cookie(request, SessionService.COOKIE).isEmpty()) {
+			blocked(response, wait);
+			return;
+		}
 		SessionLookupDto lookup = this.sessions.find(request);
 		// 살아 있는 세션은 이미 로그인을 마친 사람이다. 같은 곳의 다른 누가 틀린 값을 보내 막혔어도 그대로 받는다.
-		long wait = (lookup.state() == SessionLookupDto.State.LIVE) ? 0 : this.attempts.blockedSeconds(source);
-		if (wait > 0) {
-			response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(wait));
-			TokenFilter.reject(response, 429, "too_many_attempts", "이 주소에서 틀린 값이 여러 번 와서 잠시 막았어요. " + ((wait + 59) / 60) + "분 뒤에 다시 해 주세요.");
+		if (wait > 0 && lookup.state() != SessionLookupDto.State.LIVE) {
+			blocked(response, wait);
 			return;
 		}
 		if (lookup.state() == SessionLookupDto.State.LIVE) {
@@ -83,6 +87,11 @@ public class SessionFilter extends OncePerRequestFilter {
 			return;
 		}
 		TokenFilter.reject(response, 401, "login_required", "로그인이 필요해요. 다시 로그인해 주세요.");
+	}
+
+	private static void blocked(HttpServletResponse response, long wait) throws IOException {
+		response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(wait));
+		TokenFilter.reject(response, 429, "too_many_attempts", "이 주소에서 틀린 값이 여러 번 와서 잠시 막았어요. " + ((wait + 59) / 60) + "분 뒤에 다시 해 주세요.");
 	}
 
 	private static boolean isMe(HttpServletRequest request) {

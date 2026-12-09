@@ -367,7 +367,7 @@ export async function refresh(env, resource, used, { fetchFn = fetch } = {}) {
       // 옛 갱신 토큰은 이미 바뀌었다. 넓은 새 토큰은 두지 않고 끊는다.
       remove(env, resource, current.refreshToken);
       await revokeQuietly(current.origin, issued.refreshToken, current.clientId, fetchFn);
-      return { refused: '서버가 경로 확인만 되는 범위(claims)가 아닌 토큰을 줘서 저장하지 않았다.' };
+      return { refused: '서버가 경로 확인과 프로젝트 소식 읽기만 되는 범위(claims)가 아닌 토큰을 줘서 저장하지 않았다.' };
     }
     const entry = { ...current, ...issued };
     save(env, resource, entry);
