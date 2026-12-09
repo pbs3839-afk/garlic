@@ -53,6 +53,10 @@ export function Review({ project }: { project: ProjectDetail }) {
   const [done, setDone] = useState({ approved: 0, rejected: 0 });
   const [choices, setChoices] = useState<SettingChoices | null>(null);
   const [chosenUse, setChosenUse] = useState<{ id: number; use: SettingUse } | null>(null);
+  const [choicesError, setChoicesError] = useState('');
+  const [choicesRound, setChoicesRound] = useState(0);
+  const [detailError, setDetailError] = useState('');
+  const [detailRound, setDetailRound] = useState(0);
   const detailRef = useRef<HTMLElement>(null);
   const now = Date.now();
   const canDecide = project.myRole !== 'member';
@@ -94,14 +98,19 @@ export function Review({ project }: { project: ProjectDetail }) {
   useEffect(() => {
     if (!hasSetting || !canDecide) return;
     let live = true;
+    setChoicesError('');
     api.settingChoices(project.key).then(
       (value) => live && setChoices(value),
-      () => live && setChoices(null),
+      (problem) => {
+        if (!live) return;
+        setChoices(null);
+        setChoicesError(messageOf(problem));
+      },
     );
     return () => {
       live = false;
     };
-  }, [api, project.key, hasSetting, canDecide]);
+  }, [api, project.key, hasSetting, canDecide, choicesRound]);
 
   const use = item && chosenUse?.id === item.id ? chosenUse.use : item ? startingUse(item, choices) : REQUIRED;
 
@@ -119,18 +128,19 @@ export function Review({ project }: { project: ProjectDetail }) {
 
   useEffect(() => {
     setDetail(null);
+    setDetailError('');
     setMode('view');
     setError('');
     if (!item) return;
     let live = true;
     api.item(project.key, item.id).then(
       (value) => live && setDetail(value),
-      () => live && setDetail(null),
+      (problem) => live && setDetailError(messageOf(problem)),
     );
     return () => {
       live = false;
     };
-  }, [api, project.key, item?.id]);
+  }, [api, project.key, item?.id, detailRound]);
 
   const move = useCallback(
     (step: number) => {
@@ -195,6 +205,8 @@ export function Review({ project }: { project: ProjectDetail }) {
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
       if (event.metaKey || event.ctrlKey || event.altKey || typing(event.target) || busy) return;
+      // 누르고 있으면 되풀이되는 키는 받지 않는다. A를 누르고 있다가 여러 건을 잇달아 승인하지 않게 한다.
+      if (event.repeat || somethingOpen(event.target)) return;
       const key = event.key.toLowerCase();
       if (!canDecide && ['a', 'r', 'e'].includes(key)) return;
       if (key === 'j') move(1);
@@ -241,6 +253,9 @@ export function Review({ project }: { project: ProjectDetail }) {
       </PageHead>
 
       <Notice message={notice} />
+      {choicesError && (
+        <LoadError message={`세팅의 쓰임(필수, 선택, 묶음)을 받지 못했어요. ${choicesError}`} onRetry={() => setChoicesRound((x) => x + 1)} />
+      )}
 
       {data.items.length === 0 ? (
         <EmptyState
@@ -300,6 +315,8 @@ export function Review({ project }: { project: ProjectDetail }) {
               ref={detailRef}
               item={item}
               detail={detail}
+              detailError={detailError}
+              onRetryDetail={() => setDetailRound((x) => x + 1)}
               labels={labels}
               conflictCount={item.replaces ? (conflicts.get(item.replaces.id) ?? 0) : 0}
               mode={mode}
@@ -325,4 +342,10 @@ export function Review({ project }: { project: ProjectDetail }) {
       )}
     </main>
   );
+}
+
+/** 대화 상자나 펼친 메뉴가 떠 있으면 승인 화면의 단축키를 받지 않는다. */
+function somethingOpen(target: EventTarget | null) {
+  if (target instanceof Element && target.closest('dialog, details[open]')) return true;
+  return document.querySelector('dialog[open], details.menu[open]') !== null;
 }

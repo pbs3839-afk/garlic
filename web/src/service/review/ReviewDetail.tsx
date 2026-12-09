@@ -12,6 +12,9 @@ import { SettingUseField } from '../settings/SettingUseField';
 
 export type Mode = 'view' | 'reject' | 'edit';
 
+// 이력을 받지 못했을 때 쓴다. 위의 Feedback import와 나중에 합친다.
+import { LoadError } from '../parts/Feedback';
+
 export function replacedAlready(item: ReviewItem) {
   return item.replaces !== null && item.replaces.status !== 'valid';
 }
@@ -20,6 +23,9 @@ interface ReviewDetailProps {
   ref: Ref<HTMLElement>;
   item: ReviewItem;
   detail: ItemDetail | null;
+  /** 이력을 받지 못했을 때 서버가 준 문장. 비어 있으면 받는 중이거나 받았다. */
+  detailError: string;
+  onRetryDetail: () => void;
   labels: Labels;
   conflictCount: number;
   mode: Mode;
@@ -121,7 +127,13 @@ export function ReviewDetail(props: ReviewDetailProps) {
         )}
 
         <h3 className="detail-h">이력</h3>
-        {detail ? <ItemHistory history={detail.history} /> : <Skeleton rows={2} label="이력을 불러오는 중이에요" />}
+        {detail ? (
+          <ItemHistory history={detail.history} />
+        ) : props.detailError ? (
+          <LoadError message={props.detailError} onRetry={props.onRetryDetail} />
+        ) : (
+          <Skeleton rows={2} label="이력을 불러오는 중이에요" />
+        )}
       </div>
 
       {mode === 'reject' && <RejectBox />}
