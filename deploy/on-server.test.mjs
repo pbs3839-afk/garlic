@@ -116,6 +116,26 @@ test('설정 파일이 바뀐 판은 아무것도 바꾸지 않고 멈춘다', (
   assert.deepEqual(dockerCalls(), []);
 });
 
+test('모니터링 설정 폴더가 바뀐 판도 아무것도 바꾸지 않고 멈춘다', () => {
+  write(path.join(live, 'monitoring/rules.yml'), 'old rules\n');
+  bundle((dir) => write(path.join(dir, 'monitoring/rules.yml'), 'new rules\n'));
+  const result = run('update');
+
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /설정 파일이 바뀌었다: monitoring\//);
+  assert.equal(read(path.join(live, 'garlic.jar')), 'jar old');
+  assert.deepEqual(dockerCalls(), []);
+});
+
+test('모니터링 설정 폴더가 같으면 그대로 올린다', () => {
+  write(path.join(live, 'monitoring/rules.yml'), 'same rules\n');
+  bundle((dir) => write(path.join(dir, 'monitoring/rules.yml'), 'same rules\n'));
+  const result = run('update');
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(read(path.join(live, 'garlic.jar')), 'jar new');
+});
+
 test('백업이 실패하면 아무것도 바꾸지 않고 멈춘다', () => {
   write(path.join(live, 'backup.sh'), '#!/bin/bash\nexit 1\n', 0o755);
   bundle((dir) => write(path.join(dir, 'backup.sh'), '#!/bin/bash\nexit 1\n', 0o755));
@@ -244,6 +264,7 @@ function pack(gh, env = {}) {
   fs.copyFileSync(path.join(path.dirname(SCRIPT), 'pack.sh'), path.join(deploy, 'pack.sh'));
   for (const name of SETTINGS) write(path.join(name === 'db_accounts.sql' ? path.join(repo, 'scripts') : deploy, name), 'x\n');
   write(path.join(deploy, 'nginx/nginx.conf'), 'x\n');
+  write(path.join(deploy, 'monitoring/prometheus.yml'), 'x\n');
   write(path.join(repo, 'target/garlic-0.0.1-SNAPSHOT.jar'), 'jar');
   for (const page of ['service', 'landing', 'privacy']) write(path.join(repo, `web/dist/${page}.html`), 'x');
   const ghBin = path.join(repo, 'bin');
@@ -261,7 +282,7 @@ function pack(gh, env = {}) {
   const result = run('sh', ['deploy/pack.sh']);
   assert.equal(result.status, 0, result.stderr);
   const args = path.join(repo, 'gh-args');
-  return { ...result, args: fs.existsSync(args) ? read(args) : null, properties: read(path.join(repo, 'target/garlic-deploy/release.properties')) };
+  return { ...result, repo, args: fs.existsSync(args) ? read(args) : null, properties: read(path.join(repo, 'target/garlic-deploy/release.properties')) };
 }
 
 test('묶음에 합친 PR과 머지하지 않고 닫은 PR을 나눠 적는다', () => {
@@ -277,6 +298,11 @@ test('닫은 PR을 읽지 못하면 알리고 비운 채 묶는다', () => {
   const { properties, stderr } = pack('echo 1,2; exit 1');
   assert.match(properties, /^closed=$/m);
   assert.match(stderr, /닫은 PR 목록을 읽지 못했다/);
+});
+
+test('묶음에 모니터링 설정 폴더를 넣는다', () => {
+  const { repo } = pack('echo');
+  assert.equal(read(path.join(repo, 'target/garlic-deploy/monitoring/prometheus.yml')), 'x\n');
 });
 
 test('저장소 주소를 모르면 다른 저장소의 닫은 PR을 읽지 않는다', () => {

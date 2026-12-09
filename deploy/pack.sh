@@ -21,6 +21,7 @@ cp deploy/compose.yaml deploy/Dockerfile deploy/.dockerignore deploy/mysql-init.
 	deploy/backup.sh deploy/status.sh deploy/restore.sh deploy/env.example scripts/db_accounts.sql "$out"/
 cp "$jar" "$out/garlic.jar"
 cp -R deploy/nginx "$out/nginx"
+cp -R deploy/monitoring "$out/monitoring"
 mkdir -p "$out/web"
 cp -R web/dist/. "$out/web/"
 mkdir -p "$out/preview"

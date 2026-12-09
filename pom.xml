@@ -48,6 +48,17 @@
 			<artifactId>mysql-connector-j</artifactId>
 			<scope>runtime</scope>
 		</dependency>
+		<!-- 서버 지표. 응답 시간, 오류 수, 메모리, DB 연결 풀을 Prometheus 형식으로 내보낸다.
+		     밖에서 닿지 않는 관리 포트(GARLIC_MANAGEMENT_PORT, 기본 8081)에만 연다. docs/deploy.md "서버 지표와 그래프". -->
+		<dependency>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-actuator</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>io.micrometer</groupId>
+			<artifactId>micrometer-registry-prometheus</artifactId>
+			<scope>runtime</scope>
+		</dependency>
 
 		<dependency>
 			<groupId>org.springframework.boot</groupId>

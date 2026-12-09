@@ -1,0 +1,29 @@
+# Prometheus가 30초마다 모아 오는 곳. compose.yaml의 monitoring 묶음을 켰을 때만 돈다(docs/deploy.md "서버 지표와 그래프").
+# 모두 Compose 안의 이름으로 부른다. 밖에서 닿는 길은 없다.
+global:
+  scrape_interval: 30s
+  evaluation_interval: 30s
+
+scrape_configs:
+  # Garlic 서버의 지표. 관리 포트(8081)에만 열려 있고 Nginx는 이 포트를 넘기지 않는다.
+  - job_name: garlic
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ['garlic:8081']
+
+  # 서버 컴퓨터(EC2)의 CPU, 메모리, 디스크.
+  - job_name: host
+    static_configs:
+      - targets: ['node-exporter:9100']
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ['localhost:9090']
+
+rule_files:
+  - /etc/prometheus/rules.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
