@@ -17,13 +17,14 @@ public final class Secrets {
 			Pattern.compile("\\bsk-[A-Za-z0-9_-]{20,}"), Pattern.compile("\\bgh[pousr]_[A-Za-z0-9]{30,}"),
 			Pattern.compile("\\bgithub_pat_[A-Za-z0-9_]{30,}"), Pattern.compile("\\bAKIA[0-9A-Z]{16}\\b"),
 			Pattern.compile("\\bxox[abprs]-[A-Za-z0-9-]{10,}"),
-			// Garlic이 발급한 토큰. 앞머리는 garlic.auth.Tokens 가 붙인다.
-			Pattern.compile("\\bgarlic_[mao]_[A-Za-z0-9_-]{20,}"),
+			// Garlic이 발급한 토큰. 개인 토큰(garlic_m_)과 에이전트 로그인 토큰(garlic_t_, garlic_r_) 모두 이 모양이다.
+			Pattern.compile("\\bgarlic_[a-z]_[A-Za-z0-9_-]{20,}"),
 			// Authorization 헤더에 값까지 적은 경우
 			Pattern.compile("(?i)\\bBearer\\s+[A-Za-z0-9._~+/-]{20,}"),
 			// password=값, token: 값 처럼 이름과 값을 같이 적은 경우. 값이 $, <, { 로 시작하면 자리 표시로 본다.
+			// 이름 앞에는 _ 가 와도 된다. GARLIC_TOKEN=값 도 잡으려는 것이다.
 			Pattern.compile(
-					"(?i)\\b(password|passwd|secret|token|api[_-]?key)\\b\\s*[:=]\\s*[\"']?(?![$<{])[A-Za-z0-9._~+/=-]{12,}"));
+					"(?i)(?<![A-Za-z0-9])(password|passwd|secret|token|api[_-]?key)\\b\\s*[:=]\\s*[\"']?(?![$<{])[A-Za-z0-9._~+/=-]{12,}"));
 
 	private Secrets() {
 	}
