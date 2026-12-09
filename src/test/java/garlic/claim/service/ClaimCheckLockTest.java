@@ -159,6 +159,24 @@ class ClaimCheckLockTest {
 		}
 	}
 
+	@Test
+	void 늘리기가_겹쳐도_만료가_짧아지지_않고_만든_때부터_24시간을_넘지_않는다() {
+		TestItems.twoProjects(this.jdbc, this.dataSource);
+		long now = System.currentTimeMillis();
+		long id = this.transaction.execute(
+				tx -> this.claims.insert("game", "kim", "backend", "feat/greatest", "늘리기 순서 시험", now - H, now + H));
+
+		// 먼저 끝난 늘리기가 세 시간 뒤로, 늦게 끝난 늘리기가 두 시간 뒤로 쓴다.
+		assertThat(this.claims.extend(id, now + 3 * H, now)).isEqualTo(1);
+		assertThat(this.claims.extend(id, now + 2 * H, now)).as("표시는 살아 있으니 맞은 줄은 있다").isEqualTo(1);
+		assertThat(this.jdbc.queryForObject("SELECT expires_at FROM work_claims WHERE id = ?", Long.class, id))
+			.isEqualTo(now + 3 * H);
+
+		assertThat(this.claims.extend(id, now - H + 24 * H + 1, now)).as("만든 때부터 24시간을 넘기지 않는다").isZero();
+		assertThat(this.jdbc.queryForObject("SELECT expires_at FROM work_claims WHERE id = ?", Long.class, id))
+			.isEqualTo(now + 3 * H);
+	}
+
 	private static void sleep(long millis) {
 		try {
 			Thread.sleep(millis);
