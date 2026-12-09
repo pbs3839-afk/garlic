@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import { checkUrl, decide, firstNotice, locate, refuseToSend, SERVER_SAID } from './claim-check.mjs';
 
@@ -260,7 +260,7 @@ test('알린 영역을 적은 파일은 하루 넘게 되면 지운다', () => {
 });
 
 test('따로 도는 훅 프로세스가 같은 영역을 동시에 물어도 한 번만 알린다', async () => {
-  const script = `import(${JSON.stringify(HOOK)}).then((m) => process.stdout.write(String(m.firstNotice(process.env, 'session-race', ${JSON.stringify(repo)}, 'src/server'))))`;
+  const script = `import(${JSON.stringify(pathToFileURL(HOOK).href)}).then((m) => process.stdout.write(String(m.firstNotice(process.env, 'session-race', ${JSON.stringify(repo)}, 'src/server'))))`;
   const run = () =>
     new Promise((resolve, reject) => {
       execFile('node', ['--input-type=module', '-e', script], { env: { ...process.env, HOME: home } }, (error, stdout) =>
