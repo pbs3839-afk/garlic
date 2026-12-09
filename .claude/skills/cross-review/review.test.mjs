@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { AGY_ARG_LIMIT, AGY_NOTE, CLAUDE_EFFORT, CLAUDE_MODEL, CLAUDE_NO_HOOKS, CLAUDE_NO_MCP, CLAUDE_READ_TOOLS, CODEX_GARLIC_OFF, DIFF_LIMIT, GROK_MODEL, GROK_SWITCH, MARKER, PROMPT, failureReason, grokFinalText, grokOff, isReview, parseArgs, report, reviewers, run, sameHead, trimDiff, withDeletedFiles, withoutParentSession } from './review.mjs';
+import { AGY_ARG_LIMIT, AGY_NOTE, CLAUDE_EFFORT, CLAUDE_MODEL, CLAUDE_NO_HOOKS, CLAUDE_NO_MCP, CLAUDE_READ_TOOLS, CODEX_GARLIC_OFF, DIFF_LIMIT, GROK_MODEL, GROK_SWITCH, MARKER, PROMPT, failureReason, grokFinalText, grokOff, isReview, parseArgs, refreshBase, report, reviewers, run, sameHead, trimDiff, withDeletedFiles, withoutParentSession } from './review.mjs';
 
 test('옵션을 읽고 모르는 옵션이나 값 없는 옵션은 거절한다', () => {
   assert.deepEqual(parseArgs([]), { pr: null, base: null, post: true });
@@ -346,4 +346,19 @@ test('Gemini에 넘길 인자가 macOS 한도에 닿을 만큼 길면 돌리지 
   const result = await run(gemini);
   assert.equal(result.ok, false);
   assert.match(result.output, /명령 인자로 넘기지 않았다/);
+});
+
+test('origin/ 기준은 diff 전에 받아 오고, 받지 못하면 경고만 한다', () => {
+  const calls = [];
+  const ok = (cmd, args) => {
+    calls.push([cmd, ...args]);
+    return { status: 0, stderr: '' };
+  };
+  assert.equal(refreshBase('origin/main', ok), null);
+  assert.deepEqual(calls, [['git', 'fetch', '--quiet', 'origin', 'main']]);
+  assert.equal(refreshBase('main', ok), null);
+  assert.equal(refreshBase('abc1234', ok), null);
+  assert.equal(calls.length, 1);
+  const warning = refreshBase('origin/release/1', () => ({ status: 128, stderr: 'fatal: 연결 실패\n' }));
+  assert.match(warning, /origin\/release\/1를 받아 오지 못해 이 컴퓨터에 있는 origin\/release\/1와 견준다.*fatal: 연결 실패$/);
 });

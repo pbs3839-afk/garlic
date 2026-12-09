@@ -273,6 +273,18 @@ function git(...args) {
   return result.stdout;
 }
 
+/**
+ * origin/<브랜치>를 기준으로 쓰기 전에 받아 온다. 이 컴퓨터의 origin/<브랜치>가 오래됐으면 그 뒤에 머지된 남의 변경까지
+ * 이 PR의 diff로 리뷰하게 된다. 받지 못하면 있는 것으로 견주고 경고 문장을 돌려준다. 받았거나 origin/ 기준이 아니면 null.
+ */
+export function refreshBase(base, run = spawnSync) {
+  const found = /^origin\/(.+)$/.exec(base);
+  if (!found) return null;
+  const result = run('git', ['fetch', '--quiet', 'origin', found[1]], { encoding: 'utf8' });
+  if (result.status === 0) return null;
+  return `${base}를 받아 오지 못해 이 컴퓨터에 있는 ${base}와 견준다. 오래된 판이면 남의 변경이 diff에 섞인다: ${(result.stderr ?? '').trim()}`;
+}
+
 export const GROK_SWITCH = 'GARLIC_REVIEW_GROK';
 
 export function grokOff(env, installed) {
@@ -307,6 +319,8 @@ async function main() {
     }
   }
   const base = options.base ?? (pr ? `origin/${pr.baseRefName}` : 'origin/main');
+  const stale = refreshBase(base);
+  if (stale) process.stderr.write(`${stale}\n`);
   const range = `${base}...HEAD`;
   const { text, cut } = trimDiff(withDeletedFiles(git('diff', '--diff-filter=d', range), git('diff', '--name-only', '--diff-filter=D', range)));
   if (!text.trim()) {
