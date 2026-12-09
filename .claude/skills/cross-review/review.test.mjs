@@ -116,7 +116,11 @@ test('Grok의 답은 마지막 도구 호출 뒤의 글만 쓴다', () => {
   assert.ok(isReview(answer));
   assert.equal(grokFinalText('json이 아닌 출력'), '');
   assert.equal(grokFinalText('null\n3\n"글"'), '');
-  assert.equal(grokFinalText(JSON.stringify({ type: 'error', message: 'Not signed in' })), 'Not signed in');
+
+  const withError = [{ type: 'error', message: '도구 거절' }, { type: 'tool_call' }, { type: 'text', data: '지적 없음' }].map((event) => JSON.stringify(event)).join('\n');
+  assert.equal(grokFinalText(withError), '지적 없음');
+  assert.equal(grokFinalText(withError, true), '도구 거절\n지적 없음');
+  assert.equal(grokFinalText('Error: Not signed in', true), 'Error: Not signed in');
 });
 
 test('run은 리뷰어의 cwd에서 프로그램을 돌린다', async () => {

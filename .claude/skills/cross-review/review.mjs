@@ -72,18 +72,18 @@ export const AGY_NOTE = '터미널 명령은 쓰지 않는다. 파일은 파일 
 export const GROK_MODEL = 'grok-4.7';
 export const GROK_READ_TOOLS = 'read_file,grep,glob,list_dir';
 export const GROK_READ_ONLY = ['--tools', GROK_READ_TOOLS, '--disallowed-tools', 'search_tool,use_tool', '--sandbox', 'read-only', '--deny', 'Edit', '--deny', 'Bash', '--deny', 'MCPTool', '--deny', 'WebFetch', '--deny', 'WebSearch', '--disable-web-search', '--no-subagents', '--no-memory', '--no-auto-update', '--reasoning-effort', 'medium', '--output-format', 'streaming-json'];
-export function grokFinalText(jsonl) {
+export function grokFinalText(jsonl, failed = false) {
   let text = '';
   const errors = [];
   for (const line of jsonl.split('\n')) {
     let event;
-    try { event = JSON.parse(line); } catch { continue; }
+    try { event = JSON.parse(line); } catch { if (line.trim()) errors.push(line.trim()); continue; }
     if (!event || typeof event !== 'object') continue;
     if (event.type === 'tool_call') text = '';
     if (event.type === 'text' && typeof event.data === 'string') text += event.data;
     if (event.type === 'error') errors.push(String(event.message ?? JSON.stringify(event)));
   }
-  return [...errors, text].filter(Boolean).join('\n');
+  return failed ? [...errors, text].filter(Boolean).join('\n') : text;
 }
 
 export const GROK_NO_EXTRAS = {
@@ -259,9 +259,8 @@ export function run(reviewer, timeoutMs = TIMEOUT_MS) {
     child.on('error', (error) => finish({ ok: false, output: error.message }));
     child.on('close', (code) => {
       if (timedOut) return finish({ ok: false, output: `${Math.round(timeoutMs / 60000)}분 안에 끝나지 않아 멈췄다.` });
-      const said = reviewer.finalText ? reviewer.finalText(stdout) : stdout;
-      if (code !== 0) return finish({ ok: false, output: `${stderr}\n${said}` });
-      const text = reviewer.outFile ? readIfExists(reviewer.outFile) : said;
+      if (code !== 0) return finish({ ok: false, output: `${stderr}\n${reviewer.finalText ? reviewer.finalText(stdout, true) : stdout}` });
+      const text = reviewer.outFile ? readIfExists(reviewer.outFile) : reviewer.finalText ? reviewer.finalText(stdout) : stdout;
       finish({ ok: text.trim().length > 0, output: text.trim() ? text : stderr });
     });
     child.stdin.end(reviewer.input);
