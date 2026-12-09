@@ -70,15 +70,17 @@ require_ci() {
 	local target=$1 payload
 	command -v gh >/dev/null 2>&1 || stop "gh가 없다. GitHub CLI를 설치하고 gh auth login 으로 이 비공개 저장소에 로그인한다."
 	command -v node >/dev/null 2>&1 || stop "node가 없다. CI 판단과 화면 빌드에 Node가 필요하다."
-	# 검사 이름마다 따로 읽는다. 5분마다 도는 uptime 실행이 main 커밋에 검사를 쌓아서, 한 번에 읽으면 목록이 잘린다.
-	local name body bodies=()
-	for name in hooks server web; do
-		if ! body=$(cd "$repo" && gh api "repos/{owner}/{repo}/commits/${target}/check-runs?check_name=${name}&filter=latest&per_page=100"); then
-			stop "이 커밋의 CI를 읽지 못했다. gh auth login 으로 이 비공개 저장소에 로그인했는지 본다."
-		fi
-		bodies+=("$body")
-	done
-	payload="[$(IFS=,; printf '%s' "${bodies[*]}")]"
+	# test 워크플로의 이 커밋 실행을 찾아 그 잡을 읽는다. 커밋의 검사 목록(check-runs)은 5분마다 도는 uptime 실행이
+	# 쌓여서 잘리거나, 1000개를 넘으면 오래된 test 검사가 빠진다.
+	local run_id
+	if ! run_id=$(cd "$repo" && gh api "repos/{owner}/{repo}/actions/workflows/test.yml/runs?head_sha=${target}&per_page=1" -q '.workflow_runs[0].id // empty'); then
+		stop "이 커밋의 CI를 읽지 못했다. gh auth login 으로 이 비공개 저장소에 로그인했는지 본다."
+	fi
+	if [ -z "$run_id" ]; then
+		payload='{"total_count":0,"check_runs":[]}'
+	elif ! payload=$(cd "$repo" && gh api "repos/{owner}/{repo}/actions/runs/${run_id}/jobs?per_page=100" -q '{total_count: .total_count, check_runs: .jobs}'); then
+		stop "이 커밋의 CI를 읽지 못했다. gh auth login 으로 이 비공개 저장소에 로그인했는지 본다."
+	fi
 	printf '%s' "$payload" | node "$repo/deploy/ci-gate.mjs" || exit 1
 }
 

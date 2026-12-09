@@ -145,18 +145,12 @@ test('CI 응답이 JSON 이 아니거나 형식이 아니면 멈춘다', () => {
   assertRefusal({ total_count: 0, check_runs: null }, ['CI 응답을 읽지 못했다.']);
 });
 
-test('검사 이름마다 읽은 응답을 묶어 판단하고, 하나라도 잘렸으면 멈춘다', () => {
-  const [hooks, server, web] = passed().check_runs;
-  const part = (run) => ({ total_count: 1, check_runs: [run] });
-  assert.equal(runGate([part(hooks), part(server), part(web)]).status, 0);
-  assertRefusal([part(hooks), part(server), { total_count: 2, check_runs: [web] }], ['CI 목록이 잘려 판단을 멈춘다.']);
-  assertRefusal([part(hooks), part(server), null], ['CI 응답을 읽지 못했다.']);
-});
-
-test('ship.sh 가 읽는 검사 이름이 ci-gate 가 보는 이름과 같다', () => {
-  const ship = fs.readFileSync(SHIP, 'utf8');
-  assert.match(ship, /for name in hooks server web; do/);
-  assert.match(fs.readFileSync(GATE, 'utf8'), /const REQUIRED = \['hooks', 'server', 'web'\];/);
+test('이 커밋의 test 실행이 없으면 검사가 없다고 멈춘다', () => {
+  const run = runShip([], { input: 'y\n', extraEnv: { GARLIC_TEST_RUN_ID: '' } });
+  assertNoDeploy(run);
+  assert.equal(run.result.status, 1);
+  assert.match(run.result.stderr, /hooks: 없음/);
+  assert.doesNotMatch(run.ghLog, /\/jobs\?/);
 });
 
 test('필요한 검사 이름은 test.yml 의 잡 이름이다', () => {
@@ -193,7 +187,7 @@ function runShip(args, { live = OTHER, input = 'n\n', body = passed(), ghStatus 
   if (includeGh) {
     writeFake(
       path.join(bin, 'gh'),
-      `#!/bin/bash\nprintf 'cwd=%s\\nargv=%s\\n' "$(pwd)" "$*" >> "${ghLog}"\nif [ "\${GARLIC_TEST_GH_STATUS:-0}" != 0 ]; then echo "gh failed" >&2; exit "$GARLIC_TEST_GH_STATUS"; fi\ncat "$GARLIC_TEST_CHECKS"\n`,
+      `#!/bin/bash\nprintf 'cwd=%s\\nargv=%s\\n' "$(pwd)" "$*" >> "${ghLog}"\nif [ "\${GARLIC_TEST_GH_STATUS:-0}" != 0 ]; then echo "gh failed" >&2; exit "$GARLIC_TEST_GH_STATUS"; fi\ncase "$*" in *workflows/test.yml/runs*) printf '%s\\n' "\${GARLIC_TEST_RUN_ID-4242}" ;; *) cat "$GARLIC_TEST_CHECKS" ;; esac\n`,
     );
   }
   for (const name of ['npm', 'scp']) {
@@ -236,9 +230,8 @@ test('CI가 통과하지 않으면 y 를 눌러도 묶음을 만들지 않는다
   assert.match(run.result.stderr, /hooks: 실패/);
   assert.doesNotMatch(run.result.stdout, /이 판을 올리려면/);
   assert.match(run.ghLog, new RegExp(`cwd=${REPO}`));
-  for (const name of ['hooks', 'server', 'web']) {
-    assert.match(run.ghLog, new RegExp(`repos/\\{owner\\}/\\{repo\\}/commits/${SHA}/check-runs\\?check_name=${name}&filter=latest&per_page=100`));
-  }
+  assert.match(run.ghLog, new RegExp(`repos/\\{owner\\}/\\{repo\\}/actions/workflows/test\\.yml/runs\\?head_sha=${SHA}&per_page=1`));
+  assert.match(run.ghLog, /repos\/\{owner\}\/\{repo\}\/actions\/runs\/4242\/jobs\?per_page=100/);
 });
 
 test('CI가 통과하면 확인을 묻고, n 이면 올리지 않는다', () => {
@@ -247,7 +240,7 @@ test('CI가 통과하면 확인을 묻고, n 이면 올리지 않는다', () => 
   assert.equal(run.result.status, 1);
   assert.match(run.result.stdout, /이 판을 올리려면/);
   assert.match(run.result.stderr, /올리지 않았다/);
-  assert.match(run.ghLog, /filter=latest/);
+  assert.match(run.ghLog, /actions\/runs\/4242\/jobs/);
 });
 
 test('--skip-ci 는 실패한 CI 에서도 gh 를 부르지 않고 확인으로 간다', () => {
