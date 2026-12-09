@@ -13,7 +13,27 @@ import { MARKER } from '../skills/cross-review/review.mjs';
 const PASSED = new Set(['SUCCESS', 'SKIPPED', 'NEUTRAL']);
 
 // 명령 앞에 붙어도 뒤 명령을 그대로 돌리는 낱말. 이것들을 걷어 내고 본다.
-const PREFIX = new Set(['{', '}', '!', 'if', 'then', 'else', 'elif', 'do', 'while', 'until', 'time', 'exec', 'command', 'builtin', 'nohup', 'nice']);
+const PREFIX = new Set(['{', '}', '!', 'if', 'then', 'else', 'elif', 'do', 'while', 'until']);
+// 뒤 명령을 돌리는 감싸개. valued는 값을 다음 낱말로 받는 선택지, script는 값이 셸 명령인 선택지,
+// positional은 명령 앞에 오는 자리 인자 수(timeout의 시간, flock의 잠금 파일)다.
+const WRAPPERS = {
+  env: { valued: ['-u', '--unset', '-C', '--chdir'], script: ['-S', '--split-string'] },
+  sudo: { valued: ['-u', '-g', '-C', '-D', '-h', '-p', '-r', '-t', '-U'] },
+  command: {},
+  builtin: {},
+  exec: { valued: ['-a'] },
+  time: { valued: ['-o', '-f', '--output', '--format'] },
+  nohup: {},
+  setsid: {},
+  nice: { valued: ['-n', '--adjustment'] },
+  timeout: { valued: ['-s', '--signal', '-k', '--kill-after'], positional: 1 },
+  stdbuf: { valued: ['-i', '-o', '-e', '--input', '--output', '--error'] },
+  ionice: { valued: ['-c', '--class', '-n', '--classdata', '-p', '--pid', '-P', '--pgid', '-u', '--uid'] },
+  taskset: { positional: 1 },
+  flock: { valued: ['-w', '--wait', '--timeout', '-E', '--conflict-exit-code'], script: ['-c', '--command'], positional: 1 },
+  // xargs는 표준 입력에서 읽은 낱말을 뒤 명령에 붙인다. analyze가 따로 보수적으로 본다.
+  xargs: { valued: ['-I', '-L', '-n', '-P', '-s', '-d', '-E', '-a', '--arg-file', '--delimiter', '--max-args', '--max-procs', '--max-chars', '--max-lines', '--eof', '--process-slot-var'] },
+};
 const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh']);
 // git 하위 명령 앞에 오는 선택지 가운데 값을 다음 낱말로 받는 것.
 const GIT_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env', '--attr-source']);
@@ -24,14 +44,115 @@ const GH_VALUE = new Set(['-R', '--repo', '--hostname', '-b', '--body', '-t', '-
 const MERGE_API = /(?:^|\/)pulls\/\d+\/merge\b/;
 const MERGE_GRAPHQL = /\b(?:mergePullRequest|enablePullRequestAutoMerge)\b/;
 const MAIN = /^(?:refs\/heads\/|heads\/)?main$/;
+const BLOCK = Object.freeze({ target: null, block: true });
+
+/** text[at]에서 시작하는 here-document(<<, <<-)의 구분자를 읽는다. 구분자에 따옴표나 역슬래시가 있으면 본문을 펼치지 않는다(quoted). */
+function heredocAt(text, at) {
+  let i = at + 2;
+  const strip = text[i] === '-';
+  if (strip) i++;
+  while (text[i] === ' ' || text[i] === '\t') i++;
+  let delim = '';
+  let quoted = false;
+  while (i < text.length && !/[\s;&|()<>]/.test(text[i])) {
+    const c = text[i];
+    if (c === "'" || c === '"') {
+      const close = text.indexOf(c, i + 1);
+      const stop = close < 0 ? text.length : close;
+      delim += text.slice(i + 1, stop);
+      quoted = true;
+      i = stop + 1;
+    } else if (c === '\\') {
+      delim += text[i + 1] ?? '';
+      quoted = true;
+      i += 2;
+    } else {
+      delim += c;
+      i++;
+    }
+  }
+  return delim === '' ? null : { delim, strip, quoted, end: i };
+}
+
+/**
+ * start(본문 첫 줄 머리)부터 구분자 줄까지를 본문으로 읽는다. end는 구분자 줄 다음 자리다.
+ * inParen이면 $( ) 안이라 `EOF)`처럼 구분자 바로 뒤에 닫는 괄호가 오는 줄도 끝으로 보고, end를 그 괄호 자리에 둔다.
+ * 구분자 줄이 없으면 셸처럼 끝까지를 본문으로 본다.
+ */
+function heredocBody(text, start, { delim, strip }, inParen = false) {
+  for (let i = start; i < text.length; ) {
+    const nl = text.indexOf('\n', i);
+    const stop = nl < 0 ? text.length : nl;
+    const raw = text.slice(i, stop);
+    const line = strip ? raw.replace(/^\t+/, '') : raw;
+    if (line === delim) return { body: text.slice(start, i), end: nl < 0 ? text.length : nl + 1 };
+    if (inParen && line.startsWith(delim) && /^\s*\)/.test(line.slice(delim.length))) {
+      return { body: text.slice(start, i), end: i + (raw.length - line.length) + delim.length };
+    }
+    i = stop + 1;
+  }
+  return { body: text.slice(start), end: text.length };
+}
+
+/**
+ * text[open]이 '('일 때 짝이 맞는 ')'를 찾는다. 따옴표, 역슬래시, 주석, here-document 본문 속 괄호와 따옴표는 세지 않는다.
+ * 짝을 찾지 못하면 closed가 false다.
+ */
+function closeParen(text, open) {
+  let depth = 1;
+  let quote = null;
+  const pending = [];
+  let j = open + 1;
+  while (j < text.length) {
+    const c = text[j];
+    if (quote) {
+      if (c === quote) quote = null;
+      else if (c === '\\' && quote === '"') j++;
+      j++;
+      continue;
+    }
+    if (c === "'" || c === '"') {
+      quote = c;
+    } else if (c === '\\') {
+      j++;
+    } else if (c === '<' && text[j + 1] === '<' && text[j + 2] !== '<') {
+      const doc = heredocAt(text, j);
+      if (doc) {
+        pending.push(doc);
+        j = doc.end;
+        continue;
+      }
+      j++;
+    } else if (c === '\n' && pending.length > 0) {
+      j++;
+      for (const doc of pending.splice(0)) j = heredocBody(text, j, doc, true).end;
+      continue;
+    } else if (c === '#' && /[\s;&|(]/.test(text[j - 1] ?? ' ')) {
+      const nl = text.indexOf('\n', j);
+      j = nl < 0 ? text.length : nl;
+      continue;
+    } else if (c === '(') {
+      depth++;
+    } else if (c === ')') {
+      depth--;
+      if (depth === 0) return { inner: text.slice(open + 1, j), end: j + 1, closed: true };
+    }
+    j++;
+  }
+  return { inner: text.slice(open + 1), end: text.length, closed: false };
+}
 
 /**
  * 셸 명령을 명령마다 낱말 배열로 나눈다. 따옴표와 역슬래시를 풀고, &&, ||, ;, |, &, 줄바꿈, 괄호에서 명령을 끊는다.
  * $( )와 `` ` `` 안의 명령은 nested에 따로 모아 같은 검사를 받게 한다. 리다이렉션(2>&1, > 파일)은 낱말에서 뺀다.
+ * here-document 본문은 명령이 아니라 입력이라 건너뛴다. 구분자에 따옴표가 없을 때만 본문 속 $( )와 `` ` ``를 nested에 넣는다.
+ * $( )의 닫는 괄호를 찾지 못하면 unbalanced가 true다. 그때 analyze는 예전의 보수적인 정규식 검사를 더 한다.
  */
 export function split(command) {
   const commands = [];
   const nested = [];
+  const pending = [];
+  let unbalanced = false;
   let words = [];
   let word = '';
   let inWord = false;
@@ -48,31 +169,27 @@ export function split(command) {
     if (words.length > 0) commands.push(words);
     words = [];
   };
-  // command[open]이 '('일 때 짝이 맞는 ')' 다음 자리를 돌려주고 안쪽을 nested에 넣는다.
-  const subshell = (open) => {
-    let depth = 1;
-    let quote = null;
-    let j = open + 1;
-    for (; j < command.length && depth > 0; j++) {
-      const c = command[j];
-      if (quote) {
-        if (c === quote) quote = null;
-        else if (c === '\\' && quote === '"') j++;
-        continue;
-      }
-      if (c === "'" || c === '"') quote = c;
-      else if (c === '\\') j++;
-      else if (c === '(') depth++;
-      else if (c === ')') depth--;
-    }
-    nested.push(command.slice(open + 1, depth === 0 ? j - 1 : j));
-    return j;
+  // text[open]이 '('일 때 짝이 맞는 ')' 다음 자리를 돌려주고 안쪽을 nested에 넣는다.
+  const subshell = (open, text = command) => {
+    const found = closeParen(text, open);
+    if (!found.closed) unbalanced = true;
+    nested.push(found.inner);
+    return found.end;
   };
-  const backtick = (open) => {
-    const close = command.indexOf('`', open + 1);
-    const stop = close < 0 ? command.length : close;
-    nested.push(command.slice(open + 1, stop));
+  const backtick = (open, text = command) => {
+    const close = text.indexOf('`', open + 1);
+    const stop = close < 0 ? text.length : close;
+    nested.push(text.slice(open + 1, stop));
     return stop + 1;
+  };
+  // 따옴표 없는 here-document 본문에서 펼쳐지는 명령만 꺼낸다.
+  const expansions = (body) => {
+    for (let k = 0; k < body.length; ) {
+      if (body[k] === '\\') k += 2;
+      else if (body[k] === '$' && body[k + 1] === '(') k = subshell(k + 1, body);
+      else if (body[k] === '`') k = backtick(k, body);
+      else k++;
+    }
   };
 
   let i = 0;
@@ -121,6 +238,15 @@ export function split(command) {
       word += command.slice(i, end);
       inWord = true;
       i = end;
+    } else if (c === '<' && command[i + 1] === '<' && command[i + 2] !== '<' && heredocAt(command, i)) {
+      if (/^\d+$/.test(word)) {
+        word = '';
+        inWord = false;
+      }
+      endWord();
+      const doc = heredocAt(command, i);
+      pending.push(doc);
+      i = doc.end;
     } else if (c === '>' || c === '<') {
       if (/^\d+$/.test(word)) {
         word = '';
@@ -132,6 +258,13 @@ export function split(command) {
     } else if (c === '\n' || ';&|()'.includes(c)) {
       endCommand();
       i++;
+      if (c === '\n') {
+        for (const doc of pending.splice(0)) {
+          const { body, end } = heredocBody(command, i, doc);
+          if (!doc.quoted) expansions(body);
+          i = end;
+        }
+      }
     } else if (/\s/.test(c)) {
       endWord();
       i++;
@@ -145,33 +278,65 @@ export function split(command) {
     }
   }
   endCommand();
-  return { commands, nested };
+  return { commands, nested, unbalanced };
 }
 
-/** 명령 앞의 변수 대입(FOO=bar), env, sudo, nohup 같은 낱말을 걷어 내고 실제 명령과 대입한 변수를 돌려준다. */
+/**
+ * 명령 앞의 변수 대입(FOO=bar)과 env, sudo, timeout, nice 같은 감싸개를 걷어 내고 실제 명령과 대입한 변수를 돌려준다.
+ * scripts는 감싸개가 셸 명령으로 받은 값(flock -c, env -S)이고, xargs는 표준 입력의 낱말이 뒤에 붙는지다.
+ */
 function unwrap(words) {
   const env = {};
+  const scripts = [];
+  let xargs = false;
   let i = 0;
   while (i < words.length) {
     const word = words[i];
     const assign = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s.exec(word);
+    const spec = Object.hasOwn(WRAPPERS, word) ? WRAPPERS[word] : null;
     if (assign) {
       env[assign[1]] = assign[2];
       i++;
     } else if (PREFIX.has(word)) {
       i++;
-    } else if (word === 'env' || word === 'sudo') {
-      const valued = word === 'env' ? ['-u', '--unset', '-C', '--chdir'] : ['-u', '-g', '-C', '-D', '-h', '-p', '-r', '-t', '-U'];
+    } else if (spec) {
+      if (word === 'xargs') xargs = true;
       i++;
-      while (words[i]?.startsWith('-')) {
-        if (valued.includes(words[i])) i++;
+      let need = spec.positional ?? 0;
+      for (;;) {
+        while (i < words.length && words[i].startsWith('-') && words[i] !== '-') {
+          const option = words[i];
+          if (option === '--') {
+            i++;
+            break;
+          }
+          if (spec.script?.includes(option)) scripts.push(words[i + 1] ?? '');
+          i += spec.script?.includes(option) || spec.valued?.includes(option) ? 2 : 1;
+        }
+        if (need === 0 || i >= words.length) break;
         i++;
+        need--;
       }
     } else {
       break;
     }
   }
-  return { env, words: words.slice(i) };
+  return { env, scripts, xargs, words: words.slice(i) };
+}
+
+/** $( )를 끝까지 읽지 못한 명령에 쓰는 예전 검사. 낱말을 나누지 않고 정규식으로 보아 되도록 막는 쪽으로 본다. */
+function roughCheck(command) {
+  const found = /\bgh\s+(?:\S+\s+)*?pr\s+merge\b([^;&|]*)/.exec(command);
+  if (found) {
+    const target = found[1].trim().split(/\s+/).find((word) => word && !word.startsWith('-'));
+    return { target: target ?? null };
+  }
+  const segments = (pattern) => [...command.matchAll(pattern)].map((match) => match[0]);
+  if (segments(/\b(?:gh\s+api|curl)\b[^;&|]*/g).some((segment) => MERGE_API.test(segment) || MERGE_GRAPHQL.test(segment))) return BLOCK;
+  const toMain = /^\+?(?:[\w.+@-]*:)?(?:refs\/heads\/)?main$/;
+  const pushes = segments(/\bgit\b[^;&|]*?\bpush\b[^;&|]*/g);
+  if (pushes.some((segment) => segment.split(/\s+/).some((word) => toMain.test(word.replace(/["')]/g, '')) || /^--(?:all|mirror|branches)$/.test(word)))) return BLOCK;
+  return null;
 }
 
 function expandHome(dir) {
@@ -196,7 +361,7 @@ function refspecToMain(refspec, current) {
   return MAIN.test(target) || target.includes('*');
 }
 
-function gitBlocks(args, env, state, readGit) {
+function gitBlocks(args, env, state, readGit, appended = false) {
   const pre = [];
   let cwd = state.cwd;
   let i = 0;
@@ -212,6 +377,8 @@ function gitBlocks(args, env, state, readGit) {
     }
   }
   if (args[i] !== 'push') return false;
+  // xargs가 표준 입력의 낱말(main일 수 있다)을 붙이면 대상을 알 수 없으니 막는다.
+  if (appended) return true;
   const remotes = [];
   let all = false;
   let rest = false;
@@ -253,7 +420,7 @@ function ghMerge(args, env) {
     }
   }
   if (positionals[0] === 'api') {
-    return args.some((word) => MERGE_API.test(word) || MERGE_GRAPHQL.test(word)) ? { target: null, block: true } : null;
+    return args.some((word) => MERGE_API.test(word) || MERGE_GRAPHQL.test(word)) ? BLOCK : null;
   }
   if (positionals[0] === 'pr' && positionals[1] === 'merge') {
     return { target: positionals[2] ?? null, ...(repo ? { repo } : {}) };
@@ -264,10 +431,14 @@ function ghMerge(args, env) {
 /** 셸 명령 하나를 읽어 머지(gh pr merge)면 대상을, main에 넣는 명령이면 block을 돌려준다. 해당 없으면 null. */
 export function analyze(command, { cwd = process.cwd(), readGit = readRef, depth = 0 } = {}) {
   if (depth > 4) return null;
-  const { commands, nested } = split(command);
+  const { commands, nested, unbalanced } = split(command);
   const state = { cwd };
   for (const raw of commands) {
-    const { env, words } = unwrap(raw);
+    const { env, scripts, xargs, words } = unwrap(raw);
+    for (const script of scripts) {
+      const found = analyze(script, { cwd: state.cwd, readGit, depth: depth + 1 });
+      if (found) return found;
+    }
     if (words.length === 0) continue;
     const name = path.basename(words[0]);
     const args = words.slice(1);
@@ -288,20 +459,20 @@ export function analyze(command, { cwd = process.cwd(), readGit = readRef, depth
       if (found) return found;
       continue;
     }
-    if (name === 'git' && gitBlocks(args, env, state, readGit)) return { target: null, block: true };
+    if (name === 'git' && gitBlocks(args, env, state, readGit, xargs)) return BLOCK;
     if (name === 'gh') {
       const found = ghMerge(args, env);
-      if (found) return found;
+      if (found) return xargs ? BLOCK : found;
     }
     if (['curl', 'wget', 'http', 'https', 'xh'].includes(name) && args.some((word) => MERGE_API.test(word.replace(/^https?:\/\/[^/]+/, '')) || MERGE_GRAPHQL.test(word))) {
-      return { target: null, block: true };
+      return BLOCK;
     }
   }
   for (const inner of nested) {
     const found = analyze(inner, { cwd: state.cwd, readGit, depth: depth + 1 });
     if (found) return found;
   }
-  return null;
+  return unbalanced ? roughCheck(command) : null;
 }
 
 /** 훅 입력(JSON)에서 명령을 꺼내 analyze한다. options.readGit은 시험에서 git 대신 쓴다. */
