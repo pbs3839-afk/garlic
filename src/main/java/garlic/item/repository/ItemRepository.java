@@ -99,6 +99,12 @@ public class ItemRepository {
 		return this.items.findValidIdWithTitle(project, title);
 	}
 
+	/** 이 항목을 대신하는 유효 항목의 번호. 유효 항목 가운데 한 항목을 대신하는 것은 하나뿐이다(uq_items_valid_replaces). */
+	@Transactional(readOnly = true)
+	public Optional<Long> validReplacing(String project, long replaces) {
+		return this.items.findValidIdReplacing(project, replaces);
+	}
+
 	@Transactional
 	public long insert(NewItemDto item) {
 		return insert(item, AGENT);

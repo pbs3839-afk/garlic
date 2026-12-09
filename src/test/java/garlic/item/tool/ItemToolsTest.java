@@ -378,6 +378,23 @@ class ItemToolsTest {
 		}
 	}
 
+	@Test
+	void 이미_다른_유효_항목이_대신하는_항목을_또_대신하자면_그_항목을_알려_주며_거절한다() throws Exception {
+		long old = TestItems.added(add(KIM, this.kim, TestItems.item("맵 단위는 타일이다", "term", "한 칸이 한 타일.", "common")));
+		Map<String, Object> first = TestItems.item("맵 단위는 미터다", "term", "한 칸이 1m.", "common");
+		first.put("replaces", old);
+		long replacing = TestItems.added(add(KIM, this.kim, first));
+
+		Map<String, Object> second = TestItems.item("맵 단위는 픽셀이다", "term", "한 칸이 32px.", "common");
+		second.put("replaces", old);
+		ToolResult refused = add(LEE, this.lee, second);
+
+		assertThat(refused.isError()).isTrue();
+		assertThat(refused.text()).startsWith("거절: 대신할 항목(#" + old + ")을 이미 대신하는 유효 항목이 있다(#" + replacing + ").")
+			.doesNotContain("DB 규칙");
+		assertThat(this.jdbc.queryForObject("SELECT count(*) FROM items WHERE replaces = ?", Long.class, old)).isEqualTo(1);
+	}
+
 	private ToolResult add(String token, String session, Map<String, Object> arguments) throws Exception {
 		return this.mcp.callTool("game", token, session, "add_item", arguments);
 	}
