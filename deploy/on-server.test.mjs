@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { beforeEach, test } from 'node:test';
 
 const SCRIPT = path.join(path.dirname(fileURLToPath(import.meta.url)), 'on-server.sh');
-const SETTINGS = ['compose.yaml', 'Dockerfile', '.dockerignore', 'mysql-init.sh', 'db_accounts.sql', 'backup.sh', 'restore.sh', 'env.example'];
+const SETTINGS = ['compose.yaml', 'Dockerfile', '.dockerignore', 'mysql-init.sh', 'db_accounts.sql', 'backup.sh', 'status.sh', 'restore.sh', 'env.example'];
 
 let home;
 let live;

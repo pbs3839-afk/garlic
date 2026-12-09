@@ -8,7 +8,7 @@ lock="${GARLIC_LOCK_DIR:-$HOME/garlic-deploy.lock}"
 unpacked="${GARLIC_UNPACK_DIR:-$HOME/garlic-new}"
 previous="${GARLIC_PREVIOUS_DIR:-$HOME/garlic-prev}"
 start_wait="${GARLIC_START_WAIT:-180}"
-settings=(compose.yaml Dockerfile .dockerignore mysql-init.sh db_accounts.sql backup.sh restore.sh env.example)
+settings=(compose.yaml Dockerfile .dockerignore mysql-init.sh db_accounts.sql backup.sh status.sh restore.sh env.example)
 
 step() {
 	printf '\n== %s\n' "$*"
