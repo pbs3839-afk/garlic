@@ -9,8 +9,8 @@ import jakarta.servlet.http.HttpServletRequest;
 
 import garlic.agentlogin.service.AgentClientService;
 import garlic.agentlogin.service.OAuthError;
-import garlic.agentlogin.service.OAuthRules;
 import garlic.auth.SharedSources;
+import garlic.auth.SourceKey;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -47,7 +47,7 @@ public class ClientRegistrationController {
 		long now = this.clock.millis();
 		String source = this.shared.rangeOf(request.getRemoteAddr())
 			.map(AgentClientService::sharedSource)
-			.orElseGet(() -> OAuthRules.sourceKey(request.getRemoteAddr()));
+			.orElseGet(() -> SourceKey.of(request.getRemoteAddr()));
 		List<String> redirects = AgentClientService.redirects(body.get("redirect_uris"));
 		String name = AgentClientService.name(body.get("client_name"));
 		AgentClientService.checkTypes(body);

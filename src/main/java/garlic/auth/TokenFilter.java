@@ -126,7 +126,9 @@ public class TokenFilter extends OncePerRequestFilter {
 		if (member.isEmpty() && !found.elsewhere()) {
 			response.setHeader(HttpHeaders.WWW_AUTHENTICATE, challenge(request, project, "invalid_token"));
 			refused(request, "token_invalid");
-			if (counted && this.attempts.failed(source)) {
+			// 폐기된 토큰처럼 서버가 아는 값은 세지 않는다. 로그인 토큰의 knownAccess와 같은 기준이다.
+			boolean known = token.length() <= TOKEN_MAX && this.tokens.known(token);
+			if (counted && !known && this.attempts.failed(source)) {
 				log.warn("토큰을 여러 번 틀린 곳을 막기 시작: 보낸 곳={}", source);
 			}
 			reject(response, HttpServletResponse.SC_UNAUTHORIZED, "token_invalid",

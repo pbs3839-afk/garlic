@@ -71,13 +71,6 @@ class OAuthRulesTest {
 	}
 
 	@Test
-	void 보낸_곳은_IPv6를_64비트로_묶는다() {
-		assertThat(OAuthRules.sourceKey("203.0.113.7")).isEqualTo("203.0.113.7");
-		assertThat(OAuthRules.sourceKey("2001:db8:1:2:aaaa::1")).isEqualTo(OAuthRules.sourceKey("2001:db8:1:2:bbbb::9"));
-		assertThat(OAuthRules.sourceKey("2001:db8:1:2::1")).isNotEqualTo(OAuthRules.sourceKey("2001:db8:1:3::1"));
-	}
-
-	@Test
 	void 이름의_제어_글자와_보이지_않는_글자를_지운다() {
 		assertThat(OAuthRules.cleanName("\u202Eedoc edualC")).isEqualTo("edoc edualC");
 		assertThat(OAuthRules.cleanName("Claude\u200B\u200DCode\t\n")).isEqualTo("Claude Code");

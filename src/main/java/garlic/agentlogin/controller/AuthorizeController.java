@@ -13,6 +13,7 @@ import garlic.agentlogin.service.AgentClientService;
 import garlic.agentlogin.service.CimdClients;
 import garlic.agentlogin.service.OAuthRules;
 import garlic.agentlogin.service.PendingRequests;
+import garlic.auth.SourceKey;
 import garlic.auth.TokenAttempts;
 import garlic.auth.Tokens;
 import garlic.login.config.LoginSettings;
@@ -63,7 +64,7 @@ public class AuthorizeController {
 	// 에이전트 OAuth 로그인을 시작하고 사람이 승인할 화면으로 보낸다.
 	@GetMapping("/oauth/authorize")
 	public ResponseEntity<String> authorize(HttpServletRequest request) {
-		String source = OAuthRules.sourceKey(request.getRemoteAddr());
+		String source = SourceKey.of(request.getRemoteAddr());
 		long wait = this.attempts.blockedSeconds(request.getRemoteAddr());
 		if (wait > 0) {
 			return page(HttpStatus.TOO_MANY_REQUESTS, "잠시 막았어요",
