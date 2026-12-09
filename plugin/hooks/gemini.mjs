@@ -11,7 +11,7 @@
 //
 // 돌려주는 값이 Claude Code와 다르다.
 // - 막을 때: {"decision": "deny", "reason": 문장}. 문장은 도구의 오류로 에이전트에게 간다.
-// - 경고와 "내 표시가 만료됐다"는 알림: {"systemMessage": 문장}. Gemini CLI는 BeforeTool의 additionalContext를 쓰지 않아서
+// - 경고와 "내 표시가 만료됐다", "작업 중 표시 밖이다"는 알림: {"systemMessage": 문장}. Gemini CLI는 BeforeTool의 additionalContext를 쓰지 않아서
 //   이 알림은 사람에게만 보이고 에이전트에게는 가지 않는다.
 //
 // 확인한 문서(2026-11-18): https://geminicli.com/docs/hooks/ , https://geminicli.com/docs/hooks/reference/
@@ -35,7 +35,7 @@ export async function claimCheck(input, env = process.env, fetchFn = fetch) {
     return null;
   }
   const output = await claim.decide(
-    { tool_name: 'Write', tool_input: { file_path: input.tool_input?.file_path }, cwd: input.cwd },
+    { tool_name: 'Write', tool_input: { file_path: input.tool_input?.file_path }, cwd: input.cwd, session_id: input.session_id },
     env,
     fetchFn,
   );

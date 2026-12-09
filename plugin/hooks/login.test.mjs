@@ -63,7 +63,7 @@ async function fakeGarlic(options = {}) {
   const state = { codes: new Map(), access: new Set(), refresh: new Map(), counter: 0 };
   const config = {
     authorize: 'approve',
-    check: { result: 'free' },
+    check: { result: 'mine' },
     checkStatus: 200,
     checkMessage: '로그인 토큰이 끝났거나 끊겼다.',
     refreshError: null,

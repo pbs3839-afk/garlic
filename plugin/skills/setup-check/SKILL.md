@@ -72,7 +72,8 @@ printf '{"hook_event_name":"SessionStart","source":"startup","cwd":"%s"}' "$PWD"
 printf '{"hook_event_name":"PreToolUse","tool_name":"Write","cwd":"%s","tool_input":{"file_path":"%s/garlic-setup-check/probe.txt"}}' "$PWD" "$PWD" | node "${CLAUDE_PLUGIN_ROOT}/hooks/claim-check.mjs"
 ```
 
-- 아무것도 나오지 않으면 정상이다. 서버에 닿았고 그 경로에 남의 표시가 없다는 뜻이다.
+- `작업 중 표시 밖이다`는 문장만 나오면 정상이다. 서버에 닿았고 그 경로에 아무 표시가 없다는 뜻이다. 이 확인에는 세션 번호가 없어서 돌릴 때마다 나온다.
+- 아무것도 나오지 않으면 그 경로가 내 표시 안이라는 뜻이고 이것도 정상이다.
 - `확인하지 못했다`나 `로그인이 끝났다`는 문장이 나오면 그 문장에 이유가 있다. 서버에 닿지 않음, 로그인 자격 없음, Garlic 주소가 바뀜, 로그인이 끝남, 토큰 틀림, `GARLIC_SERVER`가 없거나 저장소의 주소와 다름 가운데 하나다.
 
 ### 6. 서버 접속

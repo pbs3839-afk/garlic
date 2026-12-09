@@ -41,20 +41,36 @@ export function patchFiles(patch) {
   return files;
 }
 
-/** 파일 수정 전. 막는 답이 하나라도 있으면 그것을, 없으면 처음 나온 경고를 돌려준다. 통과면 null. */
+/**
+ * 파일 수정 전. 막는 답이 하나라도 있으면 그것을 돌려준다. 없으면 처음 나온 경고(systemMessage)와, 파일마다 받은
+ * 에이전트용 문장(표시 밖 알림처럼 영역마다 다르다)을 겹치지 않게 이어 붙여 돌려준다. 통과면 null.
+ */
 export async function claimCheck(input, env = process.env, fetchFn = fetch) {
   if (input?.tool_name !== 'apply_patch') {
     return null;
   }
-  let first = null;
+  let systemMessage;
+  const context = [];
   for (const file of patchFiles(input.tool_input?.command)) {
-    const output = await claim.decide({ tool_name: 'Write', tool_input: { file_path: file }, cwd: input.cwd }, env, fetchFn);
+    const output = await claim.decide(
+      { tool_name: 'Write', tool_input: { file_path: file }, cwd: input.cwd, session_id: input.session_id },
+      env,
+      fetchFn,
+    );
     if (output?.hookSpecificOutput?.permissionDecision === 'deny') {
       return output;
     }
-    first ??= output;
+    systemMessage ??= output?.systemMessage;
+    const text = output?.hookSpecificOutput?.additionalContext;
+    if (text && !context.includes(text)) {
+      context.push(text);
+    }
   }
-  return first;
+  if (context.length === 0) {
+    return systemMessage ? { systemMessage } : null;
+  }
+  const specific = { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: context.join('\n') } };
+  return systemMessage ? { systemMessage, ...specific } : specific;
 }
 
 /** 세션 시작. 받은 값(cwd, source)과 돌려주는 값의 모양이 Claude Code와 같다. */

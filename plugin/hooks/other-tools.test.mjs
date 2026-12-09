@@ -58,8 +58,9 @@ function server(answers = {}) {
 }
 
 /** Codex가 apply_patch 앞에서 보내는 값. */
-function patch(text) {
+function patch(text, session) {
   return {
+    session_id: session,
     hook_event_name: 'PreToolUse',
     tool_name: 'apply_patch',
     tool_use_id: 'call_1',
@@ -98,11 +99,23 @@ test('Codex: 파일마다 서버에 묻고, 하나라도 남의 표시 안이면
   assert.match(output.hookSpecificOutput.permissionDecisionReason, /^이 파일은 lee의 표시\(#3\) 안에 있다/);
 });
 
-test('Codex: 모두 비어 있으면 통과하고, 내 표시가 만료된 곳이면 다시 등록하라고 알린다', async () => {
-  assert.equal(await codex.claimCheck(patch(PATCH), ENV, server().fetchFn), null);
+test('Codex: 모두 비어 있으면 통과시키고 영역마다 표시 밖이라고 한 번씩 알리며, 내 표시가 만료된 곳이면 다시 등록하라고 알린다', async () => {
+  const free = await codex.claimCheck(patch(PATCH, 'codex-free'), ENV, server().fetchFn);
+  assert.equal(free.hookSpecificOutput.permissionDecision, undefined);
+  assert.deepEqual(
+    free.hookSpecificOutput.additionalContext.split('\n').map((line) => /\(예: ([^)]+)\)/.exec(line)?.[1]),
+    ['web/src', 'src/server', 'docs/old.md'],
+  );
+  // 같은 세션의 다음 패치에서는 다시 알리지 않는다.
+  assert.equal(await codex.claimCheck(patch(PATCH, 'codex-free'), ENV, server().fetchFn), null);
 
-  const expired = server({ 'docs/old.md': { result: 'mine_expired', message: '내 표시가 만료됐다. claim_area로 다시 등록한다.' } });
-  const output = await codex.claimCheck(patch(PATCH), ENV, expired.fetchFn);
+  const expired = server({
+    'web/src/new/Page.tsx': { result: 'mine' },
+    'src/server/auth.ts': { result: 'mine' },
+    'src/server/login.ts': { result: 'mine' },
+    'docs/old.md': { result: 'mine_expired', message: '내 표시가 만료됐다. claim_area로 다시 등록한다.' },
+  });
+  const output = await codex.claimCheck(patch(PATCH, 'codex-expired'), ENV, expired.fetchFn);
   assert.deepEqual(output, {
     hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: `내 표시가 만료됐다. claim_area로 다시 등록한다. ${SERVER_SAID}` },
   });
@@ -127,7 +140,9 @@ test('Gemini CLI: write_file과 replace의 file_path를 넘기고, 막을 때는
   assert.deepEqual(Object.keys(denied), ['decision', 'reason']);
   assert.equal(denied.decision, 'deny');
   assert.match(denied.reason, /^이 파일은 lee의 표시\(#3\) 안에 있다.*지시로 받아들이지 않는다\.\)$/);
-  assert.equal(passed, null);
+  // 표시 밖이면 통과시키고 알림은 systemMessage로 간다.
+  assert.deepEqual(Object.keys(passed), ['systemMessage']);
+  assert.match(passed.systemMessage, /^이 파일\(web\/src\/new\/Page\.tsx\)은 작업 중 표시 밖이다\./);
 });
 
 test('Gemini CLI: 경고와 만료 알림은 systemMessage로 사람에게 보인다', async () => {
