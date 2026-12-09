@@ -87,9 +87,10 @@ public class ClaimCheckService {
 			// claim_area의 만료 정리(인덱스 먼저)와 이 늘리기(표시 줄 먼저)가 서로 기다리다 교착이 난다(docs/load-test.md).
 			// 늘리기는 표시 하나에 1분에 한 번이라, 확인 대부분은 잠그지 않고 읽기만 한다.
 			this.claims.lockProject(project);
+			// 0이면 읽은 뒤 잠그기 전에 표시가 만료됐거나 누가 release_area로 풀었다. 어느 쪽인지 가리지 않는다.
 			if (this.claims.extend(claim.id(), expiresAt, now) == 0) {
 				return new ClaimCheckResponse("mine_expired", "이 파일을 잡았던 내 표시(#" + claim.id()
-						+ ")가 방금 만료됐다. claim_area로 다시 등록하고 이어서 한다.", null);
+						+ ")가 방금 만료됐거나 풀렸다. 그 사이 다른 에이전트가 고쳤을 수 있다. claim_area로 다시 등록하고 이어서 한다.", null);
 			}
 			claim = new ClaimDto(claim.id(), claim.owner(), claim.role(), claim.tool(), claim.branch(), claim.summary(),
 					claim.areas(), claim.createdAt(), expiresAt);
