@@ -11,6 +11,8 @@ import garlic.McpTestClient.ToolResult;
 import garlic.McpTestClient;
 import garlic.TestDb;
 import garlic.TestItems;
+import garlic.brief.repository.BriefRepository;
+import garlic.item.dto.ItemLineDto;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -44,6 +46,9 @@ class ItemToolsTest {
 
 	@Autowired
 	private JdbcTemplate jdbc;
+
+	@Autowired
+	private BriefRepository briefs;
 
 	private McpTestClient mcp;
 
@@ -350,6 +355,27 @@ class ItemToolsTest {
 		ToolResult badStatus = search(KIM, this.kim, Map.of("query", "x", "status", "done"));
 		assertThat(badStatus.isError()).isTrue();
 		assertThat(badStatus.text()).contains("valid, review, retired 중 하나");
+	}
+
+	@Test
+	void 사람이_승인한_항목은_종류의_사람_승인을_꺼도_지켜야_할_것으로_남고_에이전트가_폐기하지_못한다() throws Exception {
+		long rule = TestItems.added(add(KIM, this.kim, TestItems.item("커밋 메시지는 한국어로 적는다", "rule", "팀 약속.", "common")));
+		TestItems.approve(this.jdbc, rule, "lead");
+		this.jdbc.update("UPDATE kinds SET needs_approval = 0 WHERE project = 'game' AND `key` = 'rule'");
+		try {
+			assertThat(this.briefs.binding("game", "backend")).extracting(ItemLineDto::id).contains(rule);
+			assertThat(this.briefs.reference("game", "backend", 100)).extracting(ItemLineDto::id).doesNotContain(rule);
+
+			long next = TestItems.added(add(KIM, this.kim, TestItems.item("커밋 메시지는 영어로 적는다", "rule", "바뀐 약속.", "common")));
+			ToolResult retired = this.mcp.callTool("game", KIM, this.kim, "retire_item", Map.of("id", rule, "replaced_by", next));
+			assertThat(retired.isError()).isTrue();
+			assertThat(retired.text()).startsWith("거절: 사람이 승인한 항목은 에이전트가 폐기하지 못한다(승인: lead).")
+				.contains("add_item의 replaces");
+			assertThat(this.jdbc.queryForObject("SELECT status FROM items WHERE id = ?", String.class, rule)).isEqualTo("valid");
+		}
+		finally {
+			this.jdbc.update("UPDATE kinds SET needs_approval = 1 WHERE project = 'game' AND `key` = 'rule'");
+		}
 	}
 
 	private ToolResult add(String token, String session, Map<String, Object> arguments) throws Exception {

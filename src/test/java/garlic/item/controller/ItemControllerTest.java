@@ -290,6 +290,25 @@ class ItemControllerTest {
 		assertThat(retired.get("replacedBy").get("title").asString()).isEqualTo("목록 API는 한 번에 30건씩 준다");
 	}
 
+	@Test
+	void 승인한_항목은_분류의_사람_승인을_꺼도_지켜야_할_것에_남는다() throws Exception {
+		TestTeam team = team("hitems10");
+		Map<String, Object> rule = item("rule", "배포는 화요일에 한다", "주 한 번.", List.of("common"));
+		long id = ok(team.kim().post(items("hitems10"), rule)).get("id").asLong();
+		ok(team.han().post(items("hitems10") + "/" + id + "/approve", at(detail(team.han(), "hitems10", id))));
+
+		this.jdbc.update("UPDATE kinds SET needs_approval = 0 WHERE project = 'hitems10' AND `key` = 'rule'");
+		assertThat(titles(this.briefs.binding("hitems10", "frontend"))).contains("배포는 화요일에 한다");
+		assertThat(titles(this.briefs.reference("hitems10", "frontend", 20))).doesNotContain("배포는 화요일에 한다");
+
+		long later = ok(team.kim().post(items("hitems10"), item("rule", "배포 전에 알린다", "채널에 적는다.", List.of("common"))))
+			.get("id")
+			.asLong();
+		assertThat(this.jdbc.queryForObject("SELECT status FROM items WHERE id = ?", String.class, later)).isEqualTo("valid");
+		assertThat(titles(this.briefs.binding("hitems10", "frontend"))).doesNotContain("배포 전에 알린다");
+		assertThat(titles(this.briefs.reference("hitems10", "frontend", 20))).contains("배포 전에 알린다");
+	}
+
 	private TestTeam team(String key) throws Exception {
 		return TestTeam.make(this.port, key);
 	}

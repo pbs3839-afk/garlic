@@ -34,7 +34,6 @@ class RepositoryImportTest {
 			"src/main/java/garlic/item/tool/ListSettingsTool.java garlic.item.repository.ItemRepository",
 			"src/main/java/garlic/item/tool/ListSettingsTool.java garlic.project.repository.ProjectRepository",
 			"src/main/java/garlic/item/tool/RetireItemTool.java garlic.item.repository.ItemRepository",
-			"src/main/java/garlic/item/tool/RetireItemTool.java garlic.project.repository.ProjectRepository",
 			"src/main/java/garlic/item/tool/SearchItemsTool.java garlic.item.repository.ItemRepository",
 			"src/main/java/garlic/item/tool/SearchItemsTool.java garlic.project.repository.ProjectRepository",
 			"src/main/java/garlic/task/tool/CreateTaskTool.java garlic.member.repository.SeatRepository",
