@@ -1,0 +1,3 @@
+# seed-local.mjs가 만든 토큰과 k6 결과. 토큰이 들어 있어 올리지 않는다.
+.tokens.json
+results/
