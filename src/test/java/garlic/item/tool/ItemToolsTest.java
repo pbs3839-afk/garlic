@@ -379,6 +379,23 @@ class ItemToolsTest {
 	}
 
 	@Test
+	void 승인이_필요한_종류의_항목은_승인_전이고_종류를_꺼_두었어도_에이전트가_폐기하지_못한다() throws Exception {
+		long term = TestItems.added(add(KIM, this.kim, TestItems.item("레벨은 1부터 센다", "term", "0은 없다.", "common")));
+		long next = TestItems.added(add(KIM, this.kim, TestItems.item("레벨은 0부터 센다", "term", "0이 처음.", "common")));
+		assertThat(this.jdbc.queryForObject("SELECT approved_by FROM items WHERE id = ?", String.class, term)).isNull();
+		this.jdbc.update("UPDATE kinds SET needs_approval = 1, active = 0 WHERE project = 'game' AND `key` = 'term'");
+		try {
+			ToolResult retired = this.mcp.callTool("game", KIM, this.kim, "retire_item", Map.of("id", term, "replaced_by", next));
+			assertThat(retired.isError()).isTrue();
+			assertThat(retired.text()).startsWith("거절: 승인이 필요한 종류(").contains("add_item의 replaces");
+			assertThat(this.jdbc.queryForObject("SELECT status FROM items WHERE id = ?", String.class, term)).isEqualTo("valid");
+		}
+		finally {
+			this.jdbc.update("UPDATE kinds SET needs_approval = 0, active = 1 WHERE project = 'game' AND `key` = 'term'");
+		}
+	}
+
+	@Test
 	void 이미_다른_유효_항목이_대신하는_항목을_또_대신하자면_그_항목을_알려_주며_거절한다() throws Exception {
 		long old = TestItems.added(add(KIM, this.kim, TestItems.item("맵 단위는 타일이다", "term", "한 칸이 한 타일.", "common")));
 		Map<String, Object> first = TestItems.item("맵 단위는 미터다", "term", "한 칸이 1m.", "common");
