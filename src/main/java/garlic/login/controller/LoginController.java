@@ -5,6 +5,7 @@ import java.util.Optional;
 
 import jakarta.servlet.http.HttpServletRequest;
 
+import garlic.auth.SourceKey;
 import garlic.auth.TokenAttempts;
 import garlic.auth.Tokens;
 import garlic.common.ApiError;
@@ -77,7 +78,7 @@ public class LoginController {
 		String verifier = Tokens.random();
 		String browser = Tokens.random();
 		String redirectUri = this.settings.redirectUri(request);
-		if (!this.pending.put(request.getRemoteAddr(), state, Tokens.hash(browser), nonce, verifier,
+		if (!this.pending.put(SourceKey.of(request.getRemoteAddr()), state, Tokens.hash(browser), nonce, verifier,
 				LoginPages.safeNext(next), redirectUri)) {
 			log.warn("시작한 로그인이 너무 많이 쌓여 새 로그인을 받지 않았다: 보낸 곳={}", request.getRemoteAddr());
 			return LoginPages.message(HttpStatus.SERVICE_UNAVAILABLE, "잠시 뒤에 다시 해 주세요",

@@ -1,5 +1,6 @@
 package garlic.common;
 
+import java.sql.SQLException;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -11,20 +12,28 @@ import garlic.item.entity.ItemStatus;
 import garlic.item.dto.ItemLineDto;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.dao.TransientDataAccessException;
 
 /**
  * 도구가 돌려주는 글의 형식.
  */
 public final class Replies {
 
+	private static final Logger log = LoggerFactory.getLogger(Replies.class);
+
 	private Replies() {
 	}
 
 	/**
 	 * 도구의 일을 돌리고 결과를 MCP 응답으로 바꾼다. 거절은 오류 표시와 함께 "거절: 이유. 고치는 방법." 으로 돌려준다.
-	 * 서버 코드가 미리 걸러 내지 못하고 DB 규칙에 걸린 것도 같은 형식으로 알린다.
+	 * 서버 코드가 미리 걸러 내지 못하고 DB 규칙에 걸린 것도 같은 형식으로 알린다. DB가 준 글은 값과 규칙 이름이 들어 있어서
+	 * 에이전트에게 보내지 않고 서버 로그에만 남긴다.
 	 */
 	public static CallToolResult run(Supplier<String> action) {
 		try {
@@ -34,9 +43,27 @@ public final class Replies {
 			return rejected(rejection);
 		}
 		catch (DataAccessException e) {
-			String cause = NestedExceptionUtils.getMostSpecificCause(e).getMessage();
-			return rejected(new Rejection("DB 규칙에 걸렸다(" + cause + ").", "입력을 고쳐 다시 부르고, 같은 일이 되풀이되면 사람에게 알린다."));
+			log.warn("도구에서 DB 오류: {}", NestedExceptionUtils.getMostSpecificCause(e).toString());
+			return rejected(dataRejection(e));
 		}
+	}
+
+	/** DB 오류를 종류별로 정해 둔 짧은 거절로 바꾼다. 잠금을 기다리다 끝난 것처럼 잠깐의 일은 다시 부르면 된다. */
+	static Rejection dataRejection(DataAccessException e) {
+		if (e instanceof TransientDataAccessException) {
+			return new Rejection("다른 요청과 겹쳐 DB가 잠시 받지 못했다.", "잠시 뒤 같은 값으로 다시 부른다.");
+		}
+		if (e instanceof DuplicateKeyException) {
+			return new Rejection("같은 값이 이미 있어 DB가 받지 않았다.", "이미 있는 것을 확인하고 다른 값으로 다시 부른다.");
+		}
+		if (NestedExceptionUtils.getMostSpecificCause(e) instanceof SQLException sql
+				&& (sql.getErrorCode() == 1406 || "22001".equals(sql.getSQLState()))) {
+			return new Rejection("값이 DB에 넣을 수 있는 길이보다 길다.", "글을 줄여 다시 부른다.");
+		}
+		if (e instanceof DataIntegrityViolationException) {
+			return new Rejection("DB 규칙에 걸렸다.", "입력을 고쳐 다시 부르고, 같은 일이 되풀이되면 사람에게 알린다.");
+		}
+		return new Rejection("DB에서 문제가 생겼다.", "같은 일이 되풀이되면 사람에게 알린다.");
 	}
 
 	private static CallToolResult rejected(Rejection rejection) {
