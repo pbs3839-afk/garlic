@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mergeCommand, refusal } from './merge-guard.mjs';
+import { mergeCommand, refusal, split } from './merge-guard.mjs';
 
 const bash = (command) => JSON.stringify({ tool_input: { command } });
 const run = (name, conclusion) => ({ __typename: 'CheckRun', name, status: 'COMPLETED', conclusion });
@@ -13,20 +13,115 @@ const green = {
   comments: [{ body: '좋아요' }, reviewed(HEAD, 2)],
 };
 
+// readGit 대신 쓴다. 지금 브랜치와 @{push}를 정해 두고, 어느 폴더에서 물었는지 남긴다.
+const fakeGit = (branch, pushTo = null, asked = []) => (cwd, pre, env, ref) => {
+  asked.push({ cwd, ref });
+  return ref === 'HEAD' ? branch : pushTo;
+};
+const onFeature = { readGit: fakeGit('feature/x', 'origin/feature/x') };
+const onMain = { readGit: fakeGit('main', 'origin/main') };
+const BLOCK = { target: null, block: true };
+
 test('gh pr merge와 main으로 넣는 명령만 잡는다', () => {
-  assert.deepEqual(mergeCommand(bash('gh pr merge 74 --merge')), { target: '74' });
-  assert.deepEqual(mergeCommand(bash('cd repo && gh pr merge --merge https://github.com/o/r/pull/9 --delete-branch')), { target: 'https://github.com/o/r/pull/9' });
-  assert.deepEqual(mergeCommand(bash('gh pr merge --merge')), { target: null });
-  assert.deepEqual(mergeCommand(bash('gh api -X PUT repos/o/r/pulls/9/merge')), { target: null, block: true });
-  assert.deepEqual(mergeCommand(bash('gh api graphql -f query=\'mutation { mergePullRequest(input: {}) { id } }\'')), { target: null, block: true });
-  assert.deepEqual(mergeCommand(bash('git push origin HEAD:main')), { target: null, block: true });
-  assert.deepEqual(mergeCommand(bash('git push origin main')), { target: null, block: true });
-  assert.deepEqual(mergeCommand(bash('git push origin refs/heads/main')), { target: null, block: true });
-  assert.equal(mergeCommand(bash('gh pr view 74')), null);
-  assert.equal(mergeCommand(bash('git merge main')), null);
-  assert.equal(mergeCommand(bash('git push -u origin cursor/lean-agent-instructions-0f7f')), null);
-  assert.equal(mergeCommand(bash('git commit -m "main 푸시" && git push -u origin cursor/foo')), null);
+  assert.deepEqual(mergeCommand(bash('gh pr merge 74 --merge'), onFeature), { target: '74' });
+  assert.deepEqual(mergeCommand(bash('cd repo && gh pr merge --merge https://github.com/o/r/pull/9 --delete-branch'), onFeature), { target: 'https://github.com/o/r/pull/9' });
+  assert.deepEqual(mergeCommand(bash('gh pr merge --merge'), onFeature), { target: null });
+  assert.deepEqual(mergeCommand(bash('gh api -X PUT repos/o/r/pulls/9/merge'), onFeature), BLOCK);
+  assert.deepEqual(mergeCommand(bash('gh api graphql -f query=\'mutation { mergePullRequest(input: {}) { id } }\''), onFeature), BLOCK);
+  assert.deepEqual(mergeCommand(bash('git push origin HEAD:main'), onFeature), BLOCK);
+  assert.deepEqual(mergeCommand(bash('git push origin main'), onFeature), BLOCK);
+  assert.deepEqual(mergeCommand(bash('git push origin refs/heads/main'), onFeature), BLOCK);
+  assert.equal(mergeCommand(bash('gh pr view 74'), onFeature), null);
+  assert.equal(mergeCommand(bash('git merge main'), onFeature), null);
+  assert.equal(mergeCommand(bash('git push -u origin cursor/lean-agent-instructions-0f7f'), onFeature), null);
+  assert.equal(mergeCommand(bash('git commit -m "main 푸시" && git push -u origin cursor/foo'), onFeature), null);
   assert.equal(mergeCommand('{깨진'), null);
+});
+
+test('gh의 전역 선택지와 선택지 순서로 머지를 숨기지 못한다', () => {
+  assert.deepEqual(mergeCommand(bash('gh -R o/r pr merge 5'), onFeature), { target: '5', repo: 'o/r' });
+  assert.deepEqual(mergeCommand(bash('gh --repo o/r pr merge 5'), onFeature), { target: '5', repo: 'o/r' });
+  assert.deepEqual(mergeCommand(bash('gh --repo=o/r pr merge --squash 5'), onFeature), { target: '5', repo: 'o/r' });
+  assert.deepEqual(mergeCommand(bash('gh pr -R o/r merge --auto --subject "제목 main" 5'), onFeature), { target: '5', repo: 'o/r' });
+  assert.deepEqual(mergeCommand(bash('GH_REPO=o/r gh pr merge 5'), onFeature), { target: '5', repo: 'o/r' });
+  assert.deepEqual(mergeCommand(bash('echo hi; gh pr merge 7 | cat'), onFeature), { target: '7' });
+  assert.deepEqual(mergeCommand(bash('bash -c "gh pr merge 7"'), onFeature), { target: '7' });
+  assert.deepEqual(mergeCommand(bash('echo $(gh pr merge 7)'), onFeature), { target: '7' });
+  assert.deepEqual(mergeCommand(bash('gh api graphql -f query=\'mutation { enablePullRequestAutoMerge(input: {}) { clientMutationId } }\''), onFeature), BLOCK);
+  assert.deepEqual(mergeCommand(bash('gh api --method PUT /repos/o/r/pulls/9/merge'), onFeature), BLOCK);
+  assert.deepEqual(mergeCommand(bash('curl -X PUT https://api.github.com/repos/o/r/pulls/9/merge'), onFeature), BLOCK);
+});
+
+test('git 앞 선택지, 따옴표, refspec 꼴로 main 푸시를 숨기지 못한다', () => {
+  for (const command of [
+    'git -C . push origin main',
+    'git -c push.default=current push origin main',
+    'git --git-dir=.git push origin main',
+    'git --no-pager push origin main',
+    'git push origin +main',
+    'git push origin :main',
+    "git push origin 'main'",
+    'git push origin "refs/heads/main"',
+    'git push origin feature/x:main',
+    'git push origin +HEAD:refs/heads/main',
+    'git push --force origin main',
+    'git push -o ci.skip origin main',
+    'git push origin --delete main',
+    'git push --all origin',
+    'git push --mirror',
+    "git push origin 'refs/heads/*:refs/heads/*'",
+    'git push origin main 2>&1 | tail -1',
+    'env GIT_TRACE=1 git push origin main',
+    'sudo -u me git push origin main',
+    'sh -c \'git push origin main\'',
+    'git add . &&\n  git push origin main',
+  ]) {
+    assert.deepEqual(mergeCommand(bash(command), onFeature), BLOCK, command);
+  }
+});
+
+test('main에 있을 때 대상을 생략한 git push를 막는다', () => {
+  for (const command of ['git push', 'git push origin', 'git push -u origin HEAD', 'git push origin @', 'git push --force-with-lease']) {
+    assert.deepEqual(mergeCommand(bash(command), onMain), BLOCK, command);
+  }
+  assert.deepEqual(mergeCommand(bash('git push'), { readGit: fakeGit('feature/x', 'origin/main') }), BLOCK);
+  for (const command of ['git push', 'git push origin', 'git push -u origin HEAD', 'git push --force-with-lease=main:abc origin feature/x']) {
+    assert.equal(mergeCommand(bash(command), onFeature), null, command);
+  }
+});
+
+test('지금 브랜치는 -C 폴더와 앞선 cd, 훅 입력의 cwd에서 읽는다', () => {
+  const asked = [];
+  const readGit = fakeGit('feature/x', null, asked);
+  mergeCommand(JSON.stringify({ cwd: '/work/repo', tool_input: { command: 'git -C sub push' } }), { readGit });
+  mergeCommand(JSON.stringify({ cwd: '/work/repo', tool_input: { command: 'cd /other && git push' } }), { readGit });
+  assert.deepEqual(asked.filter((call) => call.ref === 'HEAD').map((call) => call.cwd), ['/work/repo/sub', '/other']);
+});
+
+test('머지나 main 푸시가 아닌 명령은 그대로 둔다', () => {
+  for (const command of [
+    'gh pr view 5 --json state',
+    'gh -R o/r pr view 5',
+    'gh pr create --base main --title "main에 넣을 PR"',
+    'gh pr checks 5',
+    'gh api repos/o/r/pulls/9',
+    'git push origin feature/main-fix',
+    'git push origin main-fix',
+    'git fetch origin main',
+    'git pull origin main',
+    'git checkout main',
+    'git log origin/main..HEAD',
+    'echo "git push origin main"',
+    'git commit -m "gh pr merge 하지 않는다"',
+  ]) {
+    assert.equal(mergeCommand(bash(command), onFeature), null, command);
+  }
+});
+
+test('셸 명령을 따옴표와 연산자로 나눈다', () => {
+  assert.deepEqual(split(`a 'b c' "d \\"e\\"" && f;g|h`).commands, [['a', 'b c', 'd "e"'], ['f'], ['g'], ['h']]);
+  assert.deepEqual(split('git push origin main 2>&1 > log.txt').commands, [['git', 'push', 'origin', 'main']]);
+  assert.deepEqual(split('echo `gh pr merge 1` $(git push)').nested, ['gh pr merge 1', 'git push']);
 });
 
 test('CI와 교차 리뷰가 통과해도 에이전트의 머지를 막는다', () => {
