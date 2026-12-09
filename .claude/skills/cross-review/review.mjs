@@ -69,6 +69,16 @@ export function trimDiff(diff, limit = DIFF_LIMIT) {
 }
 
 export const AGY_NOTE = '터미널 명령은 쓰지 않는다. 파일은 파일 읽기 도구로만 읽는다.';
+export const GROK_READ_ONLY = ['--sandbox', 'read-only', '--allow', 'Read', '--allow', 'Grep', '--deny', 'Edit', '--deny', 'Bash', '--deny', 'MCPTool', '--deny', 'WebFetch', '--deny', 'WebSearch', '--disable-web-search', '--no-subagents', '--no-memory', '--no-auto-update'];
+export const GROK_NO_EXTRAS = {
+  GROK_CLAUDE_MCPS_ENABLED: '0',
+  GROK_CURSOR_MCPS_ENABLED: '0',
+  GROK_CLAUDE_HOOKS_ENABLED: '0',
+  GROK_CURSOR_HOOKS_ENABLED: '0',
+  GROK_CLAUDE_AGENTS_ENABLED: '0',
+  GROK_WRITE_FILE: '0',
+  GROK_SUBAGENTS: '0',
+};
 
 export function sameHead(pr, localHead) {
   if (pr.headRefOid === localHead) return null;
@@ -106,6 +116,15 @@ export function reviewers(diff, outFile) {
       outFile,
     },
     {
+      name: 'Grok (Grok Build)',
+      vendor: 'xai',
+      command: 'grok',
+      args: ['-p', agyPrompt, ...GROK_READ_ONLY],
+      env: { ...process.env, ...GROK_NO_EXTRAS },
+      input: '',
+      skip: tooLong ? `질문과 diff가 ${AGY_ARG_LIMIT}바이트를 넘어 명령 인자로 넘기지 않았다. grok은 프롬프트를 인자로 받고 macOS 인자 한도가 약 1MB다.` : undefined,
+    },
+    {
       name: `Claude (${CLAUDE_MODEL})`,
       vendor: 'anthropic',
       command: 'claude',
@@ -125,6 +144,7 @@ export function failureReason(output, vendor) {
   if (vendor === 'google' && /trust/i.test(output)) return '믿는 폴더가 아니다. Garlic 폴더에서 agy를 한 번 실행해 이 폴더를 믿는다고 고른다.';
   if (vendor === 'openai' && /not supported when using Codex/.test(output)) return '이 계정에서 쓸 수 없는 모델이다. review.mjs의 CODEX_MODEL을 codex debug models 목록에 있는 것으로 바꾼다.';
   if (vendor === ADVISORY_VENDOR && /not logged in|please run \/login|invalid api key/i.test(output)) return 'Claude Code에 로그인이 안 돼 있다. 터미널에서 claude를 한 번 실행해 로그인한다.';
+  if (vendor === 'xai' && /^spawn \S+ ENOENT$/.test(output.trim())) return 'grok이 깔려 있지 않아 건너뛰었다. 고르는 리뷰어라 머지 조건에는 영향이 없다. 쓰려면 Grok Build CLI를 깔고 grok login으로 로그인한다.';
   if (/^spawn \S+ ENOENT$/.test(output.trim())) return '프로그램이 깔려 있지 않다. agy, codex, claude가 깔린 컴퓨터에서 다시 돌린다.';
   return output.trim().split('\n').slice(-5).join('\n') || '아무것도 출력하지 않고 끝났다.';
 }
@@ -133,12 +153,27 @@ function reviewed(result) {
   return result.ok && isReview(result.output);
 }
 
-const QUOTA = /RESOURCE_EXHAUSTED|quota reached|hit your usage limit/i;
+const QUOTA_LINE = {
+  google: /^(?:error: Individual quota reached\b|AGY_ERROR: .*"status":"RESOURCE_EXHAUSTED")/,
+  openai: /^ERROR: You.ve hit your usage limit\b/,
+};
+const QUOTA_TAIL = 5;
+const OPTIONAL_VENDORS = new Set(['xai']);
 
-// 다른 회사 리뷰어가 모두 사용량 한도로만 실패했는지 본다. 그때만 Claude 리뷰를 머지 조건에 센다(2026-12-09 사람이 정했다).
+export function quotaHit(result) {
+  const pattern = QUOTA_LINE[result.vendor];
+  if (result.ok || !pattern) return false;
+  const tail = result.output.split('\n').map((line) => line.trim()).filter(Boolean).slice(-QUOTA_TAIL);
+  return tail.some((line) => pattern.test(line));
+}
+
+export function notInstalled(result) {
+  return !result.ok && /^spawn \S+ ENOENT$/.test(result.output.trim());
+}
+
 export function allOutsideQuota(results) {
-  const outside = results.filter((result) => result.vendor !== ADVISORY_VENDOR);
-  return outside.length > 0 && outside.every((result) => !result.ok && QUOTA.test(result.output));
+  const outside = results.filter((result) => result.vendor !== ADVISORY_VENDOR && !(OPTIONAL_VENDORS.has(result.vendor) && notInstalled(result)));
+  return outside.length > 0 && outside.every(quotaHit);
 }
 
 function section(result) {
@@ -158,8 +193,8 @@ export function report({ head, results, cut }) {
     '같은 질문을 여러 회사의 모델에게 보내 받은 리뷰다. 지적마다 맞는지 따져서 고치거나, 고치지 않는 이유를 답글로 남긴다.',
   ];
   if (cut) lines.push('', `diff가 ${DIFF_LIMIT}자를 넘어 앞부분만 리뷰했다. 전체를 리뷰하지 못했다. PR을 작게 나눠 다시 돌린다. 머지는 사람이 한다.`);
-  else if (quota) lines.push('', '한도 예외: 다른 회사 리뷰어가 모두 사용량 한도로 리뷰하지 못해서, 이번에는 Claude 리뷰를 머지 조건에 셌다. 한도가 풀리면 다시 돌려 다른 회사 리뷰를 받는 것이 낫다.');
-  else if (ok === 0 && results.some(reviewed)) lines.push('', 'Claude의 리뷰는 덧붙이는 리뷰라 머지 조건에 세지 않는다. 사람이 머지하려면 다른 회사 리뷰어(Gemini, Codex) 가운데 하나의 리뷰가 있어야 한다. 그들이 모두 사용량 한도로만 실패했을 때는 Claude 리뷰를 센다.');
+  else if (quota) lines.push('', '한도 예외: 다른 회사 리뷰어(Gemini, Codex, 깔려 있으면 Grok)가 모두 사용량 한도로 리뷰하지 못해서, 이번에는 Claude 리뷰를 머지 조건에 셌다. 한도가 풀리면 다시 돌려 다른 회사 리뷰를 받는 것이 낫다.');
+  else if (ok === 0 && results.some(reviewed)) lines.push('', 'Claude의 리뷰는 덧붙이는 리뷰라 머지 조건에 세지 않는다. 사람이 머지하려면 다른 회사 리뷰어(Gemini, Codex, Grok) 가운데 하나의 리뷰가 있어야 한다. 그들이 모두 사용량 한도로만 실패했을 때는 Claude 리뷰를 센다.');
   for (const result of results) {
     lines.push('', `### ${result.name}`, '', section(result));
   }

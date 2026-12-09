@@ -54,8 +54,8 @@ test('없는 프로그램은 깔려 있지 않다고 알린다', async () => {
   assert.match(failureReason(absent.output), /깔려 있지 않다/);
 });
 
-test('세 리뷰어는 같은 질문을 받고 읽기 전용으로만 돈다', () => {
-  const [gemini, codex, claude] = reviewers('diff 본문', '/tmp/out.md');
+test('네 리뷰어는 같은 질문을 받고 읽기 전용으로만 돈다', () => {
+  const [gemini, codex, grok, claude] = reviewers('diff 본문', '/tmp/out.md');
   assert.equal(claude.command, 'claude');
   assert.equal(claude.input, codex.input);
   assert.equal(gemini.command, 'agy');
@@ -65,11 +65,44 @@ test('세 리뷰어는 같은 질문을 받고 읽기 전용으로만 돈다', (
   assert.ok(codex.args.includes('read-only'));
   assert.ok(codex.input.startsWith(PROMPT));
   assert.ok(codex.input.endsWith('diff 본문'));
-  assert.ok(![...gemini.args, ...codex.args, ...claude.args].some((arg) => /yolo|danger|full-access|--trust|bypass|acceptEdits/.test(arg)));
+  assert.ok(![...gemini.args, ...codex.args, ...grok.args, ...claude.args].some((arg) => /yolo|danger|full-access|--trust|bypass|acceptEdits|always-approve/.test(arg)));
+});
+
+test('Grok은 같은 질문을 인자로 받고 읽기 도구만 쓰며, MCP·훅·에이전트 지침 없이 돈다', () => {
+  const [gemini, , grok] = reviewers('diff 본문', '/tmp/out.md');
+  assert.equal(grok.command, 'grok');
+  assert.equal(grok.vendor, 'xai');
+  assert.deepEqual(grok.args.slice(0, 2), ['-p', gemini.args[1]]);
+  const after = (flag, value) => grok.args.some((arg, i) => arg === flag && grok.args[i + 1] === value);
+  assert.ok(after('--sandbox', 'read-only'));
+  for (const tool of ['Edit', 'Bash', 'MCPTool', 'WebFetch', 'WebSearch']) assert.ok(after('--deny', tool), tool);
+  for (const name of ['GROK_CLAUDE_MCPS_ENABLED', 'GROK_CURSOR_MCPS_ENABLED', 'GROK_CLAUDE_HOOKS_ENABLED', 'GROK_CURSOR_HOOKS_ENABLED', 'GROK_CLAUDE_AGENTS_ENABLED', 'GROK_WRITE_FILE']) assert.equal(grok.env[name], '0', name);
+
+  const long = reviewers('가'.repeat(400_000), '/tmp/out.md')[2];
+  assert.match(long.skip, /grok은 프롬프트를 인자로 받고/);
+});
+
+test('Grok이 깔려 있지 않으면 건너뛰고, 한도 예외 판정에서도 빼며, 리뷰하면 머지 조건에 센다', () => {
+  const [gemini, codex, grok, claude] = reviewers('diff 본문', '/tmp/out.md');
+  const result = (reviewer, ok, output) => ({ name: reviewer.name, vendor: reviewer.vendor, ok, output });
+  const geminiQuota = result(gemini, false, 'error: Individual quota reached. Resets in 116h.');
+  const codexQuota = result(codex, false, 'ERROR: You’ve hit your usage limit. Upgrade to Plus to continue using Codex');
+  const claudeOk = result(claude, true, '지적 없음');
+
+  const absent = report({ head: 'abc123', cut: false, results: [geminiQuota, codexQuota, result(grok, false, 'spawn grok ENOENT'), claudeOk] });
+  assert.match(absent, /ok=1 -->/);
+  assert.match(absent, /grok이 깔려 있지 않아 건너뛰었다/);
+
+  const grokBroken = report({ head: 'abc123', cut: false, results: [geminiQuota, codexQuota, result(grok, false, 'error: not logged in'), claudeOk] });
+  assert.match(grokBroken, /ok=0 -->/);
+
+  const grokReviewed = report({ head: 'abc123', cut: false, results: [geminiQuota, codexQuota, result(grok, true, '지적 없음'), claudeOk] });
+  assert.match(grokReviewed, /ok=1 -->/);
+  assert.doesNotMatch(grokReviewed, /한도 예외:/);
 });
 
 test('Claude는 읽기 도구만 쓰고, 훅과 Garlic 도구 없이 xhigh로 돈다', () => {
-  const [, , claude] = reviewers('diff 본문', '/tmp/out.md');
+  const [, , , claude] = reviewers('diff 본문', '/tmp/out.md');
   const after = (flag, value) => claude.args.some((arg, i) => arg === flag && claude.args[i + 1] === value);
   assert.ok(after('--tools', CLAUDE_READ_TOOLS));
   assert.deepEqual(CLAUDE_READ_TOOLS.split(','), ['Read', 'Grep', 'Glob']);
@@ -91,7 +124,7 @@ test('Claude는 읽기 도구만 쓰고, 훅과 Garlic 도구 없이 xhigh로 �
 });
 
 test('Claude의 리뷰는 머지 조건(ok)에 세지 않고, 그것만 성공하면 이유를 적는다', () => {
-  const [gemini, codex, claude] = reviewers('diff 본문', '/tmp/out.md');
+  const [gemini, codex, grok, claude] = reviewers('diff 본문', '/tmp/out.md');
   const result = (reviewer, ok, output) => ({ name: reviewer.name, vendor: reviewer.vendor, ok, output });
   const alone = report({ head: 'abc123', cut: false, results: [
     result(gemini, false, 'Error: authentication required'),
@@ -111,7 +144,7 @@ test('Claude의 리뷰는 머지 조건(ok)에 세지 않고, 그것만 성공�
 });
 
 test('다른 회사 리뷰어가 모두 한도로만 실패하면 Claude 리뷰를 머지 조건에 센다', () => {
-  const [gemini, codex, claude] = reviewers('diff 본문', '/tmp/out.md');
+  const [gemini, codex, grok, claude] = reviewers('diff 본문', '/tmp/out.md');
   const result = (reviewer, ok, output) => ({ name: reviewer.name, vendor: reviewer.vendor, ok, output });
   const geminiQuota = result(gemini, false, 'error: Individual quota reached. Resets in 116h.\nAGY_ERROR: {"status":"RESOURCE_EXHAUSTED"}');
   const codexQuota = result(codex, false, 'ERROR: You’ve hit your usage limit. Upgrade to Plus to continue using Codex');
@@ -128,6 +161,22 @@ test('다른 회사 리뷰어가 모두 한도로만 실패하면 Claude 리뷰�
 
   const cut = report({ head: 'abc123', cut: true, results: [geminiQuota, codexQuota, result(claude, true, '지적 없음')] });
   assert.match(cut, /ok=0 -->/);
+});
+
+test('한도 판정은 실패 출력의 끝줄에 찍힌 그 리뷰어의 한도 문장만 본다', () => {
+  const [gemini, codex, grok, claude] = reviewers('diff 본문', '/tmp/out.md');
+  const result = (reviewer, ok, output) => ({ name: reviewer.name, vendor: reviewer.vendor, ok, output });
+  const claudeOk = result(claude, true, '지적 없음');
+  const geminiQuota = result(gemini, false, 'error: Individual quota reached. Resets in 116h.');
+  const quotedInDiff = result(codex, false, `+  openai: /^ERROR: You.ve hit your usage limit/,\n+ RESOURCE_EXHAUSTED quota reached\n${'diff 줄\n'.repeat(10)}ERROR: stream disconnected before completion`);
+  assert.match(report({ head: 'abc123', cut: false, results: [geminiQuota, quotedInDiff, claudeOk] }), /ok=0 -->/);
+
+  const geminiSkipped = result(gemini, false, '질문과 diff가 900000바이트를 넘어 명령 인자로 넘기지 않았다.');
+  const codexQuota = result(codex, false, 'ERROR: You’ve hit your usage limit. Upgrade to Plus to continue using Codex');
+  assert.match(report({ head: 'abc123', cut: false, results: [geminiSkipped, codexQuota, claudeOk] }), /ok=0 -->/);
+
+  const codexWithOtherVendorText = result(codex, false, 'error: Individual quota reached. Resets in 1h.');
+  assert.match(report({ head: 'abc123', cut: false, results: [geminiQuota, codexWithOtherVendorText, claudeOk] }), /ok=0 -->/);
 });
 
 test('Codex는 저장소 지침(AGENTS.md), 훅, Garlic 도구 없이 돈다', () => {
