@@ -119,6 +119,17 @@ class AccountControllerTest {
 	}
 
 	@Test
+	void 기본_틀을_빈_글로_보내면_기본_틀로_만든다() throws Exception {
+		Browser boss = signedIn("boss@garlic.test");
+		for (String key : List.of("tmplblank", "tmplspace")) {
+			String templateId = key.equals("tmplblank") ? "" : "  ";
+			HttpResponse<String> made = boss.post("/api/projects", Map.of("key", key, "label", "x", "templateId", templateId));
+			assertThat(made.statusCode()).as(made.body()).isEqualTo(200);
+			assertThat(this.jdbc.queryForObject("SELECT count(*) FROM kinds WHERE project = ?", Integer.class, key)).isPositive();
+		}
+	}
+
+	@Test
 	void 초대로_들어온_사람도_프로젝트를_만들고_남의_프로젝트는_열지_못한다() throws Exception {
 		Browser boss = signedIn("boss@garlic.test");
 		create(boss, "private1");

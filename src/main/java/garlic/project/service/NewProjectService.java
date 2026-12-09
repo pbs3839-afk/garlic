@@ -93,7 +93,9 @@ public class NewProjectService {
 		if (Secrets.looksLikeSecret(label)) {
 			throw ApiError.invalid("프로젝트 이름에 비밀 값처럼 보이는 것이 있어요. 이름만 적어 주세요.");
 		}
-		String template = (input.templateId() == null) ? TEMPLATE : input.templateId();
+		// 화면은 기본 틀 목록을 못 받으면 빈 글을 보낸다. 비었거나 앞뒤 빈칸만 있으면 기본 틀로 본다.
+		String given = Inputs.optional(input.templateId());
+		String template = (given == null) ? TEMPLATE : given;
 		if (!TEMPLATE.equals(template)) {
 			throw ApiError.invalid("없는 기본 틀이에요. 지금은 기본 틀(_template) 하나뿐이에요.");
 		}
