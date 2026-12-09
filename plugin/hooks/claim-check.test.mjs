@@ -1,7 +1,7 @@
 // claim-check 훅의 시험. `node --test plugin/hooks/claim-check.test.mjs` 로 돌린다. 서버 없이 돈다. 가짜 fetch가 서버의 답을 흉내 낸다.
 
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -211,7 +211,7 @@ test('표시 밖(free)이면 통과시키고 claim_area로 영역을 먼저 등�
   assert.equal(output.hookSpecificOutput.permissionDecision, undefined);
   assert.equal(
     output.hookSpecificOutput.additionalContext,
-    '이 파일(src/server/auth.ts)은 작업 중 표시 밖이다. claim_area로 고칠 영역(예: src/server)을 먼저 등록한다. 등록하지 않은 작업은 팀의 "지금 고치는 곳"에 나오지 않는다. 수정은 막지 않았고, 이 세션에서 이 영역은 다시 알리지 않는다.',
+    '이 파일(src/server/auth.ts)은 작업 중 표시 밖이다. claim_area로 고칠 영역(예: src/server)을 먼저 등록한다. 다른 표시와 겹쳐 거절되면 이 파일 경로만 등록한다. 등록하지 않은 작업은 팀의 "지금 고치는 곳"에 나오지 않는다. 수정은 막지 않았고, 이 세션에서 이 영역은 다시 알리지 않는다.',
   );
 });
 
@@ -259,13 +259,30 @@ test('알린 영역을 적은 파일은 하루 넘게 되면 지운다', () => {
   assert.equal(firstNotice(env, 'session-new', repo, 'src/server'), false);
 });
 
-test('동시에 도는 훅이 같은 영역을 물어도 한 번만 알린다', async () => {
-  const { fetchFn } = server(200, { result: 'free' });
-  const file = path.join(repo, 'src', 'server', 'auth.ts');
+test('따로 도는 훅 프로세스가 같은 영역을 동시에 물어도 한 번만 알린다', async () => {
+  const script = `import(${JSON.stringify(HOOK)}).then((m) => process.stdout.write(String(m.firstNotice(process.env, 'session-race', ${JSON.stringify(repo)}, 'src/server'))))`;
+  const run = () =>
+    new Promise((resolve, reject) => {
+      execFile('node', ['--input-type=module', '-e', script], { env: { ...process.env, HOME: home } }, (error, stdout) =>
+        error ? reject(error) : resolve(stdout),
+      );
+    });
 
-  const outputs = await Promise.all(Array.from({ length: 8 }, () => decide(edit(file, 'Edit', 'session-race'), ENV, fetchFn)));
+  const answers = await Promise.all(Array.from({ length: 8 }, run));
 
-  assert.equal(outputs.filter((output) => output !== null).length, 1);
+  assert.deepEqual(answers.sort(), ['false', 'false', 'false', 'false', 'false', 'false', 'false', 'true']);
+});
+
+test('알린 영역을 적지 못하면 다음에도 알린다', () => {
+  const broken = fs.mkdtempSync(path.join(os.tmpdir(), 'garlic-hook-broken-home-'));
+  try {
+    fs.mkdirSync(path.join(broken, '.garlic'));
+    fs.writeFileSync(path.join(broken, '.garlic', 'notices'), '폴더가 아닌 파일');
+    assert.equal(firstNotice({ HOME: broken }, 'session-x', repo, 'src/server'), true);
+    assert.equal(firstNotice({ HOME: broken }, 'session-x', repo, 'src/server'), true);
+  } finally {
+    fs.rmSync(broken, { recursive: true, force: true });
+  }
 });
 
 test('서버에 닿지 않거나 서버가 거절하면 통과시키고 경고를 남긴다', async () => {

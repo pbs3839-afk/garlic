@@ -9,7 +9,8 @@
 //  5. 내 표시가 만료된 곳(mine_expired)이면 통과시키고 다시 등록하라고 알린다.
 //  6. 아무 표시도 없는 곳(free)이면 통과시키고, claim_area로 고칠 영역을 먼저 등록하라고 에이전트에게 알린다.
 //     등록을 건너뛴 작업은 팀 대시보드의 "지금 고치는 곳"에 나오지 않기 때문이다. 알림의 영역은 고친 파일이 든 폴더다.
-//     더 넓게 권하면 그 아래를 좁게 잡은 남의 표시와 겹쳐 등록이 거절된다. 폴더가 최상위면 파일 자체를 권하고,
+//     더 넓게 권할수록 그 아래를 좁게 잡은 남의 표시와 겹쳐 등록이 거절되기 쉽다. 폴더도 거절되면 파일만 등록하라고 같이 알린다.
+//     파일은 그 아래가 없고 위를 잡은 표시가 있으면 free가 아니므로 겹치지 않는다. 폴더가 최상위면 파일 자체를 권하고,
 //     최상위 파일은 claim_area로 잡을 수 없어서 알리지 않는다. 알림은 세션마다 영역마다 한 번이다.
 //     알린 영역은 ~/.garlic/notices/에 (세션, 저장소, 영역)마다 빈 파일 하나로 적는다. 훅은 수정마다 새 프로세스라 기억을
 //     파일에 둬야 하고, 동시에 도는 훅끼리도 파일을 새로 만드는 한 번(wx)으로 먼저 온 쪽만 알린다. 공용 임시 폴더(/tmp)는
@@ -97,7 +98,7 @@ function outsideClaims(repo, session, env) {
   return {
     hookSpecificOutput: {
       hookEventName: 'PreToolUse',
-      additionalContext: `이 파일(${clean(repo.path, '')})은 작업 중 표시 밖이다. claim_area로 고칠 영역(예: ${clean(area, '')})을 먼저 등록한다. 등록하지 않은 작업은 팀의 "지금 고치는 곳"에 나오지 않는다. 수정은 막지 않았고, 이 세션에서 이 영역은 다시 알리지 않는다.`,
+      additionalContext: `이 파일(${clean(repo.path, '')})은 작업 중 표시 밖이다. claim_area로 고칠 영역(예: ${clean(area, '')})을 먼저 등록한다. 다른 표시와 겹쳐 거절되면 이 파일 경로만 등록한다. 등록하지 않은 작업은 팀의 "지금 고치는 곳"에 나오지 않는다. 수정은 막지 않았고, 이 세션에서 이 영역은 다시 알리지 않는다.`,
     },
   };
 }
@@ -112,10 +113,13 @@ export function firstNotice(env, session, root, area) {
   try {
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     prune(dir);
+  } catch {
+    return true; // 홈 폴더에 적지 못하면 다음에도 알린다.
+  }
+  try {
     fs.writeFileSync(path.join(dir, name), '', { flag: 'wx', mode: 0o600 });
   } catch (error) {
-    // 이미 있으면 알렸던 영역이다. 홈 폴더에 쓰지 못한 것이면 다음에도 알린다.
-    return error?.code !== 'EEXIST';
+    return error?.code !== 'EEXIST'; // 이미 있으면 알렸던 영역이다.
   }
   return true;
 }
