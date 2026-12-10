@@ -31,7 +31,7 @@ public class FindSkillsTool {
 
 	@McpTool(name = "find_skills",
 			description = "GitHub에서 이 프로젝트에 맞을 만한 스킬(SKILL.md) 후보를 찾는다. 사람이 스킬을 추천해 달라고 할 때만 부른다. "
-					+ "내 파트의 \"스킬 추천\"이 켜져 있어야 한다. 서버는 프로젝트 설정의 저장소 언어와 파트 키, words로 GitHub 코드 검색을 하고, "
+					+ "내 파트의 \"스킬 추천\"이 켜져 있어야 한다. 서버는 words가 있으면 words로만, 비우면 프로젝트 설정의 저장소 언어와 파트 키로 GitHub 코드 검색을 하고, "
 					+ "포크·보관이 아니고 별 " + SkillSuggestService.STARS_MIN + "개 이상, 1년 안에 커밋, 라이선스가 있는 저장소의 것만 "
 					+ SkillSuggestService.CANDIDATES_MAX + "개까지 준다. 이미 추천했거나 세팅에 적힌 스킬은 뺀다. "
 					+ "words는 GitHub로 나가니 기술 이름만 적고 프로젝트 이름, 사람 이름, 코드와 기록 내용은 넣지 않는다. "
@@ -41,7 +41,7 @@ public class FindSkillsTool {
 					idempotentHint = false, openWorldHint = true))
 	public CallToolResult findSkills(McpSyncRequestContext context,
 			@McpToolParam(description = "내 역할의 영어 키. 예: backend, frontend") String role,
-			@McpToolParam(description = "더할 검색 낱말. 영어 기술 이름 " + SkillSuggestService.WORDS_MAX
+			@McpToolParam(description = "검색 낱말. 주면 이 낱말로만 찾는다. 영어 기술 이름 " + SkillSuggestService.WORDS_MAX
 					+ "개까지. 예: playwright, spring. 비우면 저장소 언어와 파트 키로 찾는다", required = false) List<String> words) {
 		Caller caller = Caller.from(context.transportContext());
 		return Replies.run(() -> reply(this.suggest.find(caller.project(), caller.member(), Inputs.text(role), words)));

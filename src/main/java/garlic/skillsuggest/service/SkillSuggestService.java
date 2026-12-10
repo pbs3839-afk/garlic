@@ -126,7 +126,7 @@ public class SkillSuggestService {
 			throw searchLimit();
 		}
 		return github(() -> {
-			List<String> languages = languages(project);
+			List<String> languages = words.isEmpty() ? languages(project) : List.of();
 			List<String> terms = new ArrayList<>(words);
 			if (terms.isEmpty()) {
 				languages.stream().findFirst().map(SkillSuggestService::term).filter(t -> !t.isEmpty()).ifPresent(terms::add);
@@ -178,6 +178,9 @@ public class SkillSuggestService {
 		}
 		long now = this.clock.millis();
 		requireRecommendations(project, now);
+		if (!reserveSearch(project, person, role, List.of("recommend", source.fullName()))) {
+			throw searchLimit();
+		}
 		return github(() -> {
 			RepoInfo repo = this.github.repo(source.owner(), source.repo())
 				.orElseThrow(() -> new Rejection("GitHub에 없는 저장소다(" + source.fullName() + ").",
@@ -226,7 +229,10 @@ public class SkillSuggestService {
 		}
 	}
 
-	/** 프로젝트를 잠그고 하루 한도 안이면 검색을 보내기 전에 남긴다. 한도에 닿았으면 남기지 않고 false다. */
+	/**
+	 * 프로젝트를 잠그고 하루 한도 안이면 GitHub에 보내기 전에 남긴다. 한도에 닿았으면 남기지 않고 false다. 검색은 검색어를, 추천은
+	 * "recommend owner/repo"를 남겨 같은 한도를 쓴다. 거절된 추천도 GitHub를 부르므로 센다.
+	 */
 	private boolean reserveSearch(String project, String person, String role, List<String> terms) {
 		return Boolean.TRUE.equals(this.transaction.execute(tx -> {
 			this.people.lockProject(project);
@@ -280,7 +286,7 @@ public class SkillSuggestService {
 	}
 
 	private static Rejection searchLimit() {
-		return new Rejection("이 프로젝트에서 최근 24시간의 GitHub 검색이 하루 한도(" + SEARCHES_PER_DAY + "번)에 닿았다.",
+		return new Rejection("이 프로젝트에서 최근 24시간의 GitHub 조회(검색과 추천)가 하루 한도(" + SEARCHES_PER_DAY + "번)에 닿았다.",
 				"내일 다시 한다. 같은 검색을 되풀이하지 않는다.");
 	}
 
@@ -377,6 +383,9 @@ public class SkillSuggestService {
 					continue;
 				}
 				found = this.github.languages(matcher.group(1), matcher.group(2));
+			}
+			catch (GithubRateLimit e) {
+				break;
 			}
 			catch (GithubFailure e) {
 				continue;

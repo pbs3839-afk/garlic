@@ -129,6 +129,8 @@ class SkillSuggestTest {
 	void 검색_낱말은_영어_기술_이름만_받는다() throws Exception {
 		Team team = team("sk3");
 		turnOn(team, "backend");
+		this.jdbc.update("UPDATE projects SET repos = 'github.com/team/sk3-server' WHERE `key` = 'sk3'");
+		GITHUB.addRepo("team/sk3-server", repo(1, false, false, NOW - DAY, "MIT"));
 		for (List<String> words : List.of(List.of("우리 서비스"), List.of("sk3"), List.of("a", "b", "c", "d"),
 				List.of("ghp_abcdefghijklmnopqrstuvwxyz0123456789"))) {
 			ToolResult found = team.call("find_skills", Map.of("role", "backend", "words", words));
@@ -138,6 +140,7 @@ class SkillSuggestTest {
 		ToolResult found = team.call("find_skills", Map.of("role", "backend", "words", List.of("Playwright", "e2e")));
 		assertThat(found.isError()).as(found.text()).isFalse();
 		assertThat(GITHUB.searches).containsExactly(List.of("playwright", "e2e"), List.of("playwright"));
+		assertThat(GITHUB.repoReads).as("낱말을 주면 저장소 언어를 읽지 않는다").doesNotContain("team/sk3-server");
 	}
 
 	@Test
@@ -261,6 +264,8 @@ class SkillSuggestTest {
 		assertThat(shouted.text()).as("대소문자만 바꿔 다시 올리지 못한다").contains("이미 추천했거나 세팅에 적힌 스킬");
 		ToolResult fork = team.call("recommend_setting", recommendation("frontend", "acme/forked", "fork/SKILL.md"));
 		assertThat(fork.text()).contains("포크");
+		assertThat(this.jdbc.queryForList("SELECT words FROM skill_searches WHERE project = 'sk5'", String.class))
+			.as("GitHub를 부른 추천은 거절돼도 조회 한도에 센다").containsExactly("recommend acme/skills", "recommend acme/forked");
 
 		JsonNode review = team.boss().json(team.boss().get("/api/projects/sk5/reviews"));
 		JsonNode waiting = null;
