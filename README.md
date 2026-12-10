@@ -42,7 +42,7 @@ When a team runs more than one coding agent on the same repository, each agent s
 
 ## How it is built
 
-- Server: Java 17+, Spring Boot, Spring AI MCP server (2.0.1), MySQL 8.4 with Flyway migrations (`src/`, `migrations/`)
+- Server: Java 17+, Spring Boot, Spring AI MCP server (2.0.3), MySQL 8.4 with Flyway migrations (`src/`, `migrations/`)
 - Web app: React and Vite (`web/`)
 - Agent plugin and hooks: `plugin/`
 - Deployment scripts: `deploy/` and `docs/deploy.md`
