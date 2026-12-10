@@ -21,7 +21,7 @@ description: Garlic 세팅이 빠진 데 없이 됐는지 점검한다. 저장�
 
 ### 2. 훅의 자격과 서버 주소
 
-파일 수정 전 훅은 훅 전용 로그인의 자격 파일(`~/.garlic/credentials.json`)에 이 저장소의 항목이 있으면 그것을(경로 확인만 되는 좁은 토큰이다), 없으면 환경 변수 `GARLIC_TOKEN`을 쓴다. 토큰 값은 출력하지 않고 있는지만 본다. 자격 파일은 열지 않고 스크립트로 본다. 서버 주소는 비밀이 아니라 출력해도 된다.
+파일 수정 전 훅은 훅 전용 로그인의 자격 파일(`~/.garlic/credentials.json`)에 이 저장소의 항목이 있으면 그것을(경로 확인과 프로젝트 소식(`/claims/news`) 읽기만 되는 좁은 토큰이다), 없으면 환경 변수 `GARLIC_TOKEN`을 쓴다. 토큰 값은 출력하지 않고 있는지만 본다. 자격 파일은 열지 않고 스크립트로 본다. 서버 주소는 비밀이 아니라 출력해도 된다.
 
 ```bash
 node "${CLAUDE_PLUGIN_ROOT}/hooks/login.mjs" --status
@@ -72,7 +72,8 @@ printf '{"hook_event_name":"SessionStart","source":"startup","cwd":"%s"}' "$PWD"
 printf '{"hook_event_name":"PreToolUse","tool_name":"Write","cwd":"%s","tool_input":{"file_path":"%s/garlic-setup-check/probe.txt"}}' "$PWD" "$PWD" | node "${CLAUDE_PLUGIN_ROOT}/hooks/claim-check.mjs"
 ```
 
-- 아무것도 나오지 않으면 정상이다. 서버에 닿았고 그 경로에 남의 표시가 없다는 뜻이다.
+- `작업 중 표시 밖이다`는 문장만 나오면 정상이다. 서버에 닿았고 그 경로에 아무 표시가 없다는 뜻이다. 이 확인에는 세션 번호가 없어서 돌릴 때마다 나온다.
+- 아무것도 나오지 않으면 이상하다. 새로 만드는 경로가 내 표시 안일 일은 드물다. 지금 폴더가 git 저장소 밖이거나 서버의 답에 결과가 없는 것이다. 저장소 루트에서 돌렸는지와 1번의 주소를 다시 본다.
 - `확인하지 못했다`나 `로그인이 끝났다`는 문장이 나오면 그 문장에 이유가 있다. 서버에 닿지 않음, 로그인 자격 없음, Garlic 주소가 바뀜, 로그인이 끝남, 토큰 틀림, `GARLIC_SERVER`가 없거나 저장소의 주소와 다름 가운데 하나다.
 
 ### 6. 서버 접속

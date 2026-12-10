@@ -34,8 +34,7 @@ public class ReleaseAreaTool {
 	}
 
 	@McpTool(name = "release_area",
-			description = "그 브랜치에서 내가 등록한 작업 중 표시를 푼다. 작업을 끝냈으면 이 도구 대신 log_work에 branch를 적는다. 기록이 같이 남는다. "
-					+ "이 도구는 작업을 그만두거나 영역을 줄여 다시 등록할 때 쓴다. 푼 표시는 되살리지 못한다. 남의 표시는 풀지 못한다.",
+			description = "내 브랜치의 작업 중 표시를 푼다. 작업을 끝냈으면 이 도구 대신 log_work에 branch를 적는다. 작업을 그만두거나 영역을 줄여 다시 등록할 때 쓴다.",
 			annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false,
 					idempotentHint = false, openWorldHint = false))
 	public CallToolResult releaseArea(McpSyncRequestContext context,

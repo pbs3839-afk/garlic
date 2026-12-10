@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 export const MARKER = 'garlic-cross-review';
 export const DIFF_LIMIT = 300_000;
@@ -69,6 +69,37 @@ export function trimDiff(diff, limit = DIFF_LIMIT) {
 }
 
 export const AGY_NOTE = '터미널 명령은 쓰지 않는다. 파일은 파일 읽기 도구로만 읽는다.';
+export const GROK_MODEL = 'grok-4.7';
+export const GROK_READ_TOOLS = 'read_file,grep,glob,list_dir';
+export const GROK_READ_ONLY = ['--tools', GROK_READ_TOOLS, '--disallowed-tools', 'search_tool,use_tool', '--sandbox', 'read-only', '--deny', 'Edit', '--deny', 'Bash', '--deny', 'MCPTool', '--deny', 'WebFetch', '--deny', 'WebSearch', '--disable-web-search', '--no-subagents', '--no-memory', '--no-auto-update', '--reasoning-effort', 'medium', '--output-format', 'streaming-json'];
+export function grokFinalText(jsonl, failed = false) {
+  let text = '';
+  const errors = [];
+  for (const line of jsonl.split('\n')) {
+    let event;
+    try { event = JSON.parse(line); } catch { if (line.trim()) errors.push(line.trim()); continue; }
+    if (!event || typeof event !== 'object') continue;
+    if (event.type === 'tool_call') text = '';
+    if (event.type === 'text' && typeof event.data === 'string') text += event.data;
+    if (event.type === 'error') errors.push(String(event.message ?? JSON.stringify(event)));
+  }
+  return failed ? [...errors, text].filter(Boolean).join('\n') : text;
+}
+
+export const GROK_NO_EXTRAS = {
+  GROK_CLAUDE_MCPS_ENABLED: '0',
+  GROK_CURSOR_MCPS_ENABLED: '0',
+  GROK_CLAUDE_HOOKS_ENABLED: '0',
+  GROK_CURSOR_HOOKS_ENABLED: '0',
+  GROK_CLAUDE_AGENTS_ENABLED: '0',
+  GROK_CLAUDE_SKILLS_ENABLED: '0',
+  GROK_CLAUDE_RULES_ENABLED: '0',
+  GROK_CURSOR_AGENTS_ENABLED: '0',
+  GROK_CURSOR_SKILLS_ENABLED: '0',
+  GROK_CURSOR_RULES_ENABLED: '0',
+  GROK_WRITE_FILE: '0',
+  GROK_SUBAGENTS: '0',
+};
 
 export function sameHead(pr, localHead) {
   if (pr.headRefOid === localHead) return null;
@@ -80,7 +111,7 @@ export function withoutParentSession(env) {
   return rest;
 }
 
-export function reviewers(diff, outFile) {
+export function reviewers(diff, outFile, grokCwd) {
   const input = `${PROMPT}\n\n----- diff -----\n${diff}`;
   const agyPrompt = `${AGY_NOTE}\n${input}`;
   const tooLong = Buffer.byteLength(agyPrompt) > AGY_ARG_LIMIT;
@@ -106,6 +137,17 @@ export function reviewers(diff, outFile) {
       outFile,
     },
     {
+      name: `Grok (${GROK_MODEL})`,
+      vendor: 'xai',
+      command: 'grok',
+      args: ['-p', agyPrompt, '--model', GROK_MODEL, ...GROK_READ_ONLY],
+      env: { ...process.env, ...GROK_NO_EXTRAS },
+      cwd: grokCwd,
+      finalText: grokFinalText,
+      input: '',
+      skip: tooLong ? `질문과 diff가 ${AGY_ARG_LIMIT}바이트를 넘어 명령 인자로 넘기지 않았다. grok은 프롬프트를 인자로 받고 macOS 인자 한도가 약 1MB다.` : undefined,
+    },
+    {
       name: `Claude (${CLAUDE_MODEL})`,
       vendor: 'anthropic',
       command: 'claude',
@@ -125,12 +167,36 @@ export function failureReason(output, vendor) {
   if (vendor === 'google' && /trust/i.test(output)) return '믿는 폴더가 아니다. Garlic 폴더에서 agy를 한 번 실행해 이 폴더를 믿는다고 고른다.';
   if (vendor === 'openai' && /not supported when using Codex/.test(output)) return '이 계정에서 쓸 수 없는 모델이다. review.mjs의 CODEX_MODEL을 codex debug models 목록에 있는 것으로 바꾼다.';
   if (vendor === ADVISORY_VENDOR && /not logged in|please run \/login|invalid api key/i.test(output)) return 'Claude Code에 로그인이 안 돼 있다. 터미널에서 claude를 한 번 실행해 로그인한다.';
+  if (vendor === 'xai' && /^spawn \S+ ENOENT$/.test(output.trim())) return `grok이 깔려 있지 않거나 꺼져 있어 건너뛰었다. 고르는 리뷰어라 머지 조건에는 영향이 없다. 쓰려면 Grok Build CLI를 깔고 grok login으로 로그인한 뒤, grok inspect로 읽기 전용 막기가 듣는지 확인하고 ${GROK_SWITCH}=1로 켠다.`;
   if (/^spawn \S+ ENOENT$/.test(output.trim())) return '프로그램이 깔려 있지 않다. agy, codex, claude가 깔린 컴퓨터에서 다시 돌린다.';
   return output.trim().split('\n').slice(-5).join('\n') || '아무것도 출력하지 않고 끝났다.';
 }
 
 function reviewed(result) {
   return result.ok && isReview(result.output);
+}
+
+const QUOTA_LINE = {
+  google: /^error: Individual quota reached\b/,
+  openai: /^ERROR: You.ve hit your usage limit\b/,
+};
+const QUOTA_TAIL = 5;
+const OPTIONAL_VENDORS = new Set(['xai']);
+
+export function quotaHit(result) {
+  const pattern = QUOTA_LINE[result.vendor];
+  if (result.ok || !pattern) return false;
+  const tail = result.output.split('\n').map((line) => line.trim()).filter(Boolean).slice(-QUOTA_TAIL);
+  return tail.some((line) => pattern.test(line));
+}
+
+export function notInstalled(result) {
+  return !result.ok && /^spawn \S+ ENOENT$/.test(result.output.trim());
+}
+
+export function allOutsideQuota(results) {
+  const outside = results.filter((result) => result.vendor !== ADVISORY_VENDOR && !(OPTIONAL_VENDORS.has(result.vendor) && notInstalled(result)));
+  return outside.length > 0 && outside.every(quotaHit);
 }
 
 function section(result) {
@@ -140,7 +206,9 @@ function section(result) {
 }
 
 export function report({ head, results, cut }) {
-  const ok = cut ? 0 : results.filter((result) => result.vendor !== ADVISORY_VENDOR && reviewed(result)).length;
+  const outside = results.filter((result) => result.vendor !== ADVISORY_VENDOR && reviewed(result)).length;
+  const quota = !cut && allOutsideQuota(results) && results.some((result) => result.vendor === ADVISORY_VENDOR && reviewed(result));
+  const ok = cut ? 0 : outside + (quota ? 1 : 0);
   const lines = [
     `<!-- ${MARKER} head=${head} ok=${ok} -->`,
     `## 교차 리뷰 (커밋 ${head.slice(0, 7)})`,
@@ -148,7 +216,8 @@ export function report({ head, results, cut }) {
     '같은 질문을 여러 회사의 모델에게 보내 받은 리뷰다. 지적마다 맞는지 따져서 고치거나, 고치지 않는 이유를 답글로 남긴다.',
   ];
   if (cut) lines.push('', `diff가 ${DIFF_LIMIT}자를 넘어 앞부분만 리뷰했다. 전체를 리뷰하지 못했다. PR을 작게 나눠 다시 돌린다. 머지는 사람이 한다.`);
-  else if (ok === 0 && results.some(reviewed)) lines.push('', 'Claude의 리뷰는 덧붙이는 리뷰라 머지 조건에 세지 않는다. 사람이 머지하려면 Gemini나 Codex의 리뷰가 하나 이상 있어야 한다.');
+  else if (quota) lines.push('', '한도 예외: 다른 회사 리뷰어(Gemini, Codex, 깔려 있고 켜져 있으면 Grok)가 모두 사용량 한도로 리뷰하지 못해서, 이번에는 Claude 리뷰를 머지 조건에 셌다. 한도가 풀리면 다시 돌려 다른 회사 리뷰를 받는 것이 낫다.');
+  else if (ok === 0 && results.some(reviewed)) lines.push('', 'Claude의 리뷰는 덧붙이는 리뷰라 머지 조건에 세지 않는다. 사람이 머지하려면 다른 회사 리뷰어(Gemini, Codex, Grok) 가운데 하나의 리뷰가 있어야 한다. 그들이 모두 사용량 한도로만 실패했을 때는 Claude 리뷰를 센다.');
   for (const result of results) {
     lines.push('', `### ${result.name}`, '', section(result));
   }
@@ -177,12 +246,12 @@ export function run(reviewer, timeoutMs = TIMEOUT_MS) {
       clearTimeout(killer);
       resolve({ name: reviewer.name, vendor: reviewer.vendor, ...result });
     };
-    const child = spawn(reviewer.command, reviewer.args, { stdio: ['pipe', 'pipe', 'pipe'], env: reviewer.env ?? process.env });
+    const child = spawn(reviewer.command, reviewer.args, { stdio: ['pipe', 'pipe', 'pipe'], env: reviewer.env ?? process.env, cwd: reviewer.cwd });
     let killer;
     const timer = setTimeout(() => {
       timedOut = true;
       child.kill('SIGTERM');
-      killer = setTimeout(() => child.kill('SIGKILL'), 5000);
+      killer = setTimeout(() => child.kill('SIGKILL'), 10_000);
     }, timeoutMs);
     child.stdout.on('data', (chunk) => { stdout += chunk; });
     child.stderr.on('data', (chunk) => { stderr += chunk; });
@@ -190,8 +259,8 @@ export function run(reviewer, timeoutMs = TIMEOUT_MS) {
     child.on('error', (error) => finish({ ok: false, output: error.message }));
     child.on('close', (code) => {
       if (timedOut) return finish({ ok: false, output: `${Math.round(timeoutMs / 60000)}분 안에 끝나지 않아 멈췄다.` });
-      if (code !== 0) return finish({ ok: false, output: `${stderr}\n${stdout}` });
-      const text = reviewer.outFile ? readIfExists(reviewer.outFile) : stdout;
+      if (code !== 0) return finish({ ok: false, output: `${stderr}\n${reviewer.finalText ? reviewer.finalText(stdout, true) : stdout}` });
+      const text = reviewer.outFile ? readIfExists(reviewer.outFile) : reviewer.finalText ? reviewer.finalText(stdout) : stdout;
       finish({ ok: text.trim().length > 0, output: text.trim() ? text : stderr });
     });
     child.stdin.end(reviewer.input);
@@ -202,6 +271,30 @@ function git(...args) {
   const result = spawnSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (result.status !== 0) throw new Error(`git ${args.join(' ')} 실패: ${result.stderr.trim()}`);
   return result.stdout;
+}
+
+/**
+ * origin/<브랜치>를 기준으로 쓰기 전에 받아 온다. 이 컴퓨터의 origin/<브랜치>가 오래됐으면 그 뒤에 머지된 남의 변경까지
+ * 이 PR의 diff로 리뷰하게 된다. 받지 못하면 있는 것으로 견주고 경고 문장을 돌려준다. 받았거나 origin/ 기준이 아니면 null.
+ */
+export function refreshBase(base, run = spawnSync) {
+  const found = /^origin\/(.+)$/.exec(base);
+  if (!found) return null;
+  const result = run('git', ['fetch', '--quiet', 'origin', found[1]], { encoding: 'utf8' });
+  if (result.status === 0) return null;
+  return `${base}를 받아 오지 못해 이 컴퓨터에 있는 ${base}와 견준다. 오래된 판이면 남의 변경이 diff에 섞인다: ${(result.stderr ?? '').trim()}`;
+}
+
+export const GROK_SWITCH = 'GARLIC_REVIEW_GROK';
+
+export function grokOff(env, installed) {
+  if (!installed) return 'spawn grok ENOENT';
+  if (env[GROK_SWITCH] !== '1') return 'spawn grok ENOENT';
+  return undefined;
+}
+
+function onPath(command) {
+  return spawnSync('sh', ['-c', `command -v ${command}`], { encoding: 'utf8' }).status === 0;
 }
 
 function findPr(target) {
@@ -226,6 +319,8 @@ async function main() {
     }
   }
   const base = options.base ?? (pr ? `origin/${pr.baseRefName}` : 'origin/main');
+  const stale = refreshBase(base);
+  if (stale) process.stderr.write(`${stale}\n`);
   const range = `${base}...HEAD`;
   const { text, cut } = trimDiff(withDeletedFiles(git('diff', '--diff-filter=d', range), git('diff', '--name-only', '--diff-filter=D', range)));
   if (!text.trim()) {
@@ -233,8 +328,16 @@ async function main() {
     return 1;
   }
   const dir = mkdtempSync(path.join(tmpdir(), 'cross-review-'));
+  const grokCopy = path.join(dir, 'grok-copy');
   try {
-    const results = await Promise.all(reviewers(text, path.join(dir, 'codex.md')).map((reviewer) => run(reviewer)));
+    const list = reviewers(text, path.join(dir, 'codex.md'), grokCopy);
+    const grok = list.find((reviewer) => reviewer.vendor === 'xai');
+    grok.skip ??= grokOff(process.env, onPath('grok'));
+    if (!grok.skip) {
+      const added = spawnSync('git', ['-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '--detach', '--quiet', grokCopy, head], { encoding: 'utf8' });
+      if (added.status !== 0) grok.skip = `Grok을 돌릴 임시 폴더를 만들지 못해 건너뛰었다: ${added.stderr.trim()}`;
+    }
+    const results = await Promise.all(list.map((reviewer) => run(reviewer)));
     const body = report({ head, results, cut });
     process.stdout.write(body);
     if (!options.post) return 0;
@@ -248,10 +351,12 @@ async function main() {
     process.stderr.write(`PR(#${pr.number})에 교차 리뷰를 댓글로 달았다.\n`);
     return 0;
   } finally {
+    spawnSync('git', ['worktree', 'remove', '--force', grokCopy]);
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+// 저장소 경로가 심볼릭 링크여도 직접 실행을 알아보도록 실제 경로끼리 견준다.
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   main().then((code) => process.exit(code), (error) => { process.stderr.write(`${error.message}\n`); process.exit(1); });
 }

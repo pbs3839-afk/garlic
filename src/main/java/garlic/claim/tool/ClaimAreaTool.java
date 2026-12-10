@@ -63,22 +63,17 @@ public class ClaimAreaTool {
 	}
 
 	@McpTool(name = "claim_area",
-			description = "파일을 고치기 전에 부른다. 고칠 폴더나 파일을 작업 중 영역으로 등록해서 다른 에이전트가 같은 곳을 동시에 고치지 않게 한다. "
-					+ "살아 있는 다른 표시와 겹치면 전부 거절하고 누가 무슨 작업을 하는지 알려 준다. 그때는 그 영역을 고치지 않고 사람에게 알린다. "
-					+ "같은 브랜치로 다시 부르면 영역이 더해진다. 영역은 줄일 수 없다. 줄이려면 release_area로 풀고 다시 등록한다. "
-					+ "작업을 끝내면 log_work에 같은 branch를 적어 푼다. "
-					+ "내 주인이 맡은 할 일을 하는 중이면 task_id에 그 번호를 적는다. brief의 \"내가 맡은 일\"에 번호가 있다.",
+			description = "파일을 고치기 전에 고칠 폴더나 파일을 작업 중 영역으로 등록한다. 남의 표시와 겹치면 거절되니 그 영역은 고치지 않고 사람에게 알린다. 같은 브랜치로 다시 부르면 영역이 더해진다. 작업을 끝내면 log_work에 같은 branch를 적어 푼다.",
 			annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false,
 					idempotentHint = false, openWorldHint = false))
 	public CallToolResult claimArea(McpSyncRequestContext context,
 			@McpToolParam(description = "내 역할의 영어 키. 예: backend") String agent_role,
-			@McpToolParam(description = "지금 작업하는 git 브랜치 이름. 표시는 브랜치마다 하나다") String branch,
-			@McpToolParam(description = "고칠 폴더나 파일의 경로들. 저장소 루트 기준이고 /로 나눈다. 두 단계 이상 내려간 경로만 받는다. "
-					+ "폴더를 적으면 그 아래가 모두 잡힌다. 한 번에 10개까지. 예: src/server/auth") List<String> areas,
-			@McpToolParam(description = "무슨 작업을 하는지 한 문장으로. 200자까지. 겹친 사람에게 이 문장이 보인다") String summary,
-			@McpToolParam(description = "몇 시간 유지할지. 비우면 4시간. 1~24. 표시 하나는 만든 뒤 24시간까지만 산다",
+			@McpToolParam(description = "지금 작업하는 git 브랜치 이름") String branch,
+			@McpToolParam(description = "저장소 루트 기준 경로들. 두 단계 이상, 10개까지. 예: src/server/auth") List<String> areas,
+			@McpToolParam(description = "하는 일 한 문장. 200자까지") String summary,
+			@McpToolParam(description = "유지할 시간. 1~24, 비우면 4",
 					required = false) Integer hours,
-			@McpToolParam(description = "이 작업이 어느 할 일인지. 내 주인이 맡은 할 일의 번호만 받는다. 비워도 된다",
+			@McpToolParam(description = "내 주인이 맡은 할 일의 번호. 비워도 된다",
 					required = false) Long task_id) {
 		Caller caller = Caller.from(context.transportContext());
 		String tool = ToolNames.of(context.clientInfo());
@@ -135,7 +130,7 @@ public class ClaimAreaTool {
 				}
 				long expiresAt = ClaimRules.extended(claim.createdAt(), claim.expiresAt(), now, hours);
 				if (expiresAt != claim.expiresAt() && this.claims.extend(id, expiresAt, now) == 0) {
-					throw new IllegalStateException("잠근 표시를 연장하지 못했다(#" + id + ").");
+					throw new Rejection("그 사이 표시가 풀렸다(#" + id + ").", "다시 부른다.");
 				}
 			}
 			List<String> already = mine.map(ClaimDto::areas).orElse(List.of());

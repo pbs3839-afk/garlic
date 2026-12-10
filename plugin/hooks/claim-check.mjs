@@ -7,7 +7,15 @@
 //  3. 남의 표시 안(taken)이면 수정을 막고 서버가 준 문장을 에이전트에게 전한다.
 //  4. 내 표시 안(mine)이면 통과한다. 만료 시각은 서버가 민다.
 //  5. 내 표시가 만료된 곳(mine_expired)이면 통과시키고 다시 등록하라고 알린다.
-//  6. 아무 표시도 없는 곳(free)이면 통과한다.
+//  6. 아무 표시도 없는 곳(free)이면 통과시키고, claim_area로 고칠 영역을 먼저 등록하라고 에이전트에게 알린다.
+//     등록을 건너뛴 작업은 팀 대시보드의 "지금 고치는 곳"에 나오지 않기 때문이다. 알림의 영역은 고친 파일이 든 폴더다.
+//     더 넓게 권할수록 그 아래를 좁게 잡은 남의 표시와 겹쳐 등록이 거절되기 쉽다. 폴더도 거절되면 파일만 등록하라고 같이 알린다.
+//     파일은 그 아래가 없고 위를 잡은 표시가 있으면 free가 아니므로 겹치지 않는다. 폴더가 최상위면 파일 자체를 권하고,
+//     최상위 파일은 claim_area로 잡을 수 없어서 알리지 않는다. 알림은 세션마다 영역마다 한 번이다.
+//     알린 영역은 ~/.garlic/notices/에 (세션, 저장소, 영역)마다 빈 파일 하나로 적는다. 훅은 수정마다 새 프로세스라 기억을
+//     파일에 둬야 하고, 동시에 도는 훅끼리도 파일을 새로 만드는 한 번(wx)으로 먼저 온 쪽만 알린다. 공용 임시 폴더(/tmp)는
+//     다른 사용자가 같은 이름을 먼저 만들 수 있어서 자격 파일과 같은 0700 폴더를 쓴다. 세션 번호(session_id)가 없으면
+//     적을 곳이 없어 매번 알린다. 하루 넘게 된 파일은 지운다.
 //  7. 서버에 닿지 않으면 통과시키고 경고를 남긴다. 이 동작은 아직 확정이 아니다.
 //
 // 서버 주소는 저장소 루트의 .mcp.json에서 읽는다. /p/프로젝트 키/mcp 로 끝나는 주소를 찾아 /claims/check 로 바꾼다.
@@ -15,7 +23,7 @@
 //
 // 자격은 좁은 것부터 쓴다.
 //  - 훅 전용 로그인(garlic:login 스킬, login.mjs)이 ~/.garlic/credentials.json에 둔 이 저장소의 항목이 있으면 그것을 쓴다.
-//    경로 확인만 되는 토큰(scope=claims)이다. 항목은 .mcp.json 주소의 받는 곳({origin}/p/{키}/mcp)으로 찾고, 그 origin으로만
+//    경로 확인과 바뀐 소식만 되는 토큰(scope=claims)이다. 항목은 .mcp.json 주소의 받는 곳({origin}/p/{키}/mcp)으로 찾고, 그 origin으로만
 //    보낸다. .mcp.json이 다른 서버로 바뀌면 그 서버의 항목이 없어서 아무것도 보내지 않는다. 로그인할 서버는 로그인 스크립트가
 //    GARLIC_SERVER나 사람이 넘긴 --server로 확인했다. 접근 토큰이 끝났거나 서버가 401을 주면 한 번 갱신하고 다시 보낸다.
 //    갱신이 거절되면(invalid_grant) 그 항목을 지우고 다시 로그인하라고 알린다. 자세한 것은 credentials.mjs에 있다.
@@ -32,11 +40,12 @@
 // 맥과 윈도우에서 같은 파일이 돈다. Node 18 이상이 필요하고 따로 깔 것은 없다.
 
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { find, fresh, LOOPBACK, moved, movedMessage, refresh, target, unsafeOrigin } from './credentials.mjs';
+import { credentialsDir, find, fresh, LOOPBACK, moved, movedMessage, refresh, target, unsafeOrigin } from './credentials.mjs';
 
 const TIMEOUT_MS = 3000;
 
@@ -44,6 +53,12 @@ const TIMEOUT_MS = 3000;
 const MESSAGE_MAX = 600;
 
 const FILE_TOOLS = { Edit: 'file_path', Write: 'file_path', NotebookEdit: 'notebook_path' };
+
+/** 알린 영역을 적은 파일이 이만큼 됐으면 끝난 세션의 것으로 보고 지운다. */
+const NOTICE_KEEP_MS = 24 * 60 * 60 * 1000;
+
+/** 서버가 free라고 답했다는 표시. decide가 알림으로 바꾼다. */
+const FREE = Symbol('free');
 
 /** 훅이 받은 값으로 무엇을 할지 정한다. 돌려주는 것은 Claude Code에 그대로 출력할 JSON이고, 통과면 null이다. */
 export async function decide(input, env = process.env, fetchFn = fetch) {
@@ -63,13 +78,65 @@ export async function decide(input, env = process.env, fetchFn = fetch) {
   const body = JSON.stringify({ path: repo.path, branch: repo.branch });
   const where = target(url);
   const entry = where && !unsafeOrigin(where.origin) ? find(env, where.resource) : null;
-  if (entry) {
-    return byLogin(where, entry, body, env, fetchFn);
+  if (!entry && !env.GARLIC_TOKEN) {
+    return warn(`작업 중 표시를 확인하지 못했다. ${missingLogin(url, env)}`);
   }
-  if (env.GARLIC_TOKEN) {
-    return byToken(url, env.GARLIC_TOKEN, body, env, fetchFn);
+  const output = entry ? await byLogin(where, entry, body, env, fetchFn) : await byToken(url, env.GARLIC_TOKEN, body, env, fetchFn);
+  return output === FREE ? outsideClaims(repo, input.session_id, env) : output;
+}
+
+/** 표시 밖(free)을 고칠 때의 알림. 이 세션에서 이 영역을 이미 알렸거나 최상위 파일이면 null. */
+function outsideClaims(repo, session, env) {
+  const parts = repo.path.split('/');
+  if (parts.length < 2) {
+    return null;
   }
-  return warn(`작업 중 표시를 확인하지 못했다. ${missingLogin(url, env)}`);
+  const area = parts.length > 2 ? parts.slice(0, -1).join('/') : repo.path;
+  if (!firstNotice(env, session, repo.root, area)) {
+    return null;
+  }
+  return {
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      additionalContext: `이 파일(${clean(repo.path, '')})은 작업 중 표시 밖이다. claim_area로 고칠 영역(예: ${clean(area, '')})을 먼저 등록한다. 다른 표시와 겹쳐 거절되면 이 파일 경로만 등록한다. 등록하지 않은 작업은 팀의 "지금 고치는 곳"에 나오지 않는다. 수정은 막지 않았고, 이 세션에서 이 영역은 다시 알리지 않는다.`,
+    },
+  };
+}
+
+/** 이 세션에서 이 영역을 처음 알리는지. 처음이면 적어 두고 true다. 적지 못해도 알리는 쪽(true)으로 간다. */
+export function firstNotice(env, session, root, area) {
+  if (typeof session !== 'string' || session === '') {
+    return true;
+  }
+  const dir = path.join(credentialsDir(env), 'notices');
+  const name = crypto.createHash('sha256').update(`${session}\n${root}\n${area}`).digest('hex').slice(0, 32);
+  try {
+    fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    prune(dir);
+  } catch {
+    return true; // 홈 폴더에 적지 못하면 다음에도 알린다.
+  }
+  try {
+    fs.writeFileSync(path.join(dir, name), '', { flag: 'wx', mode: 0o600 });
+  } catch (error) {
+    return error?.code !== 'EEXIST'; // 이미 있으면 알렸던 영역이다.
+  }
+  return true;
+}
+
+/** 하루 넘게 안 바뀐 알림 파일을 지운다. */
+function prune(dir) {
+  const now = Date.now();
+  for (const name of fs.readdirSync(dir)) {
+    const file = path.join(dir, name);
+    try {
+      if (now - fs.statSync(file).mtimeMs > NOTICE_KEEP_MS) {
+        fs.rmSync(file, { force: true });
+      }
+    } catch {
+      // 다른 훅이 먼저 지웠다.
+    }
+  }
 }
 
 /** 사람 없이 도는 에이전트의 토큰(GARLIC_TOKEN)으로 묻는다. */
@@ -192,6 +259,9 @@ function verdict({ ok, status, answer: raw }) {
     const text = typeof answer.message === 'string' ? `${clean(answer.message, EXPIRED)} ${SERVER_SAID}` : EXPIRED;
     return { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: text } };
   }
+  if (answer.result === 'free') {
+    return FREE;
+  }
   return null;
 }
 
@@ -277,8 +347,10 @@ export function locate(file, cwd) {
     return null;
   }
   // 심볼릭 링크로 들어온 경로도 루트와 같은 모양이 되게 실제 경로로 바꾼 뒤 비교한다.
-  const real = path.join(fs.realpathSync(dir), path.relative(dir, absolute));
-  const relative = path.relative(fs.realpathSync(root), real);
+  // native는 대소문자를 가리지 않는 파일 시스템(macOS, 윈도우)에서 디스크에 적힌 대소문자로 돌려준다.
+  // JS 판은 받은 대소문자를 그대로 둬서 Src/a.ts가 src/a.ts의 표시를 비껴갈 수 있다.
+  const real = path.join(fs.realpathSync.native(dir), path.relative(dir, absolute));
+  const relative = path.relative(fs.realpathSync.native(root), real);
   if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) {
     return null;
   }

@@ -18,9 +18,10 @@ out=target/garlic-deploy
 rm -rf "$out"
 mkdir -p "$out"
 cp deploy/compose.yaml deploy/Dockerfile deploy/.dockerignore deploy/mysql-init.sh \
-	deploy/backup.sh deploy/restore.sh deploy/env.example scripts/db_accounts.sql "$out"/
+	deploy/backup.sh deploy/status.sh deploy/restore.sh deploy/env.example scripts/db_accounts.sql "$out"/
 cp "$jar" "$out/garlic.jar"
 cp -R deploy/nginx "$out/nginx"
+cp -R deploy/monitoring "$out/monitoring"
 mkdir -p "$out/web"
 cp -R web/dist/. "$out/web/"
 mkdir -p "$out/preview"
@@ -55,6 +56,6 @@ if [ -n "$(git status --porcelain --untracked-files=no 2>/dev/null)" ]; then
 	echo "주의: 커밋하지 않은 변경이 있다. 묶음은 커밋한 판과 다를 수 있다." >&2
 fi
 
-chmod +x "$out/mysql-init.sh" "$out/backup.sh" "$out/restore.sh"
+chmod +x "$out/mysql-init.sh" "$out/backup.sh" "$out/status.sh" "$out/restore.sh"
 COPYFILE_DISABLE=1 tar -czf target/garlic-deploy.tgz -C target garlic-deploy
 echo "만들었다: target/garlic-deploy.tgz"

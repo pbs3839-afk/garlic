@@ -25,7 +25,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT,
-		properties = "garlic.tokens=kim:test-token-kim:b1|b2|b3|b4|b5|b6|b7|b8|b9|b10|b11|b12|b13|b14|b15|b16|b17|b18,"
+		properties = "garlic.tokens=kim:test-token-kim:b1|b2|b3|b4|b5|b6|b7|b8|b9|b10|b11|b12|b13|b14|b15|b16|b17|b18|b19|b20,"
 				+ "lee:test-token-lee:b1|b2|b3|b4|b5|b6|b7|b8|b9")
 class BriefToolTest {
 
@@ -246,6 +246,38 @@ class BriefToolTest {
 
 		assertThat(text).contains("## 확정 전 항목 (2건, 가장 오래 기다린 것 3일)");
 		assertThat(section(text, "확정 전 항목")).contains("사흘 기다린 제안").contains("방금 올린 제안");
+	}
+
+	@Test
+	void 지켜야_할_것은_기간_안에_바뀐_항목만_요약을_싣고_나머지는_제목만_싣는다() throws Exception {
+		project("b19");
+		long fresh = item("b19", "새로 승인된 규칙", "rule", "review", this.now - HOUR, "backend");
+		TestItems.approve(this.jdbc, fresh, "lead");
+		long old = itemWithSummary("b19", "오래된 규칙", "rule", "review", this.now - 20 * DAY, "오래된 요약.", "backend");
+		TestItems.approve(this.jdbc, old, "lead");
+		this.jdbc.update("UPDATE items SET approved_at=?, updated_at=? WHERE id=?", this.now - 10 * DAY, this.now - 10 * DAY, old);
+
+		String rules = section(brief("b19", "backend", null), "지켜야 할 것");
+
+		assertThat(rules).contains("(2건)")
+			.contains("#" + fresh + " | rule | 새로 승인된 규칙 | 시험용 요약.")
+			.contains("#" + old + " | rule | 오래된 규칙").doesNotContain("오래된 규칙 |")
+			.doesNotContain("오래된 요약.")
+			.contains("get_item");
+		assertThat(section(brief("b19", "backend", 30), "지켜야 할 것")).contains("오래된 규칙 | 오래된 요약.");
+	}
+
+	@Test
+	void 최근_바뀐_것은_새것부터_5건만_싣는다() throws Exception {
+		project("b20");
+		for (int i = 1; i <= 8; i++) {
+			log("b20", "kim", "backend", String.format("짧은기록%02d", i), null, null, this.now - (9 - i) * 60_000L);
+		}
+
+		String recent = section(brief("b20", "backend", null), "최근 바뀐 것");
+
+		assertThat(recent).contains("(8건)").contains("짧은기록08").contains("짧은기록04").doesNotContain("짧은기록03")
+			.contains("남은 3건은 싣지 못했다. 실은 것보다 오래된 기록이다.");
 	}
 
 	@Test

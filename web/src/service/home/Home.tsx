@@ -186,6 +186,8 @@ export function Home({ project }: { project: ProjectDetail }) {
   }
 
   const data = overview.data;
+  // 다시 받기가 실패하면 앞의 값은 그대로 두고 받지 못했다고 같이 알린다.
+  const reloadError = overview.error ? <LoadError message={overview.error} onRetry={overview.reload} /> : null;
   const steps = setupSteps(project, data);
   const setupLeft = steps.filter((s) => !s.done);
   const quiet = data.waiting.count === 0 && data.recent.length === 0 && data.claims.length === 0;
@@ -199,6 +201,7 @@ export function Home({ project }: { project: ProjectDetail }) {
     return (
       <main className="page dash">
         <PageTitle sub={sub}>{project.label}</PageTitle>
+        {reloadError}
         <HomeEmpty project={project} steps={steps} />
       </main>
     );
@@ -214,6 +217,7 @@ export function Home({ project }: { project: ProjectDetail }) {
           </Link>
         )}
       </PageHead>
+      {reloadError}
 
       {setupLeft.length > 0 && (
         <p className="setup-strip">

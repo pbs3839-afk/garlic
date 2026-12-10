@@ -12,6 +12,9 @@ import { SettingUseField } from '../settings/SettingUseField';
 
 export type Mode = 'view' | 'reject' | 'edit';
 
+// 이력을 받지 못했을 때 쓴다. 위의 Feedback import와 나중에 합친다.
+import { LoadError } from '../parts/Feedback';
+
 export function replacedAlready(item: ReviewItem) {
   return item.replaces !== null && item.replaces.status !== 'valid';
 }
@@ -20,6 +23,9 @@ interface ReviewDetailProps {
   ref: Ref<HTMLElement>;
   item: ReviewItem;
   detail: ItemDetail | null;
+  /** 이력을 받지 못했을 때 서버가 준 문장. 비어 있으면 받는 중이거나 받았다. */
+  detailError: string;
+  onRetryDetail: () => void;
   labels: Labels;
   conflictCount: number;
   mode: Mode;
@@ -124,10 +130,20 @@ export function ReviewDetail(props: ReviewDetailProps) {
         )}
 
         <h3 className="detail-h">이력</h3>
-        {detail ? <ItemHistory history={detail.history} /> : <Skeleton rows={2} label="이력을 불러오는 중이에요" />}
+        {detail ? (
+          <ItemHistory history={detail.history} />
+        ) : props.detailError ? (
+          <LoadError message={props.detailError} onRetry={props.onRetryDetail} />
+        ) : (
+          <Skeleton rows={2} label="이력을 불러오는 중이에요" />
+        )}
       </div>
 
       {mode === 'reject' && <RejectBox />}
+      {mode === 'reject' && (
+        // 서버의 반려 요청(ReviewStampRequest)에는 이유 칸이 없다. 적은 이유는 보내지 않는다고 진짜 화면에서도 알린다.
+        <p className="help reject-unsaved">반려 이유는 아직 서버에 저장하지 않아요. 에이전트에게도 전해지지 않아요.</p>
+      )}
 
       <ErrorText message={error} />
 

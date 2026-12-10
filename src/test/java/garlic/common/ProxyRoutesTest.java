@@ -47,7 +47,7 @@ class ProxyRoutesTest {
 		}
 		for (String path : List.of("/p/game/mcp", "/p/game/admin/api/session", "/p/game/claims/check", "/p/GAME",
 				"/p/GAME/admin", "/p/game/tasks/1", "/api/me", "/invite/abc", "/auth/google", "/oauth/token",
-				"/.well-known/oauth-authorization-server", "/loginx", "/", "/privacy")) {
+				"/.well-known/oauth-authorization-server", "/healthz", "/loginx", "/", "/privacy")) {
 			assertThat(locations).as(path).noneMatch(location -> location.path().matcher(path).matches());
 		}
 	}

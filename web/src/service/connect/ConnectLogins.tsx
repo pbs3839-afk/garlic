@@ -52,6 +52,7 @@ export function ConnectLogins({ project }: { project: ProjectDetail }) {
       <h2 id="logins-title">로그인으로 붙은 에이전트</h2>
       <p>{owner ? '이 프로젝트에 로그인으로 붙은 연결이에요. 주인은 팀원의 연결도 끊어요.' : '내가 로그인으로 붙인 연결이에요.'}</p>
 
+      {logins.error && logins.data && <LoadError message={logins.error} onRetry={logins.reload} />}
       {logins.loading && !logins.data ? (
         <Skeleton label="연결을 불러오는 중이에요" rows={2} />
       ) : logins.error && !logins.data ? (

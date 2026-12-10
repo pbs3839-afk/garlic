@@ -1,6 +1,7 @@
 package garlic.task.tool;
 
 import java.time.Clock;
+import java.util.Optional;
 
 import garlic.auth.Caller;
 import garlic.common.Inputs;
@@ -44,10 +45,7 @@ public class TakeTaskTool {
 	}
 
 	@McpTool(name = "take_task",
-			description = "내 파트의 열린 할 일 하나를 가져간다. 담당은 내 주인(토큰의 주인)이 된다. "
-					+ "brief의 \"내 파트의 열린 일\"에서 번호를 고른다. 내 파트(agent_role)로 정해 둔 열린 일만 받는다. "
-					+ "가져간 뒤 claim_area와 log_work의 task_id에 그 번호를 적고, PR을 올리면 log_work의 pr에 번호를 같이 적는다. "
-					+ "끝내기와 내려놓기는 사람이 화면에서 한다(Garlic 서버를 만드는 프로젝트만은 적힌 PR이 모두 배포되면 서버가 끝낸다).",
+			description = "brief의 내 파트의 열린 일 하나를 가져간다. 담당은 내 주인이 된다. 가져간 뒤 claim_area와 log_work의 task_id에 그 번호를 적는다.",
 			annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false,
 					idempotentHint = true, openWorldHint = false))
 	public CallToolResult takeTask(McpSyncRequestContext context,
@@ -73,8 +71,7 @@ public class TakeTaskTool {
 		}
 		if (TaskStatus.TAKEN.equals(task.status())) {
 			if (owner.equals(task.assignee())) {
-				return "이미 내 주인(" + owner + ")이 맡은 일이다: 할 일(#" + task.id() + ") " + task.title()
-						+ ".\nclaim_area와 log_work의 task_id에 이 번호(#" + task.id() + ")를 적는다.";
+				return alreadyMine(owner, task);
 			}
 			throw new Rejection("이미 다른 사람이 맡은 일이다(#" + taskId + ", 담당 " + task.assignee() + ").",
 					"다른 일을 고르거나, 넘겨받아야 하면 사람에게 알린다. 담당을 푸는 것은 담당자나 주인, 승인자가 화면에서 한다.");
@@ -95,10 +92,20 @@ public class TakeTaskTool {
 		int changed = this.transaction.execute(
 				tx -> this.tasks.take(project, task.id(), owner, tool, task.updatedAt(), this.clock.millis()));
 		if (changed == 0) {
+			// 같은 주인의 에이전트가 동시에 불렀으면 다른 쪽이 먼저 가져간 것이다. 결과는 같으니 성공으로 답한다.
+			Optional<TaskDto> current = this.tasks.find(project, task.id());
+			if (current.isPresent() && TaskStatus.TAKEN.equals(current.get().status()) && owner.equals(current.get().assignee())) {
+				return alreadyMine(owner, current.get());
+			}
 			throw new Rejection("그 사이 다른 사람이 이 할 일을 바꿨다(#" + taskId + ").", "brief를 다시 불러 지금 상태를 보고 고른다.");
 		}
 		return "가져갔다: 할 일(#" + task.id() + ") " + task.title() + ". 담당은 내 주인(" + owner + ")이다."
 				+ "\nclaim_area와 log_work의 task_id에 이 번호(#" + task.id() + ")를 적는다. PR을 올리면 log_work에 task_id와 pr을 같이 적는다. 일이 끝나면 사람에게 화면에서 끝내기를 눌러 달라고 한다.";
+	}
+
+	private static String alreadyMine(String owner, TaskDto task) {
+		return "이미 내 주인(" + owner + ")이 맡은 일이다: 할 일(#" + task.id() + ") " + task.title()
+				+ ".\nclaim_area와 log_work의 task_id에 이 번호(#" + task.id() + ")를 적는다.";
 	}
 
 }

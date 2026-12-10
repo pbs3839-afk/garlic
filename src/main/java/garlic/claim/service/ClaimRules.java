@@ -2,6 +2,7 @@ package garlic.claim.service;
 
 import garlic.common.Inputs;
 import garlic.common.Rejection;
+import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -30,7 +31,7 @@ public final class ClaimRules {
 		if (given != null) {
 			for (String area : given) {
 				if (area != null && !area.isBlank()) {
-					areas.add(area.trim());
+					areas.add(normalize(area.trim()));
 				}
 			}
 		}
@@ -45,6 +46,14 @@ public final class ClaimRules {
 			checkPath(area, param);
 		}
 		return new ArrayList<>(areas);
+	}
+
+	/**
+	 * 경로를 유니코드 NFC로 맞춘다. macOS는 한글 파일 이름을 풀어 쓴 꼴(NFD)로 넘기기도 해서, 등록한 경로와 확인하는 경로의
+	 * 글자가 달라 겹침을 놓치지 않게 한다. 등록할 때와 확인할 때 모두 쓴다.
+	 */
+	public static String normalize(String path) {
+		return (path == null) ? null : Normalizer.normalize(path, Normalizer.Form.NFC);
 	}
 
 	public static void checkPath(String path, String param) {

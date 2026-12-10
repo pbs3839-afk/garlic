@@ -39,9 +39,7 @@ public class RetireItemTool {
 	}
 
 	@McpTool(name = "retire_item",
-			description = "내 주인이 만든 유효 항목을 폐기하고, 대신하는 항목을 연결한다. add_item으로 새 항목을 먼저 넣은 뒤에 부른다. "
-					+ "결정, 규칙, 파트 간 약속처럼 승인이 필요한 종류와 남이 만든 항목은 폐기하지 못한다. "
-					+ "그때는 add_item의 replaces로 대체 제안을 올린다. 폐기한 항목은 되살릴 수 없다.",
+			description = "내 주인이 만든 유효 항목을 폐기하고 대신하는 항목을 잇는다. add_item으로 새 항목을 먼저 넣는다. 사람이 승인한 항목, 승인이 필요한 종류의 항목, 남의 항목은 폐기하지 못하니 add_item의 replaces를 쓴다.",
 			annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = true,
 					idempotentHint = false, openWorldHint = false))
 	public CallToolResult retireItem(McpSyncRequestContext context,
@@ -68,6 +66,11 @@ public class RetireItemTool {
 			if (ItemStatus.RETIRED.equals(item.status())) {
 				String next = (item.replacedBy() != null) ? " 그 항목을 대신하는 항목: #" + item.replacedBy() + "." : "";
 				throw new Rejection("이미 폐기된 항목이다(#" + id + ")." + next, "다시 폐기할 수 없다. 지금 유효한 항목은 search_items로 찾는다.");
+			}
+			// 종류의 "사람 승인 필요"를 나중에 꺼도 사람이 승인한 항목은 사람만 폐기한다. 승인이 필요한 종류(꺼 둔 종류도)의
+			// 항목도 사람만 폐기한다. 두 조건을 모두 본다.
+			if (item.approvedBy() != null) {
+				throw new Rejection("사람이 승인한 항목은 에이전트가 폐기하지 못한다(승인: " + item.approvedBy() + ").", PROPOSE);
 			}
 			KindRuleDto kind = this.settings.kindEvenIfOff(project, item.kind())
 				.orElseThrow(() -> new IllegalStateException("항목의 종류가 프로젝트에 없다: " + item.kind()));

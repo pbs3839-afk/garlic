@@ -1,8 +1,5 @@
 package garlic.auth;
 
-import java.net.Inet6Address;
-import java.net.InetAddress;
-import java.net.UnknownHostException;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.HashMap;
@@ -22,12 +19,23 @@ import org.springframework.stereotype.Component;
  * <li>{@code garlic.auth.limit.block}: 막아 두는 시간.</li>
  * </ul>
  *
- * <p>세는 것은 틀렸거나 폐기된 토큰뿐이다. 토큰이 없는 요청과 다른 프로젝트의 토큰은 세지 않는다. 맞는 토큰이 와도 횟수를
- * 지우지 않는다. 지우면 토큰 하나를 가진 사람이 사이사이에 맞는 요청을 끼워 넣어 계속 틀릴 수 있다.
+ * <p>세는 것은 이렇다.
+ *
+ * <ul>
+ * <li>프로젝트 주소({@code /p/키/...})로 온 토큰 가운데 서버가 발급한 적 없는 것. 폐기됐거나 끝난 토큰처럼 서버가 아는
+ * 값은 세지 않는다. 그 값을 가진 사람은 맞히려는 것이 아니라 예전 토큰을 그대로 쓰는 것이다.</li>
+ * <li>모르는 세션 값, 실패한 구글 로그인, 모르는 초대 링크.</li>
+ * <li>에이전트 로그인의 토큰 주소에서 모르는 프로그램과 받지 못한 코드나 갱신 토큰(invalid_grant).</li>
+ * </ul>
+ *
+ * <p>토큰이 없는 요청과 다른 프로젝트의 토큰은 세지 않는다. 맞는 토큰이 와도 횟수를 지우지 않는다. 지우면 토큰 하나를
+ * 가진 사람이 사이사이에 맞는 요청을 끼워 넣어 계속 틀릴 수 있다.
+ *
+ * <p>막힌 곳에서 온 요청이라도 살아 있는 로그인 세션을 가진 화면 요청은 받는다. 같은 공유기의 다른 사람이 틀린 값을
+ * 보냈다고 이미 로그인한 사람까지 막지 않으려는 것이다.
  *
  * <p>"보낸 곳"은 주소다. 같은 공유기를 쓰는 사람들은 주소가 같아서 한 곳으로 센다. 한 명이 틀린 토큰으로 계속 부르면
- * 같은 공유기의 팀 전체가 막힌다. IPv6은 앞의 64비트가 같으면 한 곳으로 본다. 한 사람이 그 뒤의 주소를 마음대로 바꿀 수
- * 있기 때문이다.
+ * 같은 공유기에서 아직 로그인하지 않은 사람과 에이전트가 막힌다. 주소를 묶는 방법은 {@link SourceKey} 에 있다.
  *
  * <p>횟수는 메모리에 둔다. 서버를 다시 띄우면 지워진다. 서버가 한 대라는 것이 전제다.
  */
@@ -117,32 +125,9 @@ public class TokenAttempts {
 		return count.blockedUntil <= now && now - count.windowStart >= this.windowMillis;
 	}
 
-	/** 주소를 세는 단위로 바꾼다. IPv4는 그대로, IPv6은 앞의 64비트다. 읽지 못하는 글자는 그대로 쓴다. */
+	/** 주소를 세는 단위로 바꾼다. 묶는 방법은 {@link SourceKey} 에 있다. */
 	static String source(String address) {
-		if (address == null || address.isEmpty()) {
-			return "unknown";
-		}
-		int zone = address.indexOf('%');
-		String literal = (zone < 0) ? address : address.substring(0, zone);
-		if (literal.indexOf(':') < 0 || !literal.matches("[0-9A-Fa-f:.]{2,45}")) {
-			return address;
-		}
-		try {
-			// 숫자로만 적힌 주소라서 이름을 찾으러 나가지 않는다.
-			InetAddress parsed = InetAddress.getByName(literal);
-			if (!(parsed instanceof Inet6Address)) {
-				return parsed.getHostAddress();
-			}
-			byte[] bytes = parsed.getAddress();
-			StringBuilder prefix = new StringBuilder();
-			for (int i = 0; i < 8; i += 2) {
-				prefix.append(Integer.toHexString(((bytes[i] & 0xff) << 8) | (bytes[i + 1] & 0xff))).append(':');
-			}
-			return prefix.append(":/64").toString();
-		}
-		catch (UnknownHostException e) {
-			return address;
-		}
+		return SourceKey.of(address);
 	}
 
 }

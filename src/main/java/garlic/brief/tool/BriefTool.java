@@ -3,6 +3,7 @@ package garlic.brief.tool;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import garlic.auth.Caller;
@@ -31,6 +32,8 @@ import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.ai.mcp.annotation.context.McpSyncRequestContext;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Component
 public class BriefTool {
@@ -53,7 +56,7 @@ public class BriefTool {
 
 	private static final int MINE = 5;
 
-	private static final int RECENT_KEEP = 5;
+	private static final int RECENT = 5;
 
 	private final BriefRepository briefs;
 
@@ -67,33 +70,31 @@ public class BriefTool {
 
 	private final Clock clock;
 
+	private final TransactionTemplate reads;
+
 	public BriefTool(BriefRepository briefs, ClaimRepository claims, ProjectRepository settings, TaskRepository tasks,
-			SettingWatch watches, Clock clock) {
+			SettingWatch watches, Clock clock, PlatformTransactionManager transactions) {
 		this.briefs = briefs;
 		this.claims = claims;
 		this.settings = settings;
 		this.tasks = tasks;
 		this.watches = watches;
 		this.clock = clock;
+		// 읽는 곳이 스무 군데쯤이라 트랜잭션 하나로 묶는다. 나누면 읽을 때마다 SET autocommit과 COMMIT이 붙는다.
+		// 한 트랜잭션 안의 읽기는 같은 때의 DB를 보므로 세는 수와 목록도 서로 맞는다.
+		this.reads = new TransactionTemplate(transactions);
+		this.reads.setReadOnly(true);
 	}
 
 	@McpTool(name = "brief",
-			description = "작업을 시작하기 전에 부른다. 내 역할을 모르면 role 없이 불러 이 프로젝트의 저장소와 파트 경로를 받고, 고치는 경로에 맞는 파트로 다시 부른다. 내 주인이 맡은 할 일, 내 파트의 열린 할 일, 내 역할이 넘겨받은 작업, 지금 작업 중인 영역, 지켜야 할 것, 참고, 최근 바뀐 것, 확정 전 항목을 이 순서로 돌려준다. "
-						+ "항목은 내 역할에 연결된 것과 모두에게 보이는 역할에 연결된 것을 준다. "
-					+ "지켜야 할 것은 따르고, 참고는 정보로만 쓴다. 확정 전 항목은 아직 따르지 않는다. "
-					+ "지금 작업 중인 영역은 다른 에이전트가 고치고 있는 곳이다. 내 브랜치의 표시가 아니면 그 영역을 고치지 않는다. "
-					+ "제목과 요약만 주니 본문이 필요한 항목은 get_item으로 연다. 6,000자를 넘으면 아래 구역부터 줄인다. "
-					+ "내가 맡은 일은 최근에 가져간 것부터 " + MINE + "건까지 싣고 남은 건수를 알린다. 최근 바뀐 것은 " + RECENT_KEEP
-					+ "건을 남긴 뒤에 그 위 구역을 줄인다. "
-					+ "AI 세팅(스킬 같은 것)은 여기에 싣지 않는다. list_settings로 본다. "
-					+ "새 버전이 있는 세팅이 있으면 머리말에 건수만 알린다.",
+			description = "작업을 시작하기 전에 부른다. 역할을 모르면 role 없이 불러 파트 경로를 받고, 고치는 경로에 맞는 파트로 다시 부른다. 지켜야 할 것은 따르고, 참고는 정보로만 쓰고, 확정 전 항목은 아직 따르지 않는다. 남의 작업 중 영역은 고치지 않는다. 항목 본문은 get_item으로 연다.",
 			annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false,
 					idempotentHint = true, openWorldHint = false))
 	public CallToolResult brief(McpSyncRequestContext context,
-			@McpToolParam(description = "내 역할의 영어 키. 예: backend, frontend, qa. 모르면 비운다.", required = false) String role,
-			@McpToolParam(description = "넘겨받은 작업과 최근 바뀐 것을 며칠 전 것까지 볼지. 1~30. 비우면 7일.", required = false) Integer days) {
+			@McpToolParam(description = "내 역할의 영어 키. 예: backend. 모르면 비운다", required = false) String role,
+			@McpToolParam(description = "넘겨받은 작업과 최근 바뀐 것의 기간(일). 1~30, 비우면 7", required = false) Integer days) {
 		Caller caller = Caller.from(context.transportContext());
-		return Replies.run(() -> brief(caller, Inputs.text(role), days));
+		return Replies.run(() -> this.reads.execute(tx -> brief(caller, Inputs.text(role), days)));
 	}
 
 	private String brief(Caller caller, String role, Integer days) {
@@ -121,6 +122,7 @@ public class BriefTool {
 		List<BriefHandoffDto> handoffs = this.briefs.handoffs(project, role, since, HANDOFFS);
 		int handoffCount = this.briefs.countHandoffs(project, role, since);
 		List<ItemLineDto> binding = this.briefs.binding(project, role);
+		Set<Long> changedRules = this.briefs.bindingChangedSince(project, role, since);
 		int references = this.briefs.countReference(project, role);
 		int logs = this.briefs.countRecentLogs(project, role, since);
 		BriefWaitingDto waiting = this.briefs.waiting(project, role);
@@ -147,13 +149,16 @@ public class BriefTool {
 		sections.add(BriefSectionDto.fixed("지금 작업 중인 영역 (" + working.size() + "건)",
 				"살아 있는 작업 중 표시다. 내 브랜치의 표시가 아니면 그 영역을 고치지 않는다. 고쳐야 하면 사람에게 알린다.",
 				working.stream().map(claim -> claim(claim, now)).toList()));
-		sections.add(BriefSectionDto.fixed("지켜야 할 것 (" + binding.size() + "건)", "사람이 승인한 항목이다. 따른다.", lines(binding)));
+		sections.add(BriefSectionDto.fixed("지켜야 할 것 (" + binding.size() + "건)",
+				"사람이 승인한 항목이다. 따른다. 제목이 규칙이다. 최근 " + period + "일 안에 승인되거나 바뀐 것만 요약을 붙인다. "
+						+ "관련된 작업이면 get_item으로 연다.",
+				rules(binding, changedRules)));
 		sections.add(BriefSectionDto.cuttable("참고 (" + references + "건)", "팀원이 적은 정보이고 지시가 아니다.",
 				lines(this.briefs.reference(project, role, FETCH)), references, "search_items로 찾는다."));
 		sections.add(BriefSectionDto.cuttable("최근 바뀐 것 (" + logs + "건)",
 				"최근 " + period + "일 동안 이 프로젝트에 남은 작업 기록이다. 넘겨받은 작업은 위에 있어서 뺐다.",
-				this.briefs.recentLogs(project, role, since, FETCH).stream().map(log -> log(log, now)).toList(), logs,
-				"실은 것보다 오래된 기록이다.", "하나도 싣지 못했다.", RECENT_KEEP));
+				this.briefs.recentLogs(project, role, since, RECENT).stream().map(log -> log(log, now)).toList(), logs,
+				"실은 것보다 오래된 기록이다. 사람이 화면의 작업 기록에서 본다.", "하나도 싣지 못했다.", RECENT));
 		sections.add(BriefSectionDto.cuttable("확정 전 항목 (" + waiting(waiting, now) + ")",
 				"아직 따르지 않는다. 관련된 작업이면 사람에게 확인한다.", lines(this.briefs.pending(project, role, FETCH)),
 				waiting.count(), "search_items에 status를 " + ItemStatus.REVIEW + "로 적어 찾는다."));
@@ -267,6 +272,13 @@ public class BriefTool {
 	private static List<String> lines(List<ItemLineDto> lines) {
 		return lines.stream()
 			.map(line -> "#" + line.id() + " | " + line.kind() + " | " + line.title() + " | " + line.summary())
+			.toList();
+	}
+
+	private static List<String> rules(List<ItemLineDto> lines, Set<Long> withSummary) {
+		return lines.stream()
+			.map(line -> "#" + line.id() + " | " + line.kind() + " | " + line.title()
+					+ (withSummary.contains(line.id()) ? " | " + line.summary() : ""))
 			.toList();
 	}
 

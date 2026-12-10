@@ -1,0 +1,12 @@
+# Grafana가 읽는 곳. 대시보드와 알림 규칙이 uid(prometheus)로 가리킨다.
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    uid: prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false
+    jsonData:
+      timeInterval: 30s

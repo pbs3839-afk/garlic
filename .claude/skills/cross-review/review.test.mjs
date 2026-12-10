@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { AGY_ARG_LIMIT, AGY_NOTE, CLAUDE_EFFORT, CLAUDE_MODEL, CLAUDE_NO_HOOKS, CLAUDE_NO_MCP, CLAUDE_READ_TOOLS, CODEX_GARLIC_OFF, DIFF_LIMIT, MARKER, PROMPT, failureReason, isReview, parseArgs, report, reviewers, run, sameHead, trimDiff, withDeletedFiles, withoutParentSession } from './review.mjs';
+import { AGY_ARG_LIMIT, AGY_NOTE, CLAUDE_EFFORT, CLAUDE_MODEL, CLAUDE_NO_HOOKS, CLAUDE_NO_MCP, CLAUDE_READ_TOOLS, CODEX_GARLIC_OFF, DIFF_LIMIT, GROK_MODEL, GROK_SWITCH, MARKER, PROMPT, failureReason, grokFinalText, grokOff, isReview, parseArgs, refreshBase, report, reviewers, run, sameHead, trimDiff, withDeletedFiles, withoutParentSession } from './review.mjs';
 
 test('옵션을 읽고 모르는 옵션이나 값 없는 옵션은 거절한다', () => {
   assert.deepEqual(parseArgs([]), { pr: null, base: null, post: true });
@@ -54,8 +54,8 @@ test('없는 프로그램은 깔려 있지 않다고 알린다', async () => {
   assert.match(failureReason(absent.output), /깔려 있지 않다/);
 });
 
-test('세 리뷰어는 같은 질문을 받고 읽기 전용으로만 돈다', () => {
-  const [gemini, codex, claude] = reviewers('diff 본문', '/tmp/out.md');
+test('네 리뷰어는 같은 질문을 받고 읽기 전용으로만 돈다', () => {
+  const [gemini, codex, grok, claude] = reviewers('diff 본문', '/tmp/out.md');
   assert.equal(claude.command, 'claude');
   assert.equal(claude.input, codex.input);
   assert.equal(gemini.command, 'agy');
@@ -65,11 +65,92 @@ test('세 리뷰어는 같은 질문을 받고 읽기 전용으로만 돈다', (
   assert.ok(codex.args.includes('read-only'));
   assert.ok(codex.input.startsWith(PROMPT));
   assert.ok(codex.input.endsWith('diff 본문'));
-  assert.ok(![...gemini.args, ...codex.args, ...claude.args].some((arg) => /yolo|danger|full-access|--trust|bypass|acceptEdits/.test(arg)));
+  assert.ok(![...gemini.args, ...codex.args, ...grok.args, ...claude.args].some((arg) => /yolo|danger|full-access|--trust|bypass|acceptEdits|always-approve/.test(arg)));
+});
+
+test('Grok은 같은 질문을 인자로 받고 읽기 도구만 쓰며, MCP·훅·에이전트 지침 없이 돈다', () => {
+  const [gemini, , grok] = reviewers('diff 본문', '/tmp/out.md', '/tmp/grok-copy');
+  assert.equal(grok.command, 'grok');
+  assert.equal(grok.cwd, '/tmp/grok-copy');
+  assert.equal(grok.vendor, 'xai');
+  assert.deepEqual(grok.args.slice(0, 2), ['-p', gemini.args[1]]);
+  const after = (flag, value) => grok.args.some((arg, i) => arg === flag && grok.args[i + 1] === value);
+  assert.ok(after('--sandbox', 'read-only'));
+  assert.ok(after('--model', GROK_MODEL));
+  assert.match(GROK_MODEL, /^grok-/);
+  for (const tool of ['Edit', 'Bash', 'MCPTool', 'WebFetch', 'WebSearch']) assert.ok(after('--deny', tool), tool);
+  assert.ok(after('--tools', 'read_file,grep,glob,list_dir'));
+  assert.ok(after('--disallowed-tools', 'search_tool,use_tool'));
+  for (const flag of ['--disable-web-search', '--no-subagents', '--no-memory', '--no-auto-update']) assert.ok(grok.args.includes(flag), flag);
+  for (const name of ['GROK_CLAUDE_MCPS_ENABLED', 'GROK_CURSOR_MCPS_ENABLED', 'GROK_CLAUDE_HOOKS_ENABLED', 'GROK_CURSOR_HOOKS_ENABLED', 'GROK_CLAUDE_AGENTS_ENABLED', 'GROK_CLAUDE_SKILLS_ENABLED', 'GROK_CLAUDE_RULES_ENABLED', 'GROK_CURSOR_AGENTS_ENABLED', 'GROK_CURSOR_SKILLS_ENABLED', 'GROK_CURSOR_RULES_ENABLED', 'GROK_WRITE_FILE', 'GROK_SUBAGENTS']) assert.equal(grok.env[name], '0', name);
+
+  const long = reviewers('가'.repeat(400_000), '/tmp/out.md')[2];
+  assert.match(long.skip, /grok은 프롬프트를 인자로 받고/);
+});
+
+test('Grok은 깔려 있고 사람이 켰을 때만 돌고, 아니면 깔려 있지 않은 것과 같이 건너뛴다', () => {
+  const [, , grok] = reviewers('diff 본문', '/tmp/out.md');
+  const skipped = (skip) => ({ name: grok.name, vendor: grok.vendor, ok: false, output: skip });
+  assert.equal(grokOff({ [GROK_SWITCH]: '1' }, true), undefined);
+  for (const [env, installed] of [[{}, true], [{ [GROK_SWITCH]: '1' }, false], [{ [GROK_SWITCH]: 'true' }, true]]) {
+    const skip = grokOff(env, installed);
+    assert.ok(skip);
+    assert.match(failureReason(skip, 'xai'), /깔려 있지 않거나 꺼져 있어 건너뛰었다/);
+    assert.match(report({ head: 'abc123', cut: false, results: [skipped(skip)] }), new RegExp(GROK_SWITCH));
+  }
+});
+
+test('Grok의 답은 마지막 도구 호출 뒤의 글만 쓴다', () => {
+  const events = [
+    { type: 'text', data: '코드를 읽겠습니다.' },
+    { type: 'tool_call', toolName: 'read_file' },
+    { type: 'text', data: '확인합니다.' },
+    { type: 'tool_call', toolName: 'grep' },
+    { type: 'thought', data: '생각' },
+    { type: 'text', data: '[보통] a.mjs:1 - 지적' },
+    { type: 'text', data: '\n[낮음] b.mjs:2 - 지적' },
+    { type: 'end', stopReason: 'end_turn' },
+  ];
+  const answer = grokFinalText(`${events.map((event) => JSON.stringify(event)).join('\n')}\n깨진 줄`);
+  assert.equal(answer, '[보통] a.mjs:1 - 지적\n[낮음] b.mjs:2 - 지적');
+  assert.ok(isReview(answer));
+  assert.equal(grokFinalText('json이 아닌 출력'), '');
+  assert.equal(grokFinalText('null\n3\n"글"'), '');
+
+  const withError = [{ type: 'error', message: '도구 거절' }, { type: 'tool_call' }, { type: 'text', data: '지적 없음' }].map((event) => JSON.stringify(event)).join('\n');
+  assert.equal(grokFinalText(withError), '지적 없음');
+  assert.equal(grokFinalText(withError, true), '도구 거절\n지적 없음');
+  assert.equal(grokFinalText('Error: Not signed in', true), 'Error: Not signed in');
+});
+
+test('run은 리뷰어의 cwd에서 프로그램을 돌린다', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'review-cwd-'));
+  const result = await run({ name: 'pwd', vendor: 'xai', command: 'pwd', args: [], input: '', cwd: dir });
+  assert.equal(result.ok, true);
+  assert.equal(realpathSync(result.output.trim()), realpathSync(dir));
+});
+
+test('Grok이 깔려 있지 않으면 건너뛰고, 한도 예외 판정에서도 빼며, 리뷰하면 머지 조건에 센다', () => {
+  const [gemini, codex, grok, claude] = reviewers('diff 본문', '/tmp/out.md');
+  const result = (reviewer, ok, output) => ({ name: reviewer.name, vendor: reviewer.vendor, ok, output });
+  const geminiQuota = result(gemini, false, 'error: Individual quota reached. Resets in 116h.');
+  const codexQuota = result(codex, false, 'ERROR: You’ve hit your usage limit. Upgrade to Plus to continue using Codex');
+  const claudeOk = result(claude, true, '지적 없음');
+
+  const absent = report({ head: 'abc123', cut: false, results: [geminiQuota, codexQuota, result(grok, false, 'spawn grok ENOENT'), claudeOk] });
+  assert.match(absent, /ok=1 -->/);
+  assert.match(absent, /grok이 깔려 있지 않거나 꺼져 있어 건너뛰었다/);
+
+  const grokBroken = report({ head: 'abc123', cut: false, results: [geminiQuota, codexQuota, result(grok, false, 'error: not logged in'), claudeOk] });
+  assert.match(grokBroken, /ok=0 -->/);
+
+  const grokReviewed = report({ head: 'abc123', cut: false, results: [geminiQuota, codexQuota, result(grok, true, '지적 없음'), claudeOk] });
+  assert.match(grokReviewed, /ok=1 -->/);
+  assert.doesNotMatch(grokReviewed, /한도 예외:/);
 });
 
 test('Claude는 읽기 도구만 쓰고, 훅과 Garlic 도구 없이 xhigh로 돈다', () => {
-  const [, , claude] = reviewers('diff 본문', '/tmp/out.md');
+  const [, , , claude] = reviewers('diff 본문', '/tmp/out.md');
   const after = (flag, value) => claude.args.some((arg, i) => arg === flag && claude.args[i + 1] === value);
   assert.ok(after('--tools', CLAUDE_READ_TOOLS));
   assert.deepEqual(CLAUDE_READ_TOOLS.split(','), ['Read', 'Grep', 'Glob']);
@@ -91,7 +172,7 @@ test('Claude는 읽기 도구만 쓰고, 훅과 Garlic 도구 없이 xhigh로 �
 });
 
 test('Claude의 리뷰는 머지 조건(ok)에 세지 않고, 그것만 성공하면 이유를 적는다', () => {
-  const [gemini, codex, claude] = reviewers('diff 본문', '/tmp/out.md');
+  const [gemini, codex, grok, claude] = reviewers('diff 본문', '/tmp/out.md');
   const result = (reviewer, ok, output) => ({ name: reviewer.name, vendor: reviewer.vendor, ok, output });
   const alone = report({ head: 'abc123', cut: false, results: [
     result(gemini, false, 'Error: authentication required'),
@@ -108,6 +189,45 @@ test('Claude의 리뷰는 머지 조건(ok)에 세지 않고, 그것만 성공�
   ] });
   assert.match(all, /ok=2 -->/);
   assert.doesNotMatch(all, /덧붙이는 리뷰/);
+});
+
+test('다른 회사 리뷰어가 모두 한도로만 실패하면 Claude 리뷰를 머지 조건에 센다', () => {
+  const [gemini, codex, grok, claude] = reviewers('diff 본문', '/tmp/out.md');
+  const result = (reviewer, ok, output) => ({ name: reviewer.name, vendor: reviewer.vendor, ok, output });
+  const geminiQuota = result(gemini, false, 'error: Individual quota reached. Resets in 116h.\nAGY_ERROR: {"status":"RESOURCE_EXHAUSTED"}');
+  const codexQuota = result(codex, false, 'ERROR: You’ve hit your usage limit. Upgrade to Plus to continue using Codex');
+  const both = report({ head: 'abc123', cut: false, results: [geminiQuota, codexQuota, result(claude, true, '지적 없음')] });
+  assert.match(both, /ok=1 -->/);
+  assert.match(both, /한도 예외/);
+
+  const oneOther = report({ head: 'abc123', cut: false, results: [geminiQuota, result(codex, false, 'command not found'), result(claude, true, '지적 없음')] });
+  assert.match(oneOther, /ok=0 -->/);
+  assert.doesNotMatch(oneOther, /한도 예외:/);
+
+  const claudeFailed = report({ head: 'abc123', cut: false, results: [geminiQuota, codexQuota, result(claude, true, '역할을 알려 주세요.')] });
+  assert.match(claudeFailed, /ok=0 -->/);
+
+  const cut = report({ head: 'abc123', cut: true, results: [geminiQuota, codexQuota, result(claude, true, '지적 없음')] });
+  assert.match(cut, /ok=0 -->/);
+});
+
+test('한도 판정은 실패 출력의 끝줄에 찍힌 그 리뷰어의 한도 문장만 본다', () => {
+  const [gemini, codex, grok, claude] = reviewers('diff 본문', '/tmp/out.md');
+  const result = (reviewer, ok, output) => ({ name: reviewer.name, vendor: reviewer.vendor, ok, output });
+  const claudeOk = result(claude, true, '지적 없음');
+  const geminiQuota = result(gemini, false, 'error: Individual quota reached. Resets in 116h.');
+  const quotedInDiff = result(codex, false, `+  openai: /^ERROR: You.ve hit your usage limit/,\n+ RESOURCE_EXHAUSTED quota reached\n${'diff 줄\n'.repeat(10)}ERROR: stream disconnected before completion`);
+  assert.match(report({ head: 'abc123', cut: false, results: [geminiQuota, quotedInDiff, claudeOk] }), /ok=0 -->/);
+
+  const geminiSkipped = result(gemini, false, '질문과 diff가 900000바이트를 넘어 명령 인자로 넘기지 않았다.');
+  const codexQuota = result(codex, false, 'ERROR: You’ve hit your usage limit. Upgrade to Plus to continue using Codex');
+  assert.match(report({ head: 'abc123', cut: false, results: [geminiSkipped, codexQuota, claudeOk] }), /ok=0 -->/);
+
+  const geminiRateLimited = result(gemini, false, 'AGY_ERROR: {"status":"RESOURCE_EXHAUSTED","error_code":429}');
+  assert.match(report({ head: 'abc123', cut: false, results: [geminiRateLimited, codexQuota, claudeOk] }), /ok=0 -->/);
+
+  const codexWithOtherVendorText = result(codex, false, 'error: Individual quota reached. Resets in 1h.');
+  assert.match(report({ head: 'abc123', cut: false, results: [geminiQuota, codexWithOtherVendorText, claudeOk] }), /ok=0 -->/);
 });
 
 test('Codex는 저장소 지침(AGENTS.md), 훅, Garlic 도구 없이 돈다', () => {
@@ -226,4 +346,19 @@ test('Gemini에 넘길 인자가 macOS 한도에 닿을 만큼 길면 돌리지 
   const result = await run(gemini);
   assert.equal(result.ok, false);
   assert.match(result.output, /명령 인자로 넘기지 않았다/);
+});
+
+test('origin/ 기준은 diff 전에 받아 오고, 받지 못하면 경고만 한다', () => {
+  const calls = [];
+  const ok = (cmd, args) => {
+    calls.push([cmd, ...args]);
+    return { status: 0, stderr: '' };
+  };
+  assert.equal(refreshBase('origin/main', ok), null);
+  assert.deepEqual(calls, [['git', 'fetch', '--quiet', 'origin', 'main']]);
+  assert.equal(refreshBase('main', ok), null);
+  assert.equal(refreshBase('abc1234', ok), null);
+  assert.equal(calls.length, 1);
+  const warning = refreshBase('origin/release/1', () => ({ status: 128, stderr: 'fatal: 연결 실패\n' }));
+  assert.match(warning, /origin\/release\/1를 받아 오지 못해 이 컴퓨터에 있는 origin\/release\/1와 견준다.*fatal: 연결 실패$/);
 });

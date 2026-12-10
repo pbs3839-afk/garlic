@@ -8,7 +8,7 @@ lock="${GARLIC_LOCK_DIR:-$HOME/garlic-deploy.lock}"
 unpacked="${GARLIC_UNPACK_DIR:-$HOME/garlic-new}"
 previous="${GARLIC_PREVIOUS_DIR:-$HOME/garlic-prev}"
 start_wait="${GARLIC_START_WAIT:-180}"
-settings=(compose.yaml Dockerfile .dockerignore mysql-init.sh db_accounts.sql backup.sh restore.sh env.example)
+settings=(compose.yaml Dockerfile .dockerignore mysql-init.sh db_accounts.sql backup.sh status.sh restore.sh env.example)
 
 step() {
 	printf '\n== %s\n' "$*"
@@ -89,6 +89,10 @@ update() {
 	for file in "${settings[@]}"; do
 		cmp -s "$new/$file" "$live/$file" || changed+=("$file")
 	done
+	# 모니터링 설정(Prometheus 규칙, 알림, 대시보드)은 폴더째 비교한다. 바뀌면 사람이 docs/deploy.md 순서대로 옮기고 다시 띄운다.
+	if [ -e "$new/monitoring" ] || [ -e "$live/monitoring" ]; then
+		diff -rq "$new/monitoring" "$live/monitoring" >/dev/null 2>&1 || changed+=("monitoring/")
+	fi
 	if [ "${#changed[@]}" -gt 0 ]; then
 		stop "설정 파일이 바뀌었다: ${changed[*]}. 이런 판은 자동으로 올리지 않는다. docs/deploy.md 에 이 판의 순서가 있는지 본다. 아무것도 바꾸지 않았다."
 	fi

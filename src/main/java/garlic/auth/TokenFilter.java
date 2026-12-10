@@ -25,6 +25,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 @Component
@@ -37,6 +39,9 @@ public class TokenFilter extends OncePerRequestFilter {
 	private static final String BEARER = "Bearer ";
 
 	private static final int TOKEN_MAX = 200;
+
+	/** 쓴 때(last_used_at)를 다시 적는 간격. MemberRepository.touch, AgentLoginRepository.touch와 같다. */
+	private static final long TOUCH_EVERY = 60_000L;
 
 	private static final Logger log = LoggerFactory.getLogger(TokenFilter.class);
 
@@ -56,8 +61,11 @@ public class TokenFilter extends OncePerRequestFilter {
 
 	private final Clock clock;
 
+	private final TransactionTemplate reads;
+
 	public TokenFilter(TokenRegistry tokens, TokenAttempts attempts, SharedSources shared, MemberRepository members,
-			AgentLoginRepository agentLogins, ProjectRepository projects, LoginSettings settings, Clock clock) {
+			AgentLoginRepository agentLogins, ProjectRepository projects, LoginSettings settings, Clock clock,
+			PlatformTransactionManager transactions) {
 		this.tokens = tokens;
 		this.attempts = attempts;
 		this.shared = shared;
@@ -66,6 +74,13 @@ public class TokenFilter extends OncePerRequestFilter {
 		this.projects = projects;
 		this.settings = settings;
 		this.clock = clock;
+		// 토큰 찾기와 프로젝트가 열렸는지 보기를 트랜잭션 하나로 묶는다. 요청마다 부르는 곳이라 트랜잭션을 나누면
+		// 트랜잭션마다 붙는 문장(SET autocommit, COMMIT)이 그만큼 늘어난다(docs/load-test.md).
+		this.reads = new TransactionTemplate(transactions);
+		this.reads.setReadOnly(true);
+	}
+
+	private record Lookup<T>(T found, boolean open) {
 	}
 
 	@Override
@@ -120,13 +135,20 @@ public class TokenFilter extends OncePerRequestFilter {
 			byAgentLogin(request, response, chain, project, rest, token, counted ? source : null);
 			return;
 		}
-		TokenRegistry.Found found = (token.length() > TOKEN_MAX) ? new TokenRegistry.Found(Optional.empty(), false)
-				: this.tokens.find(project, token);
+		Lookup<TokenRegistry.Found> lookup = (token.length() > TOKEN_MAX)
+				? new Lookup<>(new TokenRegistry.Found(Optional.empty(), false), false)
+				: this.reads.execute(tx -> {
+					TokenRegistry.Found registered = this.tokens.find(project, token);
+					return new Lookup<>(registered, registered.member().isPresent() && this.projects.open(project));
+				});
+		TokenRegistry.Found found = lookup.found();
 		Optional<TokenHolderDto> member = found.member();
 		if (member.isEmpty() && !found.elsewhere()) {
 			response.setHeader(HttpHeaders.WWW_AUTHENTICATE, challenge(request, project, "invalid_token"));
 			refused(request, "token_invalid");
-			if (counted && this.attempts.failed(source)) {
+			// 폐기된 토큰처럼 서버가 아는 값은 세지 않는다. 로그인 토큰의 knownAccess와 같은 기준이다.
+			boolean known = token.length() <= TOKEN_MAX && this.tokens.known(token);
+			if (counted && !known && this.attempts.failed(source)) {
 				log.warn("토큰을 여러 번 틀린 곳을 막기 시작: 보낸 곳={}", source);
 			}
 			reject(response, HttpServletResponse.SC_UNAUTHORIZED, "token_invalid",
@@ -140,16 +162,17 @@ public class TokenFilter extends OncePerRequestFilter {
 			return;
 		}
 
-		if (closed(request, response, project)) {
+		if (closed(request, response, project, lookup.open())) {
 			return;
 		}
 		request.setAttribute(Caller.KEY, new Caller(member.get().name(), project));
-		touch(member.get().id());
+		touch(member.get());
 		chain.doFilter(request, response);
 	}
 
-	private boolean closed(HttpServletRequest request, HttpServletResponse response, String project) throws IOException {
-		if (this.projects.open(project)) {
+	private boolean closed(HttpServletRequest request, HttpServletResponse response, String project, boolean open)
+			throws IOException {
+		if (open) {
 			return false;
 		}
 		refused(request, "project_closed");
@@ -160,8 +183,14 @@ public class TokenFilter extends OncePerRequestFilter {
 
 	private void byAgentLogin(HttpServletRequest request, HttpServletResponse response, FilterChain chain,
 			String project, String rest, String token, String source) throws IOException, ServletException {
-		Optional<LiveAgentLoginDto> live =(token.length() > TOKEN_MAX) ? Optional.empty()
-				: this.agentLogins.findByAccess(Tokens.hash(token), this.clock.millis());
+		long now = this.clock.millis();
+		Lookup<Optional<LiveAgentLoginDto>> lookup = (token.length() > TOKEN_MAX) ? new Lookup<>(Optional.empty(), false)
+				: this.reads.execute(tx -> {
+					Optional<LiveAgentLoginDto> found = this.agentLogins.findByAccess(Tokens.hash(token), now);
+					return new Lookup<>(found,
+							found.filter(login -> login.project().equals(project)).isPresent() && this.projects.open(project));
+				});
+		Optional<LiveAgentLoginDto> live = lookup.found();
 		if (live.isEmpty()) {
 			response.setHeader(HttpHeaders.WWW_AUTHENTICATE, challenge(request, project, "invalid_token"));
 			refused(request, "login_token_invalid");
@@ -185,18 +214,20 @@ public class TokenFilter extends OncePerRequestFilter {
 					+ "\", resource_metadata=\"" + OAuthRules.resourceMetadata(this.settings.origin(request), project) + "\"");
 			refused(request, "insufficient_scope");
 			reject(response, HttpServletResponse.SC_FORBIDDEN, "insufficient_scope",
-					"이 토큰은 파일 수정 전 훅의 경로 확인만 열 수 있어요. MCP는 에이전트에서 /mcp로 로그인해 붙여 주세요.");
+					"이 토큰은 훅의 경로 확인과 프로젝트 소식만 열 수 있어요. MCP는 에이전트에서 /mcp로 로그인해 붙여 주세요.");
 			return;
 		}
-		if (closed(request, response, project)) {
+		if (closed(request, response, project, lookup.open())) {
 			return;
 		}
 		request.setAttribute(Caller.KEY, new Caller(live.get().name(), project));
-		try {
-			this.agentLogins.touch(live.get().id(), this.clock.millis());
-		}
-		catch (RuntimeException e) {
-			log.warn("로그인 토큰을 쓴 때를 적지 못했다: {}", e.getClass().getSimpleName());
+		if (due(live.get().lastUsedAt(), now)) {
+			try {
+				this.agentLogins.touch(live.get().id(), now);
+			}
+			catch (RuntimeException e) {
+				log.warn("로그인 토큰을 쓴 때를 적지 못했다: {}", e.getClass().getSimpleName());
+			}
 		}
 		chain.doFilter(request, response);
 	}
@@ -207,9 +238,18 @@ public class TokenFilter extends OncePerRequestFilter {
 				+ ((error == null) ? "" : ", error=\"" + error + "\"");
 	}
 
-	private void touch(long memberId) {
+	/** 쓴 때를 적은 지 1분이 지났을 때만 DB에 적는다. 적을 것이 없는 UPDATE도 문장과 트랜잭션을 하나 쓴다. */
+	private static boolean due(Long lastUsedAt, long now) {
+		return lastUsedAt == null || lastUsedAt < now - TOUCH_EVERY;
+	}
+
+	private void touch(TokenHolderDto member) {
+		long now = this.clock.millis();
+		if (!due(member.lastUsedAt(), now)) {
+			return;
+		}
 		try {
-			this.members.touch(memberId, this.clock.millis());
+			this.members.touch(member.id(), now);
 		}
 		catch (RuntimeException e) {
 			log.warn("토큰을 쓴 때를 적지 못했다: {}", e.getClass().getSimpleName());

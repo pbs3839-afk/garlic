@@ -1,14 +1,14 @@
 // claim-check 훅의 시험. `node --test plugin/hooks/claim-check.test.mjs` 로 돌린다. 서버 없이 돈다. 가짜 fetch가 서버의 답을 흉내 낸다.
 
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-import { checkUrl, decide, locate, refuseToSend, SERVER_SAID } from './claim-check.mjs';
+import { checkUrl, decide, firstNotice, locate, refuseToSend, SERVER_SAID } from './claim-check.mjs';
 
 const HOOK = fileURLToPath(new URL('./claim-check.mjs', import.meta.url));
 
@@ -52,16 +52,17 @@ function server(status, body) {
   return { calls, fetchFn };
 }
 
-function edit(file, tool = 'Edit') {
-  return { hook_event_name: 'PreToolUse', tool_name: tool, cwd: repo, tool_input: { file_path: file } };
+function edit(file, tool = 'Edit', session) {
+  return { hook_event_name: 'PreToolUse', tool_name: tool, cwd: repo, session_id: session, tool_input: { file_path: file } };
 }
+
+const OUTSIDE = /은 작업 중 표시 밖이다\. claim_area로 고칠 영역/;
 
 test('경로는 저장소 루트 기준으로 바꾸고 브랜치는 git에서 읽는다', async () => {
   const { calls, fetchFn } = server(200, { result: 'free', message: '살아 있는 표시가 없는 곳이다.', claim: null });
 
-  const output = await decide(edit(path.join(repo, 'src', 'server', 'auth.ts')), ENV, fetchFn);
+  await decide(edit(path.join(repo, 'src', 'server', 'auth.ts')), ENV, fetchFn);
 
-  assert.equal(output, null);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, 'http://localhost:1/p/game/claims/check');
   assert.equal(calls[0].headers.Authorization, 'Bearer test-token-kim');
@@ -142,7 +143,7 @@ test('토큰은 내가 정해 둔 서버나 내 컴퓨터의 서버로만 보낸
     GARLIC_SERVER: 'https://garlic.example.com/',
   });
   assert.equal(mine.calls.length, 1);
-  assert.equal(mine.output, null);
+  assert.match(mine.output.hookSpecificOutput.additionalContext, OUTSIDE);
 
   // 저장소의 주소가 누가 바꿔 놓은 다른 서버면 보내지 않는다.
   const other = await sent({
@@ -198,6 +199,90 @@ test('내 표시 안이면 통과하고, 내 표시가 만료된 곳이면 통�
   const output = await decide(edit(path.join(repo, 'src', 'server', 'auth.ts')), ENV, expired.fetchFn);
 
   assert.deepEqual(output, { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: `${message} ${SERVER_SAID}` } });
+});
+
+test('표시 밖(free)이면 통과시키고 claim_area로 영역을 먼저 등록하라고 에이전트에게 알린다', async () => {
+  const { fetchFn } = server(200, { result: 'free', message: '살아 있는 표시가 없는 곳이다.', claim: null });
+
+  const output = await decide(edit(path.join(repo, 'src', 'server', 'auth.ts'), 'Edit', 'session-free'), ENV, fetchFn);
+
+  assert.deepEqual(Object.keys(output), ['hookSpecificOutput']);
+  assert.equal(output.hookSpecificOutput.hookEventName, 'PreToolUse');
+  assert.equal(output.hookSpecificOutput.permissionDecision, undefined);
+  assert.equal(
+    output.hookSpecificOutput.additionalContext,
+    '이 파일(src/server/auth.ts)은 작업 중 표시 밖이다. claim_area로 고칠 영역(예: src/server)을 먼저 등록한다. 다른 표시와 겹쳐 거절되면 이 파일 경로만 등록한다. 등록하지 않은 작업은 팀의 "지금 고치는 곳"에 나오지 않는다. 수정은 막지 않았고, 이 세션에서 이 영역은 다시 알리지 않는다.',
+  );
+});
+
+test('표시 밖 알림은 세션마다 영역마다 한 번이고, 세션 번호가 없으면 매번 알린다', async () => {
+  const { fetchFn } = server(200, { result: 'free' });
+  const ask = (file, session) => decide(edit(path.join(repo, ...file.split('/')), 'Edit', session), ENV, fetchFn);
+
+  assert.match((await ask('src/server/auth.ts', 'session-a')).hookSpecificOutput.additionalContext, OUTSIDE);
+  // 같은 세션, 같은 영역이면 다른 파일이어도 다시 알리지 않는다.
+  assert.equal(await ask('src/server/auth.ts', 'session-a'), null);
+  assert.equal(await ask('src/server/login.ts', 'session-a'), null);
+  // 영역은 고친 파일이 든 폴더라서, 아래 폴더나 다른 폴더는 한 번 더 알린다.
+  assert.match((await ask('src/server/login/new.ts', 'session-a')).hookSpecificOutput.additionalContext, /\(예: src\/server\/login\)/);
+  assert.match((await ask('web/src/Page.tsx', 'session-a')).hookSpecificOutput.additionalContext, /\(예: web\/src\)/);
+  assert.equal(await ask('web/src/Other.tsx', 'session-a'), null);
+  // 최상위 폴더 바로 아래 파일은 파일 자체를 영역으로 권한다.
+  assert.match((await ask('docs/guide.md', 'session-a')).hookSpecificOutput.additionalContext, /\(예: docs\/guide\.md\)/);
+  // 다른 세션은 처음부터 다시 알린다.
+  assert.match((await ask('src/server/auth.ts', 'session-b')).hookSpecificOutput.additionalContext, OUTSIDE);
+  // 세션 번호가 없으면 적어 둘 곳이 없어 매번 알린다.
+  assert.match((await ask('src/server/auth.ts', undefined)).hookSpecificOutput.additionalContext, OUTSIDE);
+  assert.match((await ask('src/server/auth.ts', undefined)).hookSpecificOutput.additionalContext, OUTSIDE);
+  // claim_area가 잡지 못하는 최상위 파일은 알리지 않는다.
+  assert.equal(await ask('README.md', 'session-c'), null);
+
+  // 알린 영역은 홈 폴더의 ~/.garlic/notices에 세션 번호를 감춘 이름으로 적는다.
+  const dir = path.join(home, '.garlic', 'notices');
+  const names = fs.readdirSync(dir);
+  assert.ok(names.every((name) => /^[0-9a-f]{32}$/.test(name)), names.join(', '));
+  assert.ok(!names.some((name) => name.includes('session')));
+});
+
+test('알린 영역을 적은 파일은 하루 넘게 되면 지운다', () => {
+  const env = { HOME: home };
+  assert.equal(firstNotice(env, 'session-old', repo, 'src/server'), true);
+  const dir = path.join(home, '.garlic', 'notices');
+  const old = fs.readdirSync(dir).map((name) => path.join(dir, name));
+  const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+  for (const file of old) {
+    fs.utimesSync(file, twoDaysAgo, twoDaysAgo);
+  }
+
+  assert.equal(firstNotice(env, 'session-new', repo, 'src/server'), true);
+  assert.ok(old.every((file) => !fs.existsSync(file)));
+  assert.equal(firstNotice(env, 'session-new', repo, 'src/server'), false);
+});
+
+test('따로 도는 훅 프로세스가 같은 영역을 동시에 물어도 한 번만 알린다', async () => {
+  const script = `import(${JSON.stringify(pathToFileURL(HOOK).href)}).then((m) => process.stdout.write(String(m.firstNotice(process.env, 'session-race', ${JSON.stringify(repo)}, 'src/server'))))`;
+  const run = () =>
+    new Promise((resolve, reject) => {
+      execFile('node', ['--input-type=module', '-e', script], { env: { ...process.env, HOME: home } }, (error, stdout) =>
+        error ? reject(error) : resolve(stdout),
+      );
+    });
+
+  const answers = await Promise.all(Array.from({ length: 8 }, run));
+
+  assert.deepEqual(answers.sort(), ['false', 'false', 'false', 'false', 'false', 'false', 'false', 'true']);
+});
+
+test('알린 영역을 적지 못하면 다음에도 알린다', () => {
+  const broken = fs.mkdtempSync(path.join(os.tmpdir(), 'garlic-hook-broken-home-'));
+  try {
+    fs.mkdirSync(path.join(broken, '.garlic'));
+    fs.writeFileSync(path.join(broken, '.garlic', 'notices'), '폴더가 아닌 파일');
+    assert.equal(firstNotice({ HOME: broken }, 'session-x', repo, 'src/server'), true);
+    assert.equal(firstNotice({ HOME: broken }, 'session-x', repo, 'src/server'), true);
+  } finally {
+    fs.rmSync(broken, { recursive: true, force: true });
+  }
 });
 
 test('서버에 닿지 않거나 서버가 거절하면 통과시키고 경고를 남긴다', async () => {

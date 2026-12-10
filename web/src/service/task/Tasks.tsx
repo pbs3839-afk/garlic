@@ -183,6 +183,7 @@ export function Tasks({ project }: { project: ProjectDetail }) {
           }}
         />
       )}
+      {list.error && data && <LoadError message={list.error} onRetry={list.reload} />}
       {list.loading && !data ? (
         <Skeleton label="할 일을 불러오는 중이에요" />
       ) : list.error && !data ? (

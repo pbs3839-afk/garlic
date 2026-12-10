@@ -4,6 +4,7 @@ import garlic.common.Rejection;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.text.Normalizer;
 import java.util.Arrays;
 import java.util.List;
 
@@ -18,6 +19,13 @@ class ClaimPathRulesTest {
 		assertThat(ClaimRules.areas(Arrays.asList(" src/server/auth ", "", null, "src/server/auth", "web/src/login"),
 				"areas"))
 			.containsExactly("src/server/auth", "web/src/login");
+	}
+
+	@Test
+	void 영역은_유니코드_NFC로_맞춘다() {
+		String decomposed = Normalizer.normalize("docs/설계", Normalizer.Form.NFD);
+		assertThat(ClaimRules.areas(List.of(decomposed, "docs/설계"), "areas")).containsExactly("docs/설계");
+		assertThat(ClaimRules.normalize(decomposed)).isEqualTo("docs/설계");
 	}
 
 	@Test

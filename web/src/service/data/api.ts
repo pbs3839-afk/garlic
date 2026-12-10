@@ -37,6 +37,7 @@ export interface ProjectSummary {
   spaceId: string | null;
   myRole: ProjectRole;
   closed: boolean;
+  /** 가짜 구현만 채운다. 서버의 ProjectSummaryResponse에는 없어서 화면은 쓰지 않는다. */
   waiting?: number;
 }
 
