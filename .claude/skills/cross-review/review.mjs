@@ -17,7 +17,6 @@ export const CLAUDE_READ_TOOLS = 'Read,Grep,Glob';
 export const CLAUDE_NO_MCP = '{"mcpServers":{}}';
 export const CLAUDE_NO_HOOKS = '{"disableAllHooks":true}';
 const TIMEOUT_MS = 15 * 60 * 1000;
-// Grok은 diff가 크면(PR 16, 약 150KB) 생각 깊이 medium으로도 15분을 넘긴다. 깊이를 낮추는 대신 기다리는 시간을 늘린다.
 export const GROK_TIMEOUT_MS = 40 * 60 * 1000;
 
 export const NO_FINDINGS = '지적 없음';
