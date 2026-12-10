@@ -507,7 +507,7 @@ cd ~/garlic-deploy && env -i HOME="$HOME" PATH=/usr/bin:/bin ./status.sh
 deploy/ship.sh
 ```
 
-2. 서버에 접속해 새 설정 파일을 배포 폴더에 놓고, `.env`에 Grafana 비밀번호를 더한다. 비밀번호가 이미 있으면 더하지 않는다.
+2. 서버에 접속해 새 설정 파일을 배포 폴더에 놓고, `.env`에 Grafana 비밀번호를 더한다. 값이 든 비밀번호 줄이 이미 있으면 더하지 않는다. `monitoring/`은 `rsync -a --checksum --delete`로 맞춰서, 폴더가 이미 있어도 새 판과 같아진다.
 
 ```bash
 ssh -i ~/.ssh/garlic-key.pem ubuntu@서버주소
@@ -519,8 +519,8 @@ new=~/garlic-new/garlic-deploy
 cp compose.yaml compose.yaml.prev-monitoring
 cp $new/compose.yaml $new/env.example $new/.dockerignore $new/backup.sh $new/status.sh $new/restore.sh .
 chmod +x backup.sh status.sh restore.sh
-cp -R $new/monitoring .
-grep -q "^GARLIC_GRAFANA_PASSWORD=" .env || echo "GARLIC_GRAFANA_PASSWORD=$(openssl rand -hex 24)" >> .env
+rsync -a --checksum --delete $new/monitoring/ monitoring/
+grep -q "^GARLIC_GRAFANA_PASSWORD=." .env || echo "GARLIC_GRAFANA_PASSWORD=$(openssl rand -hex 24)" >> .env
 ```
 
 3. 서버에서 나와 다시 올린다. 이제 설정 파일이 같아서 끝까지 간다. 새 서버는 관리 포트(8081)에 지표를 연다.
@@ -529,7 +529,7 @@ grep -q "^GARLIC_GRAFANA_PASSWORD=" .env || echo "GARLIC_GRAFANA_PASSWORD=$(open
 deploy/ship.sh
 ```
 
-4. 아래 "서버 지표와 그래프"의 "켜는 순서"를 한다.
+4. 아래 "서버 지표와 그래프"의 "켜는 순서"를 한다. `status.sh`를 이번에 처음 놓은 서버라면 위 "서버가 멈추면 알린다"의 1~5도 한다.
 
 ## 서버 지표와 그래프
 
