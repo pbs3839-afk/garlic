@@ -89,7 +89,8 @@ class ServerAccountTest {
 			.anySatisfy(grant -> assertThat(grant).contains("`item_roles`"))
 			.anySatisfy(grant -> assertThat(grant)
 				.startsWith("GRANT SELECT, INSERT, DELETE ON `" + split.database() + "`.`user_google_accounts` TO "));
-		for (String history : List.of("item_history", "task_history", "project_history")) {
+		for (String history : List.of("item_history", "task_history", "project_history", "skill_searches",
+				"setting_recommendations")) {
 			assertThat(grants).anySatisfy(grant -> assertThat(grant)
 				.startsWith("GRANT SELECT, INSERT ON `" + split.database() + "`.`" + history + "` TO "));
 		}
