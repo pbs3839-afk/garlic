@@ -87,6 +87,10 @@ public class SkillSuggestService {
 					+ "(?:\\.git)?(?:/.*)?",
 			Pattern.CASE_INSENSITIVE);
 
+	/** 바깥 글에서 지우는 글자. 모든 제어 문자(C1 포함), 형식 글자, 줄과 문단 나눔, 변형 선택자, 한글 채움 문자, 태그 모양 글자다. */
+	private static final String INVISIBLE = "[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}\\x{FE00}-\\x{FE0F}\\x{E0100}-\\x{E01EF}"
+			+ "\\x{115F}\\x{1160}\\x{3164}\\x{FFA0}<>`]";
+
 	private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd")
 		.withZone(ZoneId.of("Asia/Seoul"));
 
@@ -371,7 +375,7 @@ public class SkillSuggestService {
 		int repos = 0;
 		for (String line : this.settings.paths(project).repos()) {
 			Matcher matcher = REPO_LINE.matcher(line.strip());
-			if (!matcher.matches()) {
+			if (!matcher.matches() || matcher.group(1).matches("\\.+") || matcher.group(2).matches("\\.+")) {
 				continue;
 			}
 			if (repos >= LANGUAGES_MAX) {
@@ -473,7 +477,7 @@ public class SkillSuggestService {
 		if (value == null) {
 			return "";
 		}
-		String flat = value.replaceAll("[\\p{Cntrl}<>`]", " ").replaceAll("\\s+", " ").strip();
+		String flat = value.replaceAll(INVISIBLE, " ").replaceAll("\\s+", " ").strip();
 		if (flat.codePointCount(0, flat.length()) <= max) {
 			return flat;
 		}
