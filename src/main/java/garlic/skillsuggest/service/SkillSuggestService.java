@@ -147,7 +147,7 @@ public class SkillSuggestService {
 					}
 				}
 			}
-			return new FoundSkills(languages, sent, found.stream().map(filter::described).toList());
+			return new FoundSkills(!words.isEmpty(), languages, sent, found.stream().map(filter::described).toList());
 		});
 	}
 
@@ -183,6 +183,7 @@ public class SkillSuggestService {
 		}
 		return github(() -> {
 			RepoInfo repo = this.github.repo(source.owner(), source.repo())
+				.filter(info -> !info.isPrivate())
 				.orElseThrow(() -> new Rejection("GitHub에 없는 저장소다(" + source.fullName() + ").",
 						"find_skills가 준 저장소만 추천한다."));
 			List<String> problems = problems(repo, now);
@@ -247,8 +248,8 @@ public class SkillSuggestService {
 
 	private List<SkillCandidate> search(List<String> terms, List<List<String>> sent, Filter filter) {
 		long now = this.clock.millis();
-		List<SkillSource> hits = this.github.search(terms);
 		sent.add(List.copyOf(terms));
+		List<SkillSource> hits = this.github.search(terms);
 		List<SkillCandidate> found = new ArrayList<>();
 		int lookups = 0;
 		for (SkillSource source : hits) {

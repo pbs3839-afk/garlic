@@ -51,7 +51,9 @@ public class FindSkillsTool {
 		long now = this.clock.millis();
 		StringBuilder text = new StringBuilder("GitHub로 보낸 검색어: ");
 		text.append(String.join(" / ", found.words().stream().map(words -> String.join(" ", words)).toList()));
-		text.append("\n설정 저장소의 언어: ").append(found.languages().isEmpty() ? "읽지 못함" : String.join(", ", found.languages()));
+		if (!found.byWords()) {
+			text.append("\n설정 저장소의 언어: ").append(found.languages().isEmpty() ? "읽지 못함" : String.join(", ", found.languages()));
+		}
 		if (found.candidates().isEmpty()) {
 			return text.append("\n\n조건에 맞는 후보가 없다. words를 바꿔 한 번만 더 찾거나, 사람에게 없다고 알린다.").toString();
 		}

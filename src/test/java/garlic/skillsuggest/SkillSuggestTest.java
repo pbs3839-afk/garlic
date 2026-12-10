@@ -141,6 +141,7 @@ class SkillSuggestTest {
 		assertThat(found.isError()).as(found.text()).isFalse();
 		assertThat(GITHUB.searches).containsExactly(List.of("playwright", "e2e"), List.of("playwright"));
 		assertThat(GITHUB.repoReads).as("낱말을 주면 저장소 언어를 읽지 않는다").doesNotContain("team/sk3-server");
+		assertThat(found.text()).as("읽지 않은 언어를 읽지 못했다고 말하지 않는다").doesNotContain("설정 저장소의 언어");
 	}
 
 	@Test
@@ -245,6 +246,7 @@ class SkillSuggestTest {
 		GITHUB.add("acme", "skills", "react/SKILL.md", repo(80, false, false, NOW - DAY, "Apache-2.0"),
 				"---\nname: react\n---\n바깥 본문은 항목에 들어가지 않는다");
 		GITHUB.add("acme", "forked", "fork/SKILL.md", repo(80, true, false, NOW - DAY, "MIT"), "");
+		GITHUB.add("acme", "inner", "SKILL.md", hidden(), "");
 
 		ToolResult done = team.call("recommend_setting", recommendation("frontend", "acme/skills", "react/SKILL.md"));
 		assertThat(done.isError()).as(done.text()).isFalse();
@@ -264,8 +266,14 @@ class SkillSuggestTest {
 		assertThat(shouted.text()).as("대소문자만 바꿔 다시 올리지 못한다").contains("이미 추천했거나 세팅에 적힌 스킬");
 		ToolResult fork = team.call("recommend_setting", recommendation("frontend", "acme/forked", "fork/SKILL.md"));
 		assertThat(fork.text()).contains("포크");
+		ToolResult inner = team.call("recommend_setting", recommendation("frontend", "acme/inner", "SKILL.md"));
+		ToolResult none = team.call("recommend_setting", recommendation("frontend", "acme/none", "SKILL.md"));
+		assertThat(inner.text()).as("비공개 저장소는 없는 저장소와 같은 말로 거절해 있는지 드러내지 않는다")
+			.contains("GitHub에 없는 저장소다")
+			.isEqualTo(none.text().replace("acme/none", "acme/inner"));
 		assertThat(this.jdbc.queryForList("SELECT words FROM skill_searches WHERE project = 'sk5'", String.class))
-			.as("GitHub를 부른 추천은 거절돼도 조회 한도에 센다").containsExactly("recommend acme/skills", "recommend acme/forked");
+			.as("GitHub를 부른 추천은 거절돼도 조회 한도에 센다")
+			.containsExactly("recommend acme/skills", "recommend acme/forked", "recommend acme/inner", "recommend acme/none");
 
 		JsonNode review = team.boss().json(team.boss().get("/api/projects/sk5/reviews"));
 		JsonNode waiting = null;
