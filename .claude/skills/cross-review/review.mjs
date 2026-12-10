@@ -70,6 +70,7 @@ export function trimDiff(diff, limit = DIFF_LIMIT) {
 }
 
 export const AGY_NOTE = '터미널 명령은 쓰지 않는다. 파일은 파일 읽기 도구로만 읽는다.';
+export const AGY_MODE_IGNORED = /--mode plan has no effect/;
 export const GROK_MODEL = 'grok-4.7';
 export const GROK_READ_TOOLS = 'read_file,grep,glob,list_dir';
 export const GROK_READ_ONLY = ['--tools', GROK_READ_TOOLS, '--disallowed-tools', 'search_tool,use_tool', '--sandbox', 'read-only', '--deny', 'Edit', '--deny', 'Bash', '--deny', 'MCPTool', '--deny', 'WebFetch', '--deny', 'WebSearch', '--disable-web-search', '--no-subagents', '--no-memory', '--no-auto-update', '--reasoning-effort', 'medium', '--output-format', 'streaming-json'];
@@ -121,7 +122,8 @@ export function reviewers(diff, outFile, grokCwd) {
       name: 'Gemini (Antigravity)',
       vendor: 'google',
       command: 'agy',
-      args: ['-p', agyPrompt, '--mode', 'plan', '--sandbox', '--disable-slash-commands'],
+      args: ['-p', agyPrompt, '--mode', 'plan', '--sandbox'],
+      unsafe: AGY_MODE_IGNORED,
       input: '',
       skip: tooLong ? `질문과 diff가 ${AGY_ARG_LIMIT}바이트를 넘어 명령 인자로 넘기지 않았다. agy는 프롬프트를 인자로 받고 macOS 인자 한도가 약 1MB다.` : undefined,
     },
@@ -165,6 +167,8 @@ export function reviewers(diff, outFile, grokCwd) {
 }
 
 export function failureReason(output, vendor) {
+  const quota = quotaLine(output, vendor);
+  if (quota) return `사용량 한도에 걸렸다. 한도가 풀린 뒤 다시 돌린다: ${quota}`;
   if (vendor === 'google' && /authentication required/i.test(output)) return '로그인이 안 돼 있다. 터미널에서 Garlic 폴더로 가서 agy를 한 번 실행해 로그인한다.';
   if (vendor === 'google' && /trust/i.test(output)) return '믿는 폴더가 아니다. Garlic 폴더에서 agy를 한 번 실행해 이 폴더를 믿는다고 고른다.';
   if (vendor === 'openai' && /not supported when using Codex/.test(output)) return '이 계정에서 쓸 수 없는 모델이다. review.mjs의 CODEX_MODEL을 codex debug models 목록에 있는 것으로 바꾼다.';
@@ -185,11 +189,15 @@ const QUOTA_LINE = {
 const QUOTA_TAIL = 5;
 const OPTIONAL_VENDORS = new Set(['xai']);
 
+function quotaLine(output, vendor) {
+  const pattern = QUOTA_LINE[vendor];
+  if (!pattern) return null;
+  const tail = output.split('\n').map((line) => line.trim()).filter(Boolean).slice(-QUOTA_TAIL);
+  return tail.find((line) => pattern.test(line)) ?? null;
+}
+
 export function quotaHit(result) {
-  const pattern = QUOTA_LINE[result.vendor];
-  if (result.ok || !pattern) return false;
-  const tail = result.output.split('\n').map((line) => line.trim()).filter(Boolean).slice(-QUOTA_TAIL);
-  return tail.some((line) => pattern.test(line));
+  return !result.ok && quotaLine(result.output, result.vendor) !== null;
 }
 
 export function notInstalled(result) {
@@ -261,6 +269,7 @@ export function run(reviewer, timeoutMs = reviewer.timeoutMs ?? TIMEOUT_MS) {
     child.on('error', (error) => finish({ ok: false, output: error.message }));
     child.on('close', (code) => {
       if (timedOut) return finish({ ok: false, output: `${Math.round(timeoutMs / 60000)}분 안에 끝나지 않아 멈췄다.` });
+      if (reviewer.unsafe?.test(stderr)) return finish({ ok: false, output: `읽기 전용 모드가 듣지 않았다는 경고가 나와 리뷰로 세지 않았다. 리뷰어에 주는 플래그를 고친다: ${stderr.trim()}` });
       if (code !== 0) return finish({ ok: false, output: `${stderr}\n${reviewer.finalText ? reviewer.finalText(stdout, true) : stdout}` });
       const text = reviewer.outFile ? readIfExists(reviewer.outFile) : reviewer.finalText ? reviewer.finalText(stdout) : stdout;
       finish({ ok: text.trim().length > 0, output: text.trim() ? text : stderr });

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { AGY_ARG_LIMIT, AGY_NOTE, CLAUDE_EFFORT, CLAUDE_MODEL, CLAUDE_NO_HOOKS, CLAUDE_NO_MCP, CLAUDE_READ_TOOLS, CODEX_GARLIC_OFF, DIFF_LIMIT, GROK_MODEL, GROK_SWITCH, GROK_TIMEOUT_MS, MARKER, PROMPT, failureReason, grokFinalText, grokOff, isReview, parseArgs, refreshBase, report, reviewers, run, sameHead, trimDiff, withDeletedFiles, withoutParentSession } from './review.mjs';
+import { AGY_ARG_LIMIT, AGY_MODE_IGNORED, AGY_NOTE, CLAUDE_EFFORT, CLAUDE_MODEL, CLAUDE_NO_HOOKS, CLAUDE_NO_MCP, CLAUDE_READ_TOOLS, CODEX_GARLIC_OFF, DIFF_LIMIT, GROK_MODEL, GROK_SWITCH, GROK_TIMEOUT_MS, MARKER, PROMPT, failureReason, grokFinalText, grokOff, isReview, parseArgs, refreshBase, report, reviewers, run, sameHead, trimDiff, withDeletedFiles, withoutParentSession } from './review.mjs';
 
 test('옵션을 읽고 모르는 옵션이나 값 없는 옵션은 거절한다', () => {
   assert.deepEqual(parseArgs([]), { pr: null, base: null, post: true });
@@ -64,7 +64,8 @@ test('네 리뷰어는 같은 질문을 받고 읽기 전용으로만 돈다', (
   assert.equal(gemini.command, 'agy');
   assert.equal(gemini.args[0], '-p');
   assert.equal(gemini.args[1], `${AGY_NOTE}\n${codex.input}`);
-  assert.deepEqual(gemini.args.slice(2), ['--mode', 'plan', '--sandbox', '--disable-slash-commands']);
+  assert.deepEqual(gemini.args.slice(2), ['--mode', 'plan', '--sandbox']);
+  assert.ok(!gemini.args[1].startsWith('/'));
   assert.ok(codex.args.includes('read-only'));
   assert.ok(codex.input.startsWith(PROMPT));
   assert.ok(codex.input.endsWith('diff 본문'));
@@ -329,6 +330,10 @@ test('실패 이유를 고치는 방법과 함께 알려 준다', () => {
   assert.match(failureReason('spawn gemini ENOENT'), /깔려 있지 않다\. agy, codex, claude가 깔린 컴퓨터에서/);
   assert.doesNotMatch(failureReason('diff에 spawn gemini ENOENT가 있다\nquota reached', 'openai'), /깔려 있지 않다/);
   assert.equal(failureReason('\n'), '아무것도 출력하지 않고 끝났다.');
+  const agyQuota = 'warning: --mode plan has no effect while slash command expansion is disabled.\nerror: Individual quota reached. Resets in 93h9m33s.\nAGY_ERROR: {"status":"RESOURCE_EXHAUSTED"}';
+  assert.equal(failureReason(agyQuota, 'google'), '사용량 한도에 걸렸다. 한도가 풀린 뒤 다시 돌린다: error: Individual quota reached. Resets in 93h9m33s.');
+  assert.match(failureReason('ERROR: You’ve hit your usage limit. Try again later.', 'openai'), /^사용량 한도에 걸렸다/);
+  assert.doesNotMatch(failureReason('error: Individual quota reached.', 'openai'), /사용량 한도/);
 });
 
 test('통째로 지운 파일은 내용 대신 이름만 덧붙여 diff 한도를 아낀다', () => {
@@ -366,4 +371,15 @@ test('origin/ 기준은 diff 전에 받아 오고, 받지 못하면 경고만 �
   assert.equal(calls.length, 1);
   const warning = refreshBase('origin/release/1', () => ({ status: 128, stderr: 'fatal: 연결 실패\n' }));
   assert.match(warning, /origin\/release\/1를 받아 오지 못해 이 컴퓨터에 있는 origin\/release\/1와 견준다.*fatal: 연결 실패$/);
+});
+
+test('읽기 전용 모드가 듣지 않았다는 경고가 나오면 종료 코드가 0이어도 리뷰로 세지 않는다', async () => {
+  const script = "process.stderr.write('warning: --mode plan has no effect while slash command expansion is disabled.\\n'); process.stdout.write('지적 없음\\n');";
+  const result = await run({ name: 'agy 흉내', vendor: 'google', command: process.execPath, args: ['-e', script], unsafe: AGY_MODE_IGNORED, input: '' });
+  assert.equal(result.ok, false);
+  assert.match(result.output, /읽기 전용 모드가 듣지 않았다/);
+  const [gemini] = reviewers('diff 본문', '/tmp/out.md');
+  assert.equal(gemini.unsafe, AGY_MODE_IGNORED);
+  const body = report({ head: 'abc123', results: [{ ...result, name: 'Gemini' }] });
+  assert.match(body, /리뷰하지 못했다\. 읽기 전용 모드가 듣지 않았다/);
 });
