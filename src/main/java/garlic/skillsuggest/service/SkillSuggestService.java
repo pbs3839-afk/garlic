@@ -371,7 +371,7 @@ public class SkillSuggestService {
 		int repos = 0;
 		for (String line : this.settings.paths(project).repos()) {
 			Matcher matcher = REPO_LINE.matcher(line.strip());
-			if (!matcher.matches()) {
+			if (!matcher.matches() || matcher.group(1).matches("\\.+") || matcher.group(2).matches("\\.+")) {
 				continue;
 			}
 			if (repos >= LANGUAGES_MAX) {
@@ -473,7 +473,7 @@ public class SkillSuggestService {
 		if (value == null) {
 			return "";
 		}
-		String flat = value.replaceAll("[\\p{Cntrl}<>`]", " ").replaceAll("\\s+", " ").strip();
+		String flat = value.replaceAll("[\\p{Cntrl}\\p{Cf}\\p{Zl}\\p{Zp}<>`]", " ").replaceAll("\\s+", " ").strip();
 		if (flat.codePointCount(0, flat.length()) <= max) {
 			return flat;
 		}

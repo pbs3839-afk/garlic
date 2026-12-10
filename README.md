@@ -18,6 +18,7 @@ When a team runs more than one coding agent on the same repository, each agent s
 | `log_work` | Leave a work log with branch, PR and an optional handover to the next role |
 | `create_task`, `take_task` | Create and pick up tasks |
 | `list_settings` | Fetch the AI settings (skills, plugins, MCP servers) the team has approved for a role |
+| `pick_setting` | Pick or unpick an optional AI setting for the agent's owner, only when the person asks |
 | `find_skills`, `recommend_setting` | Search GitHub for skills that fit the project and propose one as an AI setting for human review (off until the owner turns it on per role) |
 
 **Approval flow.** Items that change how the team works are stored as proposals. An approver or the project owner accepts or rejects them on the web review screen. Until then `brief` lists them in a separate "pending" section that agents are told not to follow yet.
@@ -68,7 +69,7 @@ License: MIT (see `LICENSE`, with the listed exceptions).
 
 1. 저장소를 받는다. 2026-12-08부터 공개 저장소라 누구나 받을 수 있다. 이 저장소에 브랜치를 올리려면 팀장이 GitHub 계정을 협업자로 넣어 줘야 하고, 아니면 포크해서 PR을 올린다.
 2. JDK 17 이상과 Docker를 깐다. Maven과 MySQL은 따로 깔지 않아도 된다. 저장소의 `./mvnw`가 Maven 3.10.0을 내려받아 쓰고, 시험이 MySQL 8.4 컨테이너를 스스로 띄운다.
-3. Docker를 켜고 `./mvnw -B test`를 돌려 731건(2026-12-10 `main` 기준)이 통과하는지 본다. JDK가 17보다 낮으면 빌드 맨 앞에서 이유를 알려 주고 멈춘다.
+3. Docker를 켜고 `./mvnw -B test`를 돌려 745건(2026-12-10 `main` 기준)이 통과하는지 본다. JDK가 17보다 낮으면 빌드 맨 앞에서 이유를 알려 주고 멈춘다.
 4. 저장소 폴더를 Cursor로 연다. 에이전트 규칙은 `AGENTS.md`다. 큰 일은 pstack의 `/pstack:poteto-mode`로 한다. 플러그인은 `/plugin marketplace add cursor/plugins`, `/plugin install pstack@cursor-plugins`로 깐다.
 5. 브랜치를 만들어 PR로 올린다. PR을 올리면 GitHub Actions가 같은 시험을 돌린다. 머지는 사람이 한다. 에이전트는 CI와 교차 리뷰가 통과해도 머지하지 않는다.
 
@@ -249,7 +250,7 @@ MySQL 8.4다. 2026-11-16에 SQLite에서 바꿨다. 서버가 뜰 때 Flyway가 
 
 변경 파일을 적용하다 중간에 실패하면 앞의 문장들은 되돌려지지 않는다. MySQL은 테이블을 만드는 문장을 묶음으로 되돌리지 못한다.
 
-트리거는 0개다. 테이블 수는 `ServerDatabaseTest`가 본다(2026-12-10 `main`에서 26개).
+트리거는 0개다. 테이블 수는 `ServerDatabaseTest`가 본다(2026-12-10 `main`에서 28개).
 
 ## 시험
 
@@ -257,7 +258,7 @@ MySQL 8.4다. 2026-11-16에 SQLite에서 바꿨다. 서버가 뜰 때 Flyway가 
 ./mvnw -B test
 ```
 
-2026-12-10 `main`에서 731건이다. 아래 표는 시험 클래스 79개 가운데 일부만 적었다. Docker가 켜져 있어야 한다. 시험이 MySQL 8.4 컨테이너를 한 번 띄우고, 시험 클래스마다 빈 데이터베이스를 새로 만들어 서버와 같은 변경 파일을 적용한다. 2026-11-16에 17초쯤 걸렸다.
+2026-12-10 `main`에서 745건이다. 아래 표는 시험 클래스 82개 가운데 일부만 적었다. Docker가 켜져 있어야 한다. 시험이 MySQL 8.4 컨테이너를 한 번 띄우고, 시험 클래스마다 빈 데이터베이스를 새로 만들어 서버와 같은 변경 파일을 적용한다. 2026-11-16에 17초쯤 걸렸다.
 
 이미 떠 있는 MySQL을 쓰려면 환경 변수 `GARLIC_TEST_MYSQL`(호스트:포트), `GARLIC_TEST_MYSQL_USER`, `GARLIC_TEST_MYSQL_PASSWORD`를 넣는다. 그 계정은 데이터베이스, 트리거, 계정, 역할을 만들 수 있어야 한다. 시험이 계정을 나눈 DB를 만들어 권한을 본다.
 
@@ -295,7 +296,7 @@ MySQL 8.4다. 2026-11-16에 SQLite에서 바꿨다. 서버가 뜰 때 Flyway가 
 | `TokenAttemptsTest` | 8 | 횟수를 세는 규칙. 세는 시간과 막는 시간, 0이면 끄는 것, IPv6은 앞의 64비트로 묶는 것, 기억하는 곳의 수에 끝이 있는 것. DB 없이 돈다 |
 | `DeploySettingsTest` | 2 | 배포할 때 켜는 설정. HTTPS만 쓰게 하는 헤더를 켜면 거절하는 답까지 붙는 것, 믿을 헤더를 정하지 않으면 헤더에 적힌 주소를 믿지 않는 것 |
 | `ProjectSettingsControllerTest` | 8 | 설정 바꾸기와 바뀐 기록. 이름, 파트, 분류를 바꾸면 바뀐 줄만 기록에 남는 것, 바꾼 것이 없으면 쓰지 않는 것, 늦은 쪽은 409, 승인자와 팀원은 403이고 남은 404, CSRF 없으면 거절, 틀린 값 14가지, 저장소와 파트 경로를 저장하고 다른 설정을 저장해도 남는 것, 틀린 저장소·경로 11가지(비밀 값, 계정이 든 주소, 꺼진 파트 포함) |
-| `ProjectHistoryRulesTest` | 7 | 세팅의 변경 이력. 이름, 역할, 종류를 바꾸면 서버 코드가 바뀐 뒤의 값을 기록에 남기는 것, 같은 값이면 남기지 않는 것, 바꾼 때는 앞으로만 가는 것, 서버 계정은 기록을 고치거나 지우지 못하는 것 |
+| `ProjectHistoryRulesTest` | 8 | 세팅의 변경 이력. 이름, 역할, 종류를 바꾸면 서버 코드가 바뀐 뒤의 값을 기록에 남기는 것, 같은 값이면 남기지 않는 것, 바꾼 때는 앞으로만 가는 것, 서버 계정은 기록을 고치거나 지우지 못하는 것, 프로젝트를 닫고 되살린 기록, 이유 필요를 켜면 이유 없던 항목이 폐기되는 것 |
 | `ServerDatabaseTest` | 6 | 변경 파일이 순서대로 적용되고 트리거가 없다(테이블 28개), MySQL 8.4이고 글자 비교가 대소문자를 구분한다, 묶음에서 하나가 거절되면 전부 되돌려진다, 같은 순간의 겹치는 등록은 하나만 들어간다 |
 
 시험이 쓰는 토큰은 `src/test/java/garlic/TestTokens.java`가 해시로 바꿔 DB에 넣는다. 시험 클래스는 전처럼 `garlic.tokens=kim:test-token-kim:game|demo`를 적는다. 서버는 이 값을 읽지 않는다.
