@@ -120,7 +120,7 @@ export function reviewers(diff, outFile, grokCwd) {
       name: 'Gemini (Antigravity)',
       vendor: 'google',
       command: 'agy',
-      args: ['-p', agyPrompt, '--mode', 'plan', '--sandbox', '--disable-slash-commands'],
+      args: ['-p', agyPrompt, '--mode', 'plan', '--sandbox'],
       input: '',
       skip: tooLong ? `질문과 diff가 ${AGY_ARG_LIMIT}바이트를 넘어 명령 인자로 넘기지 않았다. agy는 프롬프트를 인자로 받고 macOS 인자 한도가 약 1MB다.` : undefined,
     },
@@ -163,6 +163,8 @@ export function reviewers(diff, outFile, grokCwd) {
 }
 
 export function failureReason(output, vendor) {
+  const quota = quotaLine(output, vendor);
+  if (quota) return `사용량 한도에 걸려 리뷰하지 못했다. 한도가 풀린 뒤 다시 돌린다: ${quota}`;
   if (vendor === 'google' && /authentication required/i.test(output)) return '로그인이 안 돼 있다. 터미널에서 Garlic 폴더로 가서 agy를 한 번 실행해 로그인한다.';
   if (vendor === 'google' && /trust/i.test(output)) return '믿는 폴더가 아니다. Garlic 폴더에서 agy를 한 번 실행해 이 폴더를 믿는다고 고른다.';
   if (vendor === 'openai' && /not supported when using Codex/.test(output)) return '이 계정에서 쓸 수 없는 모델이다. review.mjs의 CODEX_MODEL을 codex debug models 목록에 있는 것으로 바꾼다.';
@@ -183,11 +185,15 @@ const QUOTA_LINE = {
 const QUOTA_TAIL = 5;
 const OPTIONAL_VENDORS = new Set(['xai']);
 
+function quotaLine(output, vendor) {
+  const pattern = QUOTA_LINE[vendor];
+  if (!pattern) return null;
+  const tail = output.split('\n').map((line) => line.trim()).filter(Boolean).slice(-QUOTA_TAIL);
+  return tail.find((line) => pattern.test(line)) ?? null;
+}
+
 export function quotaHit(result) {
-  const pattern = QUOTA_LINE[result.vendor];
-  if (result.ok || !pattern) return false;
-  const tail = result.output.split('\n').map((line) => line.trim()).filter(Boolean).slice(-QUOTA_TAIL);
-  return tail.some((line) => pattern.test(line));
+  return !result.ok && quotaLine(result.output, result.vendor) !== null;
 }
 
 export function notInstalled(result) {

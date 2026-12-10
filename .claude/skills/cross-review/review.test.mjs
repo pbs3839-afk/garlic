@@ -61,7 +61,8 @@ test('네 리뷰어는 같은 질문을 받고 읽기 전용으로만 돈다', (
   assert.equal(gemini.command, 'agy');
   assert.equal(gemini.args[0], '-p');
   assert.equal(gemini.args[1], `${AGY_NOTE}\n${codex.input}`);
-  assert.deepEqual(gemini.args.slice(2), ['--mode', 'plan', '--sandbox', '--disable-slash-commands']);
+  assert.deepEqual(gemini.args.slice(2), ['--mode', 'plan', '--sandbox']);
+  assert.ok(!gemini.args[1].startsWith('/'));
   assert.ok(codex.args.includes('read-only'));
   assert.ok(codex.input.startsWith(PROMPT));
   assert.ok(codex.input.endsWith('diff 본문'));
@@ -324,6 +325,10 @@ test('실패 이유를 고치는 방법과 함께 알려 준다', () => {
   assert.match(failureReason('spawn gemini ENOENT'), /깔려 있지 않다\. agy, codex, claude가 깔린 컴퓨터에서/);
   assert.doesNotMatch(failureReason('diff에 spawn gemini ENOENT가 있다\nquota reached', 'openai'), /깔려 있지 않다/);
   assert.equal(failureReason('\n'), '아무것도 출력하지 않고 끝났다.');
+  const agyQuota = 'warning: --mode plan has no effect while slash command expansion is disabled.\nerror: Individual quota reached. Resets in 93h9m33s.\nAGY_ERROR: {"status":"RESOURCE_EXHAUSTED"}';
+  assert.equal(failureReason(agyQuota, 'google'), '사용량 한도에 걸려 리뷰하지 못했다. 한도가 풀린 뒤 다시 돌린다: error: Individual quota reached. Resets in 93h9m33s.');
+  assert.match(failureReason('ERROR: You’ve hit your usage limit. Try again later.', 'openai'), /^사용량 한도에 걸려/);
+  assert.doesNotMatch(failureReason('error: Individual quota reached.', 'openai'), /사용량 한도/);
 });
 
 test('통째로 지운 파일은 내용 대신 이름만 덧붙여 diff 한도를 아낀다', () => {
