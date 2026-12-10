@@ -22,8 +22,10 @@ import garlic.item.repository.ItemRepository;
 import garlic.login.dto.SignedIn;
 import garlic.member.repository.SeatRepository;
 import garlic.project.repository.ProjectRepository;
+import garlic.settingchoice.dto.SettingRules;
 import garlic.settingchoice.dto.SettingUseRequest;
 import garlic.settingchoice.service.SettingChoiceService;
+import garlic.skillsuggest.repository.SkillSuggestRepository;
 
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -44,15 +46,19 @@ public class ApprovalService {
 
 	private final SettingChoiceService choices;
 
+	private final SkillSuggestRepository recommendations;
+
 	private final Clock clock;
 
 	public ApprovalService(SeatRepository people, ItemRepository items, ProjectRepository settings,
-			TransactionTemplate transaction, SettingChoiceService choices, Clock clock) {
+			TransactionTemplate transaction, SettingChoiceService choices, SkillSuggestRepository recommendations,
+			Clock clock) {
 		this.people = people;
 		this.items = items;
 		this.settings = settings;
 		this.transaction = transaction;
 		this.choices = choices;
+		this.recommendations = recommendations;
 		this.clock = clock;
 	}
 
@@ -91,7 +97,7 @@ public class ApprovalService {
 					throw ApiError.conflict("changed", CHANGED);
 				}
 				if (setting) {
-					this.choices.onApprove(project, id, item.replaces(), use, by, now);
+					this.choices.onApprove(project, id, item.replaces(), startingUse(project, item, use), by, now);
 				}
 				return item.replaces();
 			});
@@ -167,7 +173,15 @@ public class ApprovalService {
 		}
 		return new ReviewItemResponse(item.id(), item.kind(), item.title(), item.summary(), item.body(), item.reason(),
 				item.roles(), item.author(), item.via(), item.createdAt(), item.updatedAt(), replaces,
-				this.choices.isSetting(project, item.id()));
+				this.choices.isSetting(project, item.id()), this.recommendations.recommendation(project, item.id()).orElse(null));
+	}
+
+	/** 추천으로 올라온 세팅은 사람이 쓰임을 고르지 않았으면 선택 세팅으로 둔다(설계 결정 4). */
+	private SettingUseRequest startingUse(String project, ItemDto item, SettingUseRequest use) {
+		if (use != null || item.replaces() != null || this.recommendations.recommendation(project, item.id()).isEmpty()) {
+			return use;
+		}
+		return new SettingUseRequest(SettingRules.OPTIONAL, null);
 	}
 
 	private static long readAt(Long updatedAt) {

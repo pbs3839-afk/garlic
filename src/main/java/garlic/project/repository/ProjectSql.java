@@ -13,7 +13,7 @@ public final class ProjectSql {
 			+ "SELECT ?, `key`, label, needs_approval, needs_reason, is_setting, active, ?, ? FROM kinds WHERE project = ?";
 
 	public static final String ROLES_HISTORY = "INSERT INTO project_history(project, target, `key`, changed_by, snapshot, changed_at) "
-			+ "SELECT project, 'role', `key`, updated_by, JSON_OBJECT('label', label, 'active', active, 'for_all', for_all), updated_at "
+			+ "SELECT project, 'role', `key`, updated_by, JSON_OBJECT('label', label, 'active', active, 'for_all', for_all, 'suggest_skills', suggest_skills), updated_at "
 			+ "FROM roles WHERE project = ?";
 
 	public static final String KINDS_HISTORY = "INSERT INTO project_history(project, target, `key`, changed_by, snapshot, changed_at) "

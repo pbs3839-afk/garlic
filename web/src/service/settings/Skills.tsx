@@ -35,6 +35,7 @@ const PLUGIN = {
     ['setup-check', '이 컴퓨터의 Garlic 세팅을 점검해요'],
     ['init-project', '새 프로젝트의 처음 세팅을 해요'],
     ['team-writing', '팀원이 읽는 글을 쓰는 규칙'],
+    ['recommend-skills', 'GitHub에서 맞는 스킬을 찾아 승인 후보로 올려요'],
   ],
 } as const;
 

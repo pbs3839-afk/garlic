@@ -74,7 +74,7 @@ test('훅 설정은 플러그인 안의 파일만 부르고, 그 파일이 있�
 test('스킬마다 이름과 설명이 있고, 이름이 폴더 이름과 같다', () => {
   const names = fs.readdirSync(path.join(PLUGIN, 'skills')).sort();
 
-  assert.deepEqual(names, ['brief', 'init-project', 'login', 'setup-check', 'team-writing']);
+  assert.deepEqual(names, ['brief', 'init-project', 'login', 'recommend-skills', 'setup-check', 'team-writing']);
   for (const name of names) {
     const meta = frontmatter(read(PLUGIN, 'skills', name, 'SKILL.md'));
     assert.equal(meta.name, name);

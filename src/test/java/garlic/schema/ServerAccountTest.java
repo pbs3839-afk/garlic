@@ -68,7 +68,7 @@ class ServerAccountTest {
 				ResultSet rs = statement.executeQuery("SELECT count(*), sum(version IS NULL) FROM `" + split.database()
 						+ "`.flyway_schema_history WHERE success = 1")) {
 			rs.next();
-			assertThat(rs.getLong(1)).isEqualTo(33);
+			assertThat(rs.getLong(1)).isEqualTo(34);
 			assertThat(rs.getLong(2)).isEqualTo(1);
 		}
 		List<String> grants = this.jdbc.queryForList("SHOW GRANTS FOR CURRENT_USER() USING 'garlic_app_role'", String.class)
@@ -89,7 +89,8 @@ class ServerAccountTest {
 			.anySatisfy(grant -> assertThat(grant).contains("`item_roles`"))
 			.anySatisfy(grant -> assertThat(grant)
 				.startsWith("GRANT SELECT, INSERT, DELETE ON `" + split.database() + "`.`user_google_accounts` TO "));
-		for (String history : List.of("item_history", "task_history", "project_history")) {
+		for (String history : List.of("item_history", "task_history", "project_history", "skill_searches",
+				"setting_recommendations")) {
 			assertThat(grants).anySatisfy(grant -> assertThat(grant)
 				.startsWith("GRANT SELECT, INSERT ON `" + split.database() + "`.`" + history + "` TO "));
 		}
@@ -129,7 +130,7 @@ class ServerAccountTest {
 						+ "WHERE table_schema = database())")) {
 			rs.next();
 			assertThat(rs.getLong(1)).isZero();
-			assertThat(rs.getLong(2)).isEqualTo(27);
+			assertThat(rs.getLong(2)).isEqualTo(29);
 		}
 	}
 

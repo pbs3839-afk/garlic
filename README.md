@@ -18,6 +18,7 @@ When a team runs more than one coding agent on the same repository, each agent s
 | `log_work` | Leave a work log with branch, PR and an optional handover to the next role |
 | `create_task`, `take_task` | Create and pick up tasks |
 | `list_settings` | Fetch the AI settings (skills, plugins, MCP servers) the team has approved for a role |
+| `find_skills`, `recommend_setting` | Search GitHub for skills that fit the project and propose one as an AI setting for human review (off until the owner turns it on per role) |
 
 **Approval flow.** Items that change how the team works are stored as proposals. An approver or the project owner accepts or rejects them on the web review screen. Until then `brief` lists them in a separate "pending" section that agents are told not to follow yet.
 
@@ -293,9 +294,9 @@ MySQL 8.4다. 2026-11-16에 SQLite에서 바꿨다. 서버가 뜰 때 Flyway가 
 | `TokenLimitTest` | 8 | 토큰 횟수 제한을 HTTP로 본다. 정한 횟수만큼 틀리면 다음 요청부터 429와 `Retry-After`를 주는 것, 막힌 동안에는 맞는 토큰도 받지 않고 다른 곳은 받는 것, 훅 주소와 남은 관리 토큰도 같이 세는 것, 시간이 지나면 풀리는 것, 토큰이 없는 요청과 다른 프로젝트의 토큰은 세지 않는 것, 프록시가 적어 준 주소로 세고 앞에 지어낸 주소는 세지 않는 것 |
 | `TokenAttemptsTest` | 8 | 횟수를 세는 규칙. 세는 시간과 막는 시간, 0이면 끄는 것, IPv6은 앞의 64비트로 묶는 것, 기억하는 곳의 수에 끝이 있는 것. DB 없이 돈다 |
 | `DeploySettingsTest` | 2 | 배포할 때 켜는 설정. HTTPS만 쓰게 하는 헤더를 켜면 거절하는 답까지 붙는 것, 믿을 헤더를 정하지 않으면 헤더에 적힌 주소를 믿지 않는 것 |
-| `ProjectSettingsControllerTest` | 8 | 설정 바꾸기와 바뀐 기록. 이름, 파트, 분류를 바꾸면 바뀐 줄만 기록에 남는 것, 바꾼 것이 없으면 쓰지 않는 것, 늦은 쪽은 409, 승인자와 팀원은 403이고 남은 404, CSRF 없으면 거절, 틀린 값 13가지, 저장소와 파트 경로를 저장하고 다른 설정을 저장해도 남는 것, 틀린 저장소·경로 11가지(비밀 값, 계정이 든 주소, 꺼진 파트 포함) |
+| `ProjectSettingsControllerTest` | 8 | 설정 바꾸기와 바뀐 기록. 이름, 파트, 분류를 바꾸면 바뀐 줄만 기록에 남는 것, 바꾼 것이 없으면 쓰지 않는 것, 늦은 쪽은 409, 승인자와 팀원은 403이고 남은 404, CSRF 없으면 거절, 틀린 값 14가지, 저장소와 파트 경로를 저장하고 다른 설정을 저장해도 남는 것, 틀린 저장소·경로 11가지(비밀 값, 계정이 든 주소, 꺼진 파트 포함) |
 | `ProjectHistoryRulesTest` | 7 | 세팅의 변경 이력. 이름, 역할, 종류를 바꾸면 서버 코드가 바뀐 뒤의 값을 기록에 남기는 것, 같은 값이면 남기지 않는 것, 바꾼 때는 앞으로만 가는 것, 서버 계정은 기록을 고치거나 지우지 못하는 것 |
-| `ServerDatabaseTest` | 6 | 변경 파일이 순서대로 적용되고 트리거가 없다(테이블 26개), MySQL 8.4이고 글자 비교가 대소문자를 구분한다, 묶음에서 하나가 거절되면 전부 되돌려진다, 같은 순간의 겹치는 등록은 하나만 들어간다 |
+| `ServerDatabaseTest` | 6 | 변경 파일이 순서대로 적용되고 트리거가 없다(테이블 28개), MySQL 8.4이고 글자 비교가 대소문자를 구분한다, 묶음에서 하나가 거절되면 전부 되돌려진다, 같은 순간의 겹치는 등록은 하나만 들어간다 |
 
 시험이 쓰는 토큰은 `src/test/java/garlic/TestTokens.java`가 해시로 바꿔 DB에 넣는다. 시험 클래스는 전처럼 `garlic.tokens=kim:test-token-kim:game|demo`를 적는다. 서버는 이 값을 읽지 않는다.
 
@@ -317,6 +318,8 @@ MySQL 8.4다. 2026-11-16에 SQLite에서 바꿨다. 서버가 뜰 때 Flyway가 
 | `take_task` | `agent_role`, `task_id` | 내 파트의 열린 할 일 하나를 가져간다. 담당은 내 주인이 된다. 끝내기와 내려놓기는 사람이 화면에서 한다. 서버에 `garlic.release-file`이 있으면(Garlic 서버를 만드는 프로젝트) 서버가 뜰 때 가져간 할 일을 스스로 끝낸다. 담당자가 `log_work`에 적은 PR에서 머지하지 않고 닫은 것을 빼고, 남은 PR이 하나 이상이며 모두 이번 배포에 들었을 때다(`DoneOnDeploy`) |
 | `list_settings` | `role` | 내 역할의 AI 세팅(스킬, 플러그인, MCP 서버 같은 것)을 구역으로 나눠 돌려준다. 필수 세팅과 내 주인이 고른 선택 세팅은 번호, 이름, 쓰는 역할, 요약, 본문까지 준다. 아직 고르지 않은 선택 세팅은 묶음별로 제목과 요약만 준다. 승인 전의 것도 제목과 요약만 따로 준다. 본문은 세팅 하나에 1,000자까지. 필수와 내가 고른 것에 더 새 GitHub 버전이 있으면 `새 버전 있음: 0.6.15 → 0.7.0`과 릴리스 노트 주소를 적는다 |
 | `pick_setting` | `id`, `picked` | 내 주인 이름으로 선택 세팅을 고르거나(`picked` 기본 true) 푼다. 사람이 고르라고 할 때만 부른다. 하나만 고르는 묶음에서 다른 것을 고르면 앞에 고른 것을 풀고 알려 준다. 필수 세팅, 승인 전이나 폐기된 세팅은 거절한다 |
+| `find_skills` | `role`, `words` | 설정의 파트 표에서 "스킬 추천"을 켠 파트만 쓴다. 기술 낱말(3개까지)을 주면 그 낱말로, 비우면 설정 저장소의 언어와 파트 키로 GitHub 코드 검색을 해 조건에 맞는 공개 저장소의 SKILL.md를 10개까지 준다. 자세한 조건과 하루 한도는 `docs/agent-tools.md` |
+| `recommend_setting` | `role`, `repo`, `path`, `title`, `summary`, `reason`, `roles` | 고른 스킬 하나를 지금 커밋에 고정한 주소로 AI 세팅 항목에 넣는다. 늘 검토 대기로 들어가고 바깥 스킬 본문은 넣지 않는다. 같은 스킬은 한 번만, 프로젝트마다 하루 10개까지 |
 
 거절할 때는 `거절: 이유. 고치는 방법.` 한 줄을 MCP 오류 표시와 함께 돌려준다. 꼭 넣어야 하는 입력값이 빠진 경우만 다르다. 도구까지 오지 않고 라이브러리가 자기 문장으로 거절한다. 누가 넣었는지와 어느 프로젝트인지는 토큰과 주소로 서버가 정한다.
 
@@ -366,6 +369,7 @@ Garlic에는 목록만 있다. 스킬 파일은 git에 있고, 세션을 열 때
 | `garlic:login` 스킬 | 훅 전용 로그인을 한 번 한다. 브라우저에서 사람이 동의하면 경로 확인과 소식 읽기만 되는 자격을 `~/.garlic/credentials.json`에 둔다 |
 | `garlic:init-project` 스킬 | 새 저장소의 초기 세팅. MCP 연결 파일, 플러그인을 켜는 설정, 규칙 파일, 역할별 에이전트 파일의 틀을 만든다. 사람이 불렀을 때만 돈다 |
 | `garlic:team-writing` 스킬 | Garlic을 쓰는 팀에게 주는 글쓰기 규칙 |
+| `garlic:recommend-skills` 스킬 | 사람이 스킬 추천을 부탁할 때의 순서. `find_skills`로 찾아 세 개까지 골라 `recommend_setting`으로 올린다. 바깥 스킬은 깔거나 따르지 않는다 |
 
 프로젝트 저장소의 `.claude/settings.json`에 아래를 넣으면 마켓이 등록되고 플러그인이 켜진다. 초기 세팅 스킬이 이 파일을 만든다.
 

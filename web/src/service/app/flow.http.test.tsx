@@ -18,7 +18,7 @@ const PROJECT = (myRole: string) => ({
   spaceId: null,
   myRole,
   closed: false,
-  roles: [{ key: 'common', label: '공통', forAll: true, active: true }],
+  roles: [{ key: 'common', label: '공통', forAll: true, active: true, suggestSkills: false }],
   kinds: [{ key: 'rule', label: '규칙', needsApproval: true, needsReason: false, active: true }],
   createdAt: NOW - 86_400_000,
   updatedAt: NOW - 86_400_000,

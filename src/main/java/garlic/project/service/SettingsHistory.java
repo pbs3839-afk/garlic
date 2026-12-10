@@ -18,7 +18,8 @@ final class SettingsHistory {
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 
 	private static final Map<String, List<String[]>> FLAGS = Map.of(
-			"role", List.of(new String[] { "for_all", "모두에게 보임" }, new String[] { "active", "사용" }),
+			"role", List.of(new String[] { "for_all", "모두에게 보임" }, new String[] { "active", "사용" },
+					new String[] { "suggest_skills", "스킬 추천" }),
 			"kind", List.of(new String[] { "needs_approval", "사람 승인 필요" }, new String[] { "needs_reason", "이유 필요" },
 					new String[] { "is_setting", "AI 세팅" }, new String[] { "active", "사용" }));
 

@@ -15,6 +15,7 @@ import {
   type LogRow,
   type NewItem,
   type Page,
+  type Recommendation,
   type ReviewItem,
   type Reviews,
   type RoleDef,
@@ -28,6 +29,7 @@ const SECRET_LIKE = /garlic_[a-z0-9]{8,}|sk-[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{12,}|p
 interface StoredItem extends ItemRow {
   body: string;
   reason: string | null;
+  recommendation?: Recommendation;
 }
 
 interface StoredClaim extends Claim {
@@ -355,6 +357,7 @@ export function createAgentWork(project: { roles: RoleDef[]; kinds: KindDef[] })
       createdAt: item.createdAt,
       updatedAt: item.updatedAt,
       setting: item.kind === 'setting',
+      recommendation: item.recommendation ?? null,
       replaces: target
         ? {
             id: target.id,

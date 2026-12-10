@@ -121,9 +121,11 @@ class ProjectSettingsControllerTest {
 		HttpResponse<String> saved = boss.patch("/api/projects/set1", edit(before, body -> {
 			body.put("label", "  새 이름  ");
 			row(body, "roles", "backend").put("label", "서버");
+			row(body, "roles", "backend").put("suggestSkills", true);
 			row(body, "roles", "qa").put("forAll", true);
 			row(body, "roles", "docs").put("active", false);
-			add(body, "roles", Map.of("key", "security", "label", "보안", "forAll", false, "active", true));
+			add(body, "roles", Map.of("key", "security", "label", "보안", "forAll", false, "active", true,
+					"suggestSkills", false));
 			row(body, "kinds", "decision").put("needsReason", false);
 			row(body, "kinds", "term").put("needsApproval", true);
 			add(body, "kinds", Map.of("key", "api_contract", "label", "API 약속", "needsApproval", true,
@@ -134,6 +136,8 @@ class ProjectSettingsControllerTest {
 		assertThat(after.get("label").asString()).isEqualTo("새 이름");
 		assertThat(after.get("updatedAt").asLong()).isGreaterThan(before.get("updatedAt").asLong());
 		assertThat(find(after.get("roles"), "backend").get("label").asString()).isEqualTo("서버");
+		assertThat(find(after.get("roles"), "backend").get("suggestSkills").asBoolean()).isTrue();
+		assertThat(find(after.get("roles"), "qa").get("suggestSkills").asBoolean()).as("기본은 꺼짐").isFalse();
 		assertThat(find(after.get("roles"), "qa").get("forAll").asBoolean()).isTrue();
 		assertThat(find(after.get("roles"), "docs").get("active").asBoolean()).isFalse();
 		assertThat(find(after.get("roles"), "security").get("label").asString()).isEqualTo("보안");
@@ -146,7 +150,7 @@ class ProjectSettingsControllerTest {
 
 		assertThat(history(boss, "set1")).containsExactlyInAnyOrder(
 				"프로젝트 이름 바꿈: \"set1 프로젝트\" → \"새 이름\"",
-				"파트 \"서버\"(backend): 이름 \"백엔드\" → \"서버\"",
+				"파트 \"서버\"(backend): 이름 \"백엔드\" → \"서버\", 스킬 추천 켜짐",
 				"파트 \"QA\"(qa): 모두에게 보임 켜짐",
 				"파트 \"문서\"(docs): 사용 꺼짐",
 				"파트 더함: \"보안\"(security)",
@@ -227,8 +231,11 @@ class ProjectSettingsControllerTest {
 				body -> body.remove("updatedAt"),
 				body -> ((List<Map<String, Object>>) body.get("roles")).removeIf(r -> "qa".equals(r.get("key"))),
 				body -> ((List<Map<String, Object>>) body.get("kinds")).removeIf(r -> "term".equals(r.get("key"))),
-				body -> add(body, "roles", Map.of("key", "Bad-Key", "label", "x", "forAll", false, "active", true)),
-				body -> add(body, "roles", Map.of("key", "qa", "label", "또", "forAll", false, "active", true)),
+				body -> add(body, "roles", Map.of("key", "Bad-Key", "label", "x", "forAll", false, "active", true,
+						"suggestSkills", false)),
+				body -> add(body, "roles", Map.of("key", "qa", "label", "또", "forAll", false, "active", true,
+						"suggestSkills", false)),
+				body -> row(body, "roles", "qa").remove("suggestSkills"),
 				body -> row(body, "roles", "qa").put("label", ""),
 				body -> row(body, "kinds", "rule").remove("needsReason"),
 				body -> ((List<Map<String, Object>>) body.get("roles")).forEach(r -> r.put("active", false)),

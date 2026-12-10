@@ -54,6 +54,22 @@ describe('스위치는 바로 저장', () => {
     expect(saved.roles.find((r) => r.key === 'docs')?.active).toBe(false);
   });
 
+  test('파트마다 스킬 추천 스위치가 있고 처음에는 꺼져 있으며, 켜면 바로 저장된다', async () => {
+    const { api, user } = openAt('/p/game/settings');
+    await user.click(await screen.findByRole('tab', { name: '파트' }));
+    expect(within(panel()).getByRole('columnheader', { name: '스킬 추천' })).toBeInTheDocument();
+    const backend = within(panel()).getByRole('switch', { name: '파트 backend 스킬 추천' });
+    expect(backend).toHaveAttribute('aria-checked', 'false');
+    expect(within(panel()).queryByRole('checkbox')).not.toBeInTheDocument();
+
+    await user.click(backend);
+    expect(await within(panel()).findByText('저장했어요.')).toHaveAttribute('role', 'status');
+    expect(backend).toHaveAttribute('aria-checked', 'true');
+    const saved = await api.project('game');
+    expect(saved.roles.find((r) => r.key === 'backend')?.suggestSkills).toBe(true);
+    expect(saved.roles.find((r) => r.key === 'frontend')?.suggestSkills).toBe(false);
+  });
+
   test('저장이 실패하면 스위치가 원래 값으로 돌아가고 서버 문장이 나온다', async () => {
     const { api, user } = openAt('/p/game/settings');
     await user.click(await screen.findByRole('tab', { name: '분류' }));
