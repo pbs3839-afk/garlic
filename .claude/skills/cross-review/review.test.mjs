@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { AGY_ARG_LIMIT, AGY_NOTE, CLAUDE_EFFORT, CLAUDE_MODEL, CLAUDE_NO_HOOKS, CLAUDE_NO_MCP, CLAUDE_READ_TOOLS, CODEX_GARLIC_OFF, DIFF_LIMIT, GROK_MODEL, GROK_SWITCH, MARKER, PROMPT, failureReason, grokFinalText, grokOff, isReview, parseArgs, refreshBase, report, reviewers, run, sameHead, trimDiff, withDeletedFiles, withoutParentSession } from './review.mjs';
+import { AGY_ARG_LIMIT, AGY_NOTE, CLAUDE_EFFORT, CLAUDE_MODEL, CLAUDE_NO_HOOKS, CLAUDE_NO_MCP, CLAUDE_READ_TOOLS, CODEX_GARLIC_OFF, DIFF_LIMIT, GROK_MODEL, GROK_SWITCH, GROK_TIMEOUT_MS, MARKER, PROMPT, failureReason, grokFinalText, grokOff, isReview, parseArgs, refreshBase, report, reviewers, run, sameHead, trimDiff, withDeletedFiles, withoutParentSession } from './review.mjs';
 
 test('옵션을 읽고 모르는 옵션이나 값 없는 옵션은 거절한다', () => {
   assert.deepEqual(parseArgs([]), { pr: null, base: null, post: true });
@@ -46,6 +46,9 @@ test('리뷰어가 답을 내면 성공, 실패하거나 결과 파일이 없거
   const slow = await run(node('setTimeout(() => {}, 60000)'), 300);
   assert.equal(slow.ok, false);
   assert.match(slow.output, /끝나지 않아 멈췄다/);
+  const ownLimit = await run(node('setTimeout(() => {}, 60000)', { timeoutMs: 300 }));
+  assert.equal(ownLimit.ok, false);
+  assert.match(ownLimit.output, /끝나지 않아 멈췄다/);
 });
 
 test('없는 프로그램은 깔려 있지 않다고 알린다', async () => {
@@ -72,6 +75,8 @@ test('Grok은 같은 질문을 인자로 받고 읽기 도구만 쓰며, MCP·�
   const [gemini, , grok] = reviewers('diff 본문', '/tmp/out.md', '/tmp/grok-copy');
   assert.equal(grok.command, 'grok');
   assert.equal(grok.cwd, '/tmp/grok-copy');
+  assert.equal(grok.timeoutMs, GROK_TIMEOUT_MS);
+  assert.equal(gemini.timeoutMs, undefined);
   assert.equal(grok.vendor, 'xai');
   assert.deepEqual(grok.args.slice(0, 2), ['-p', gemini.args[1]]);
   const after = (flag, value) => grok.args.some((arg, i) => arg === flag && grok.args[i + 1] === value);
