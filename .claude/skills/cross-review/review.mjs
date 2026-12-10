@@ -17,6 +17,8 @@ export const CLAUDE_READ_TOOLS = 'Read,Grep,Glob';
 export const CLAUDE_NO_MCP = '{"mcpServers":{}}';
 export const CLAUDE_NO_HOOKS = '{"disableAllHooks":true}';
 const TIMEOUT_MS = 15 * 60 * 1000;
+// Grok은 diff가 크면(PR 16, 약 150KB) 생각 깊이 medium으로도 15분을 넘긴다. 깊이를 낮추는 대신 기다리는 시간을 늘린다.
+export const GROK_TIMEOUT_MS = 40 * 60 * 1000;
 
 export const NO_FINDINGS = '지적 없음';
 
@@ -143,6 +145,7 @@ export function reviewers(diff, outFile, grokCwd) {
       args: ['-p', agyPrompt, '--model', GROK_MODEL, ...GROK_READ_ONLY],
       env: { ...process.env, ...GROK_NO_EXTRAS },
       cwd: grokCwd,
+      timeoutMs: GROK_TIMEOUT_MS,
       finalText: grokFinalText,
       input: '',
       skip: tooLong ? `질문과 diff가 ${AGY_ARG_LIMIT}바이트를 넘어 명령 인자로 넘기지 않았다. grok은 프롬프트를 인자로 받고 macOS 인자 한도가 약 1MB다.` : undefined,
@@ -232,7 +235,7 @@ function readIfExists(file) {
   }
 }
 
-export function run(reviewer, timeoutMs = TIMEOUT_MS) {
+export function run(reviewer, timeoutMs = reviewer.timeoutMs ?? TIMEOUT_MS) {
   if (reviewer.skip) return Promise.resolve({ name: reviewer.name, vendor: reviewer.vendor, ok: false, output: reviewer.skip });
   return new Promise((resolve) => {
     let stdout = '';
