@@ -45,6 +45,8 @@ function show(review: ReviewItem) {
       ref={null}
       item={review}
       detail={null}
+      detailError=""
+      onRetryDetail={noop}
       labels={labelsOf(project)}
       conflictCount={0}
       mode="view"
