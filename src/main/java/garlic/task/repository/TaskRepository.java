@@ -8,6 +8,7 @@ import garlic.task.dto.TaskClaimDto;
 import garlic.task.dto.TaskDeployLinkDto;
 import garlic.task.dto.TaskDto;
 import garlic.task.dto.TaskLogDto;
+import garlic.task.dto.TaskStaleDto;
 import garlic.task.entity.TaskEntity;
 import garlic.task.entity.TaskStatus;
 
@@ -115,6 +116,14 @@ public class TaskRepository {
 	public List<TaskDeployLinkDto> takenWithPrs(String project) {
 		return this.tasks.findTakenWithPrs(project).stream()
 			.map(r -> new TaskDeployLinkDto(number(r[0]), number(r[1]), (String) r[2]))
+			.toList();
+	}
+
+	/** 모든 프로젝트에서 cutoff 뒤로 신호가 없는 맡은 일. 신호는 그 일의 작업 기록과 작업 중 표시다. */
+	@Transactional(readOnly = true)
+	public List<TaskStaleDto> staleTaken(long cutoff) {
+		return this.tasks.findStaleTaken(cutoff).stream()
+			.map(r -> new TaskStaleDto((String) r[0], number(r[1]), number(r[2])))
 			.toList();
 	}
 
