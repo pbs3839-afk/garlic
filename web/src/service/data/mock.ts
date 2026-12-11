@@ -1545,6 +1545,11 @@ export function createServiceMock(options: {
       return workOf(project).setGuard(me().name, id, guard, updatedAt, myRole(project) !== 'member');
     },
 
+    async slippedRules(key: string) {
+      await wait();
+      return workOf(find(key)).slipped();
+    },
+
     async projectHistory(key: string) {
       await wait();
       const project = find(key);

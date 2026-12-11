@@ -438,6 +438,14 @@ export interface Guard {
   check: string;
 }
 
+/** 최근 30일 안에 같은 지적을 두 번 넘게 받은 지켜야 할 것. 작업 기록의 "지적받은 규칙"에서 세요. */
+export interface SlippedRule {
+  id: number;
+  title: string;
+  guard: Guard | null;
+  slips: number;
+}
+
 export interface ItemRow {
   id: number;
   kind: string;
@@ -626,6 +634,7 @@ export interface ServiceApi {
   retireItem(key: string, id: number, updatedAt: number): Promise<void>;
   /** 따르는 중인 지켜야 할 것의 지키는 수단을 정해요. guard가 null이면 사람 판단으로 돌려요. 승인자와 주인만 해요. */
   setGuard(key: string, id: number, guard: Guard | null, updatedAt: number): Promise<ItemDetail>;
+  slippedRules(key: string): Promise<SlippedRule[]>;
   projectHistory(key: string): Promise<ProjectChange[]>;
   weekly(key: string): Promise<Weekly>;
   agentLoginRequest(id: string): Promise<AgentLoginRequest>;

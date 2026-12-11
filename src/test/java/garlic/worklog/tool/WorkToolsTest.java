@@ -81,7 +81,7 @@ class WorkToolsTest {
 		assertThat(tools.get("log_work").get("annotations").get("readOnlyHint").asBoolean()).isFalse();
 		assertThat(tools.get("log_work").get("inputSchema").get("properties").propertyNames())
 			.containsExactlyInAnyOrder("agent_role", "summary", "changed", "item_ids", "next_role", "handoff_note",
-					"branch", "pr", "keep_claim", "task_id");
+					"branch", "pr", "keep_claim", "task_id", "slipped_ids");
 		assertThat(tools.get("log_work").get("inputSchema").get("required")).hasSize(3);
 	}
 
@@ -248,6 +248,38 @@ class WorkToolsTest {
 
 		assertThat(this.jdbc.queryForObject("SELECT count(*) FROM work_logs", Long.class)).isEqualTo(before);
 		assertThat(this.jdbc.queryForObject("SELECT count(*) FROM work_log_items", Long.class)).isEqualTo(linksBefore);
+	}
+
+	@Test
+	void 같은_규칙이_30일_안에_두_번_지적되면_검사로_바꾸자고_알린다() throws Exception {
+		long rule = TestItems.added(this.mcp.callTool("game", KIM, this.kim, "add_item",
+				TestItems.item("응답 시간은 로그에 남긴다 " + (++this.serial), "rule", "시험용 요약.", "common")));
+		long notBinding = term(KIM, this.kim, "지적 대상이 아닌 용어");
+		Map<String, Object> early = log("backend", "승인 전 규칙 지적", "리뷰에서 지적받았다.");
+		early.put("slipped_ids", List.of(rule));
+		assertThat(call(early).text()).contains("사람이 승인한 지켜야 할 것이 아니다");
+		TestItems.approve(this.jdbc, rule, "lead");
+
+		Map<String, Object> first = log("backend", "로그 빠뜨림 고침", "리뷰에서 응답 시간 로그가 없다고 지적받아 넣었다.");
+		first.put("slipped_ids", List.of(rule));
+		ToolResult once = this.mcp.callTool("game", KIM, this.kim, "log_work", first);
+		long firstId = logged(once);
+		assertThat(once.text()).doesNotContain("린트나 시험");
+		assertThat(this.jdbc.queryForObject("SELECT slip FROM work_log_items WHERE log_id = ? AND item_id = ?", Integer.class,
+				firstId, rule)).isEqualTo(1);
+
+		Map<String, Object> second = log("backend", "또 로그 빠뜨림 고침", "같은 지적을 또 받았다.");
+		second.put("slipped_ids", List.of(rule));
+		second.put("item_ids", List.of(rule, notBinding));
+		ToolResult twice = this.mcp.callTool("game", KIM, this.kim, "log_work", second);
+		long secondId = logged(twice);
+		assertThat(twice.text()).contains("규칙(#" + rule + ")은 30일 안에 2번 지적됐다").contains("린트나 시험");
+		assertThat(this.jdbc.queryForObject("SELECT slip FROM work_log_items WHERE log_id = ? AND item_id = ?", Integer.class,
+				secondId, notBinding)).isEqualTo(0);
+
+		Map<String, Object> wrong = log("backend", "용어를 지적으로", "틀린 번호.");
+		wrong.put("slipped_ids", List.of(notBinding));
+		assertThat(call(wrong).text()).contains("slipped_ids");
 	}
 
 	private ToolResult call(Map<String, Object> log) throws Exception {

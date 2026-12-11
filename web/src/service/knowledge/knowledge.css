@@ -41,3 +41,7 @@
 .guard-change { margin-top: var(--space-3); }
 .guard-edit { display: flex; flex-direction: column; gap: var(--space-4); }
 .guard-edit input { height: 44px; border: 1px solid var(--line); padding: 0 var(--space-6); background: var(--panel); color: var(--text); font-size: var(--text-md); }
+/* 같은 지적이 두 번 넘게 나온 규칙(SlippedRules). 표 위에 둔다. */
+.slipped-rules { margin: 0 0 var(--space-8); }
+.slipped-rules ul { margin: var(--space-3) 0 0; padding-left: var(--space-8); }
+.slipped-rules li { margin: var(--space-2) 0; }

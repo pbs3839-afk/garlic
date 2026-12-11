@@ -27,6 +27,9 @@ import garlic.member.dto.SeatDto;
 import garlic.member.repository.SeatRepository;
 import garlic.project.dto.KindRuleDto;
 import garlic.project.repository.ProjectRepository;
+import garlic.worklog.dto.SlippedRuleDto;
+import garlic.worklog.repository.WorkLogRepository;
+import garlic.worklog.tool.LogWorkTool;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -56,9 +59,12 @@ public class ItemService {
 
 	private final DailyLimits limits;
 
+	private final WorkLogRepository logs;
+
 	public ItemService(SeatRepository people, ItemRepository items, ProjectRepository settings, TransactionTemplate transaction,
-			Clock clock, DailyLimits limits) {
+			Clock clock, DailyLimits limits, WorkLogRepository logs) {
 		this.limits = limits;
+		this.logs = logs;
 		this.people = people;
 		this.items = items;
 		this.settings = settings;
@@ -189,6 +195,13 @@ public class ItemService {
 		});
 		log.info("지키는 수단 바꿈: 프로젝트={} 항목={} 수단={} 사람={}", key, id, guard == null ? "-" : guard.kind(), me.userId());
 		return item(me, key, id);
+	}
+
+	/** 최근 30일 안에 같은 지적을 두 번 넘게 받은 지켜야 할 것. 팀 지식 화면이 "검사로 바꾸자"고 알린다. */
+	public List<SlippedRuleDto> slipped(SignedIn me, String key) {
+		this.people.requireSeat(key, me);
+		long since = this.clock.millis() - LogWorkTool.SLIP_DAYS * 24 * 60 * 60_000L;
+		return this.logs.slippedRules(key, since, LogWorkTool.SLIP_REPEAT);
 	}
 
 	private static GuardDto webGuard(String kind, String check) {

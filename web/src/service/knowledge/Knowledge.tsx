@@ -3,7 +3,7 @@ import { ConfirmDialog, type Question } from '../../common/ConfirmDialog';
 import { ago } from '../../common/format';
 import { labelsOf, Skeleton } from '../../common/labels';
 import { usePaged } from '../../common/usePaged';
-import { messageOf, type GuardKind, type ItemDetail, type ItemRow, type ItemStatus, type ProjectDetail } from '../data/api';
+import { messageOf, type GuardKind, type ItemDetail, type SlippedRule, type ItemRow, type ItemStatus, type ProjectDetail } from '../data/api';
 import { useService } from '../data/context';
 import { Kind } from '../parts/Chips';
 import { GuardChip } from '../parts/Guard';
@@ -16,6 +16,7 @@ import { Tabs } from '../parts/Tabs';
 import { navigate, projectPath, useSearchParam } from '../app/router';
 import { KnowledgeAdd } from './KnowledgeAdd';
 import { KnowledgeDetail } from './KnowledgeDetail';
+import { SlippedRules } from './SlippedRules';
 
 const PAGE = 20;
 const SUB = '사람이 승인한 결정과 규칙. 에이전트는 이것을 읽고 일해요.';
@@ -48,6 +49,18 @@ export function Knowledge({ project }: { project: ProjectDetail }) {
     [api, project.key, status, kind, role, q],
   );
   const list = usePaged<ItemRow>(load);
+  const [slipped, setSlipped] = useState<SlippedRule[]>([]);
+
+  useEffect(() => {
+    let live = true;
+    api.slippedRules(project.key).then(
+      (value) => live && setSlipped(value),
+      () => live && setSlipped([]),
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, project.key, list.items]);
 
   useEffect(() => {
     setQ(urlQ);
@@ -176,6 +189,16 @@ export function Knowledge({ project }: { project: ProjectDetail }) {
           찾기
         </button>
       </form>
+
+      {slipped.length > 0 && (
+        <SlippedRules
+          rules={slipped}
+          onPick={(id) => {
+            setSelected(id);
+            setOpen(true);
+          }}
+        />
+      )}
 
       {list.error && <LoadError message={list.error} onRetry={list.reload} />}
 

@@ -45,13 +45,18 @@ public class WorkLogItemEntity {
 	@Column(nullable = false)
 	private String project;
 
+	/** 이 작업에서 사람이나 리뷰가 이 규칙을 어겼다고 지적했는지. 아니면 근거로 쓴 항목이다. */
+	@Column(nullable = false)
+	private boolean slip;
+
 	protected WorkLogItemEntity() {
 	}
 
-	public WorkLogItemEntity(long logId, long itemId, String project) {
+	public WorkLogItemEntity(long logId, long itemId, String project, boolean slip) {
 		this.logId = logId;
 		this.itemId = itemId;
 		this.project = project;
+		this.slip = slip;
 	}
 
 }

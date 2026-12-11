@@ -164,6 +164,19 @@ class ItemControllerTest {
 		assertThat(row.get("guard").get("kind").asString()).isEqualTo("test");
 
 		assertThat(error(team.han().post(items(key) + "/" + id + "/guard", guard), 409)).isEqualTo("changed");
+
+		long now = System.currentTimeMillis();
+		for (long at : List.of(now - 40L * 86_400_000, now - 3_600_000, now - 60_000)) {
+			this.jdbc.update("INSERT INTO work_logs(project,author,agent_role,summary,changed,created_at) "
+					+ "VALUES (?,'kim','frontend','지적받음','고쳤다.',?)", key, at);
+			long log = this.jdbc.queryForObject("SELECT max(id) FROM work_logs WHERE project = ?", Long.class, key);
+			this.jdbc.update("INSERT INTO work_log_items(log_id,item_id,project,slip) VALUES (?,?,?,1)", log, id, key);
+		}
+		JsonNode slipped = ok(team.lee().get(items(key) + "/slipped"));
+		assertThat(slipped.size()).isEqualTo(1);
+		assertThat(slipped.get(0).get("id").asLong()).isEqualTo(id);
+		assertThat(slipped.get(0).get("slips").asInt()).isEqualTo(2);
+		assertThat(slipped.get(0).get("guard").get("kind").asString()).isEqualTo("test");
 		Map<String, Object> clear = new HashMap<>();
 		clear.put("updatedAt", changed.get("updatedAt").asLong());
 		assertThat(ok(team.han().post(items(key) + "/" + id + "/guard", clear)).get("guard").isNull()).isTrue();

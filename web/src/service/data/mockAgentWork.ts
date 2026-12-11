@@ -4,6 +4,7 @@ import {
   type AddedItem,
   type Claim,
   type Guard,
+  type SlippedRule,
   type ItemChange,
   type ItemDetail,
   type ItemEdit,
@@ -31,6 +32,8 @@ interface StoredItem extends ItemRow {
   body: string;
   reason: string | null;
   recommendation?: Recommendation;
+  /** 최근 30일 안에 지적받은 작업 기록 수. 화면 시험과 미리보기용이에요. */
+  slips?: number;
 }
 
 interface StoredClaim extends Claim {
@@ -210,7 +213,7 @@ function seedMoreItems(start: number): StoredItem[] {
       '서버는 AWS 한 대에 올린다',
       '서버와 DB를 작은 서버 한 대에 같이 둔다.',
       '',
-      { reason: '크레딧으로 3월까지 쓸 수 있다. 서버를 나누는 것은 비용 때문에 버렸다.' },
+      { reason: '크레딧으로 3월까지 쓸 수 있다. 서버를 나누는 것은 비용 때문에 버렸다.', slips: 2 },
     ),
     item(
       9,
@@ -327,6 +330,7 @@ export interface AgentWork {
   add(by: string, input: NewItem): AddedItem;
   retire(by: string, id: number, updatedAt: number, canApprove: boolean): void;
   setGuard(by: string, id: number, guard: Guard | null, updatedAt: number, canApprove: boolean): ItemDetail;
+  slipped(): SlippedRule[];
   claims(): Claim[];
   release(id: number): void;
   logs(query: LogQuery): Page<LogRow>;
@@ -407,7 +411,7 @@ export function createAgentWork(project: { roles: RoleDef[]; kinds: KindDef[] })
   }
 
   function toRow(item: StoredItem): ItemRow {
-    const { body: _body, reason: _reason, ...row } = item;
+    const { body: _body, reason: _reason, slips: _slips, ...row } = item;
     return row;
   }
 
@@ -604,6 +608,15 @@ export function createAgentWork(project: { roles: RoleDef[]; kinds: KindDef[] })
       items.unshift(item);
       record(item, 'create', by, 'human', now);
       return { id, status };
+    },
+
+    slipped() {
+      return copy(
+        items
+          .filter((x) => x.status === 'valid' && x.approvedBy && (x.slips ?? 0) >= 2)
+          .sort((a, b) => (b.slips ?? 0) - (a.slips ?? 0) || a.id - b.id)
+          .map((x) => ({ id: x.id, title: x.title, guard: x.guard, slips: x.slips ?? 0 })),
+      );
     },
 
     setGuard(by, id, guard, updatedAt, canApprove) {

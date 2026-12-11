@@ -103,3 +103,15 @@ describe('지키는 것', () => {
     expect(within(detail).queryByRole('button', { name: '바꾸기' })).not.toBeInTheDocument();
   });
 });
+
+describe('같은 지적', () => {
+  test('30일 안에 두 번 지적된 규칙을 표 위에 알리고, 누르면 그 항목이 열린다', async () => {
+    const { user } = openAt('/p/game/items');
+    const notice = await screen.findByText(/같은 지적이 두 번 넘게 나온 규칙이 1건 있어요/);
+    const box = notice.closest('.slipped-rules') as HTMLElement;
+    expect(within(box).getByText(/린트나 시험을 만들게 한 뒤/)).toBeInTheDocument();
+    await user.click(within(box).getByRole('button', { name: /서버는 AWS 한 대에 올린다/ }));
+    const detail = screen.getByRole('region', { name: '고른 항목' });
+    expect(await within(detail).findByRole('heading', { name: '서버는 AWS 한 대에 올린다' })).toBeInTheDocument();
+  });
+});

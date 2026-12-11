@@ -37,6 +37,13 @@ public class LogWorkTool {
 
 	private static final int PR_MAX = 200;
 
+	/** 같은 규칙이 이 기간 안에 이만큼 지적되면 검사로 바꾸자고 알린다. 화면(ItemService)도 같은 값을 쓴다. */
+	public static final int SLIP_DAYS = 30;
+
+	public static final int SLIP_REPEAT = 2;
+
+	private static final long DAY = 24 * 60 * 60_000L;
+
 	private final WorkLogRepository logs;
 
 	private final ItemRepository items;
@@ -80,16 +87,18 @@ public class LogWorkTool {
 			@McpToolParam(description = "PR 번호나 주소", required = false) String pr,
 			@McpToolParam(description = "true면 작업 중 표시를 풀지 않는다", required = false) Boolean keep_claim,
 			@McpToolParam(description = "내 주인이 맡은 할 일의 번호",
-					required = false) Long task_id) {
+					required = false) Long task_id,
+			@McpToolParam(description = "이 작업에서 사람이나 리뷰가 어겼다고 지적한 지켜야 할 것의 번호들", required = false) List<Long> slipped_ids) {
 		Caller caller = Caller.from(context.transportContext());
 		String tool = ToolNames.of(context.clientInfo());
 		return Replies.run(() -> log(caller, tool, Inputs.text(agent_role), Inputs.text(summary), Inputs.text(changed),
 				item_ids, Inputs.optional(next_role), Inputs.optional(handoff_note), Inputs.optional(branch),
-				Inputs.optional(pr), Boolean.TRUE.equals(keep_claim), task_id));
+				Inputs.optional(pr), Boolean.TRUE.equals(keep_claim), task_id, slipped_ids));
 	}
 
 	private String log(Caller caller, String tool, String role, String summary, String changed, List<Long> itemIds,
-			String nextRole, String handoffNote, String branch, String pr, boolean keepClaim, Long taskId) {
+			String nextRole, String handoffNote, String branch, String pr, boolean keepClaim, Long taskId,
+			List<Long> slippedIds) {
 		String project = caller.project();
 		List<String> roles = this.settings.roleKeys(project);
 		Inputs.requireRole(role, roles, "agent_role");
@@ -112,7 +121,8 @@ public class LogWorkTool {
 		}
 		Secrets.checkNoSecrets(summary, changed, handoffNote, branch, pr);
 
-		List<Long> ids = Inputs.ids(itemIds);
+		List<Long> slips = Inputs.ids(slippedIds);
+		List<Long> ids = java.util.stream.Stream.concat(Inputs.ids(itemIds).stream(), slips.stream()).distinct().toList();
 		record Done(long id, ClaimDto released) {
 		}
 		long now = this.clock.millis();
@@ -133,8 +143,14 @@ public class LogWorkTool {
 					throw new Rejection("이 프로젝트에 없는 항목 번호다(#" + itemId + ").", "item_ids에서 그 번호를 빼거나 search_items로 다시 찾는다.");
 				}
 			}
+			for (Long slip : slips) {
+				if (!this.items.isBinding(project, slip)) {
+					throw new Rejection("지적받은 규칙(#" + slip + ")이 사람이 승인한 지켜야 할 것이 아니다.",
+							"slipped_ids에는 brief의 지켜야 할 것이나 검사가 지키는 것에 나온 번호만 적는다.");
+				}
+			}
 			long logId = this.logs.insert(new NewLogDto(project, caller.member(), role, tool, summary, changed,
-					nextRole, handoffNote, branch, pr, ids, now, taskId));
+					nextRole, handoffNote, branch, pr, ids, now, taskId, slips));
 			ClaimDto mine = !releasing ? null
 					: this.claims.liveMine(project, caller.member(), branch, now).orElse(null);
 			if (mine != null && this.claims.release(project, mine.id(), caller.member(), "done", logId, now) == 0) {
@@ -146,6 +162,14 @@ public class LogWorkTool {
 		StringBuilder reply = new StringBuilder("남긴 작업 기록: #" + done.id() + ".");
 		if (!ids.isEmpty()) {
 			reply.append(" 근거 항목 ").append(ids.size()).append("건을 연결했다.");
+		}
+		if (!slips.isEmpty()) {
+			for (var slip : this.logs.slipCounts(project, slips, now - SLIP_DAYS * DAY).entrySet()) {
+				if (slip.getValue() >= SLIP_REPEAT) {
+					reply.append(" 규칙(#").append(slip.getKey()).append(")은 ").append(SLIP_DAYS).append("일 안에 ")
+						.append(slip.getValue()).append("번 지적됐다. 글보다 린트나 시험으로 지키자고 사람에게 제안한다.");
+				}
+			}
 		}
 		if (taskId != null) {
 			reply.append(" 할 일(#").append(taskId).append(")에 붙였다.");

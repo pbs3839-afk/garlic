@@ -160,6 +160,15 @@ public class ItemRepository {
 		return "edit";
 	}
 
+	/** 사람이 승인해서 따르는 중인 항목(지켜야 할 것)인지. */
+	@Transactional(readOnly = true)
+	public boolean isBinding(String project, long id) {
+		return this.items.findByIdAndProject(id, project)
+			.map(item -> item.toItem(List.of()))
+			.filter(item -> ItemStatus.VALID.equals(item.status()) && item.approvedBy() != null)
+			.isPresent();
+	}
+
 	@Transactional(readOnly = true)
 	public List<Long> existing(String project, List<Long> ids) {
 		return ids.isEmpty() ? List.of() : this.items.findExistingIds(project, ids);
