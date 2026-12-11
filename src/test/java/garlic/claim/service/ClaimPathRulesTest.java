@@ -49,8 +49,8 @@ class ClaimPathRulesTest {
 	}
 
 	@Test
-	void 유지_시간은_비우면_4시간이고_1에서_24까지_받는다() {
-		assertThat(ClaimRules.hours(null, "hours")).isEqualTo(4);
+	void 유지_시간은_비우면_1시간이고_1에서_24까지_받는다() {
+		assertThat(ClaimRules.hours(null, "hours")).isEqualTo(1);
 		assertThat(ClaimRules.hours(1, "hours")).isEqualTo(1);
 		assertThat(ClaimRules.hours(24, "hours")).isEqualTo(24);
 		assertThatThrownBy(() -> ClaimRules.hours(0, "hours")).isInstanceOf(Rejection.class);

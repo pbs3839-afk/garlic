@@ -104,7 +104,7 @@ class ClaimToolsTest {
 			.containsEntry("branch", "feat/t1")
 			.containsEntry("status", "active");
 		long life = (Long) row.get("expires_at") - (Long) row.get("created_at");
-		assertThat(life).isEqualTo(4 * HOUR);
+		assertThat(life).isEqualTo(1 * HOUR);
 		assertThat((Long) row.get("created_at")).isBetween(before, System.currentTimeMillis());
 		assertThat(areas(id)).containsExactly("t1/server/auth", "t1/web/login");
 	}
@@ -270,6 +270,8 @@ class ClaimToolsTest {
 	@Test
 	void 경로_확인_주소는_비어_있음과_내_표시와_남의_표시와_만료된_내_표시를_가린다() throws Exception {
 		long id = claimed(claim(KIM, this.kim, "feat/t8", "프로필 고치기", 1, "t8/server/profile"));
+		// 기본 유지 시간과 같은 1시간짜리라 확인이 늘릴 것이 없다. 만료가 5분 남은 것으로 당겨 둔다.
+		this.jdbc.update("UPDATE work_claims SET expires_at = ? WHERE id = ?", System.currentTimeMillis() + 5 * 60_000L, id);
 		long before = this.jdbc.queryForObject("SELECT expires_at FROM work_claims WHERE id = ?", Long.class, id);
 
 		JsonNode free = check(KIM, "t8/server/other/a.ts", "feat/t8", 200);
@@ -280,7 +282,7 @@ class ClaimToolsTest {
 		assertThat(mine.get("result").asString()).isEqualTo("mine");
 		assertThat(mine.get("claim").get("id").asLong()).isEqualTo(id);
 		long after = this.jdbc.queryForObject("SELECT expires_at FROM work_claims WHERE id = ?", Long.class, id);
-		assertThat(after).isGreaterThan(before + 2 * HOUR);
+		assertThat(after).isGreaterThan(before + HOUR / 2);
 		assertThat(mine.get("claim").get("expiresAt").asLong()).isEqualTo(after);
 
 		JsonNode taken = check(LEE, "T8/server/profile/avatar.ts", "feat/t8-lee", 200);

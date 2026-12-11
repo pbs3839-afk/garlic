@@ -17,7 +17,7 @@ public final class ClaimRules {
 
 	public static final int SUMMARY_MAX = 200;
 
-	public static final int DEFAULT_HOURS = 4;
+	public static final int DEFAULT_HOURS = 1;
 
 	public static final int LIFE_HOURS = 24;
 
