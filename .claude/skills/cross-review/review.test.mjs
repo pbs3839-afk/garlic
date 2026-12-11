@@ -26,6 +26,10 @@ test('DB 규칙은 마지막 변경 파일까지 보고 판단하라고 묻는�
   assert.match(PROMPT, /R_app_grants\.sql/);
 });
 
+test('PR이 한 가지 일만 하는지 묻는다', () => {
+  assert.match(PROMPT, /PR 하나는 한 가지 일만 한다/);
+});
+
 const node = (code, extra = {}) => ({ name: '시험', vendor: 'test', command: process.execPath, args: ['-e', code], input: '', ...extra });
 
 test('리뷰어가 답을 내면 성공, 실패하거나 결과 파일이 없거나 시간이 넘으면 실패로 돌려준다', async () => {
