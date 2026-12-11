@@ -499,15 +499,15 @@ cd ~/garlic-deploy && env -i HOME="$HOME" PATH=/usr/bin:/bin ./status.sh
 
 ## 모니터링을 넣은 뒤 처음 올릴 때
 
-2026-12-09에 서버 지표와 Prometheus, alertmanager, Grafana 구성을 넣었다(아래 "서버 지표와 그래프"). `compose.yaml`, `env.example`이 바뀌고 `monitoring/` 폴더가 새로 생겨서 `deploy/ship.sh`가 서버에서 한 번 멈춘다. 처음 한 번은 이렇게 올린다. 모니터링을 켜지 않아도 1~3은 해야 새 판이 올라간다.
+2026-12-09에 서버 지표와 Prometheus, alertmanager, Grafana 구성을 넣었다(아래 "서버 지표와 그래프"). `compose.yaml`, `env.example`이 바뀌고 `monitoring/` 폴더가 새로 생겼다. 같은 날 `backup.sh`, `status.sh`(`.env` 값 양끝의 따옴표를 벗긴다), `restore.sh`(중간에 멈추면 어디까지 갔는지 알린다), `.dockerignore`도 바뀌었다. 그래서 `deploy/ship.sh`가 서버에서 한 번 멈춘다. 처음 한 번은 이렇게 올린다. 모니터링을 켜지 않아도 1~3은 해야 새 판이 올라간다.
 
-1. 개발 컴퓨터에서 평소처럼 올린다. 서버에서 DB를 백업하고 "설정 파일이 바뀌었다: compose.yaml env.example monitoring/"로 멈춘다. 아무것도 바꾸지 않은 상태다. 다른 파일이 같이 적혀 있으면 이 순서로 올리지 않는다.
+1. 개발 컴퓨터에서 평소처럼 올린다. 서버에서 DB를 백업하고 "설정 파일이 바뀌었다: compose.yaml .dockerignore backup.sh status.sh restore.sh env.example monitoring/"로 멈춘다. 아무것도 바꾸지 않은 상태다. 다른 파일이 같이 적혀 있으면 이 순서로 올리지 않는다.
 
 ```bash
 deploy/ship.sh
 ```
 
-2. 서버에 접속해 새 설정 파일을 배포 폴더에 놓고, `.env`에 Grafana 비밀번호를 더한다.
+2. 서버에 접속해 새 설정 파일을 배포 폴더에 놓고, `.env`에 Grafana 비밀번호를 더한다. 값이 든 비밀번호 줄이 이미 있으면 더하지 않는다. `monitoring/`은 `rsync -a --checksum --delete`로 맞춰서, 폴더가 이미 있어도 새 판과 같아진다.
 
 ```bash
 ssh -i ~/.ssh/garlic-key.pem ubuntu@서버주소
@@ -515,10 +515,12 @@ ssh -i ~/.ssh/garlic-key.pem ubuntu@서버주소
 
 ```bash
 cd ~/garlic-deploy
+new=~/garlic-new/garlic-deploy
 cp compose.yaml compose.yaml.prev-monitoring
-cp ~/garlic-new/garlic-deploy/compose.yaml ~/garlic-new/garlic-deploy/env.example .
-cp -R ~/garlic-new/garlic-deploy/monitoring .
-echo "GARLIC_GRAFANA_PASSWORD=$(openssl rand -hex 24)" >> .env
+cp $new/compose.yaml $new/env.example $new/.dockerignore $new/backup.sh $new/status.sh $new/restore.sh .
+chmod +x backup.sh status.sh restore.sh
+rsync -a --checksum --delete $new/monitoring/ monitoring/
+grep -q "^GARLIC_GRAFANA_PASSWORD=." .env || echo "GARLIC_GRAFANA_PASSWORD=$(openssl rand -hex 24)" >> .env
 ```
 
 3. 서버에서 나와 다시 올린다. 이제 설정 파일이 같아서 끝까지 간다. 새 서버는 관리 포트(8081)에 지표를 연다.
@@ -527,7 +529,7 @@ echo "GARLIC_GRAFANA_PASSWORD=$(openssl rand -hex 24)" >> .env
 deploy/ship.sh
 ```
 
-4. 아래 "서버 지표와 그래프"의 "켜는 순서"를 한다.
+4. 아래 "서버 지표와 그래프"의 "켜는 순서"를 한다. `status.sh`를 이번에 처음 놓은 서버라면 위 "서버가 멈추면 알린다"의 1~5도 한다.
 
 ## 서버 지표와 그래프
 
@@ -596,7 +598,8 @@ cd ~/garlic-deploy && docker compose stop grafana
 
 - `deploy/ship.sh --rollback`으로 지표 주소가 없는 옛 판으로 되돌리면 3분 뒤 "서버 지표가 들어오지 않아요"가 온다. 그때는 모니터링을 끈다.
 - `monitoring/`의 파일이 바뀐 판은 `deploy/ship.sh`가 설정 파일처럼 멈춘다. 그때는 위 2번처럼 `monitoring/`을 옮긴 뒤 다시 올리고, `docker compose --profile monitoring restart prometheus alertmanager`로 새 설정을 읽힌다. 대시보드만 바뀌었으면 Grafana를 다시 띄운다.
-- 2026-12-09에 로컬 Docker에서 서버, MySQL, 모니터링을 띄워 확인했다. 수집 대상 셋(garlic, host, prometheus)이 모두 `up`이고, 알림 규칙 일곱 개가 읽히고, Grafana에 대시보드가 올라왔다. 서버를 멈추자 3분 뒤 "서버 지표가 들어오지 않아요"가 웹훅으로 갔다. 배포한 서버에서는 아직 해 보지 않았다.
+- 2026-12-09에 로컬 Docker에서 서버, MySQL, 모니터링을 띄워 확인했다. 수집 대상 셋(garlic, host, prometheus)이 모두 `up`이고, 알림 규칙 일곱 개가 읽히고, Grafana에 대시보드가 올라왔다. 서버를 멈추자 3분 뒤 "서버 지표가 들어오지 않아요"가 웹훅으로 갔다.
+- 2026-12-10에 배포한 서버에서 알림 쪽(`monitoring`)을 켰다. `prometheus`, `alertmanager`, `node-exporter`가 떴고, 켠 직후 `free -m`은 전체 1905MB, 사용 1294MB, 쓸 수 있는 것 611MB였다. 켜는 순서 2번의 시험 알림이 디스코드 채널에 왔다. 서버에서 수집 대상이 `up`인지, 실제 규칙이 알림을 보내는지, Grafana가 뜨는지는 아직 보지 않았다.
 
 ## 아침 운영 요약
 
@@ -743,7 +746,7 @@ macOS, Docker Desktop(Compose 5.6.0), JDK 21에서 했다.
 
 ## 배포한 서버에서 확인한 것
 
-2026-11-17~23에 사람과 Claude가 직접 한 것이다.
+2026-11-17부터 사람과 Claude가 직접 한 것이다.
 
 - 2026-11-17~18에 AWS 서울 리전의 EC2 t3.small(Ubuntu 24.04)에 `deploy/`의 묶음으로 띄웠다. 이름은 DuckDNS의 garlics.duckdns.org이고 고정 주소(Elastic IP)를 붙였다. 밖에서 열린 포트는 80과 443뿐이다.
 - Caddy가 Let's Encrypt 공인 인증서를 받았다(2027-02-15까지). `http://`로 열면 `https://`로 넘어간다.
@@ -759,6 +762,7 @@ macOS, Docker Desktop(Compose 5.6.0), JDK 21에서 했다.
 - 2026-11-23에 백업 실패 알림을 디스코드 웹훅으로 켰다. 서버 `backup.sh`를 새 파일로 바꾸고(옛 파일은 `backup.sh.prev`) `GARLIC_BACKUP_BUCKET=없는-버킷 ./backup.sh`로 S3 단계에서 일부러 실패시켜, 종료 코드 1과 함께 채널에 글을 보냈다.
 - 2026-11-23에 main `65266ed`(PR 56~59)를 올렸다. 묶음의 설정 파일이 서버와 같아서 `garlic.jar`, `web/`, `release.properties`, `env.example`만 바꾸고 `docker compose up -d --build garlic`로 다시 띄웠다. 서버는 9초 만에 떴고 할 일 자동 끝내기가 할 일 #6을 끝냈다. 화면 폴더를 바꿔치기해서 Nginx가 옛 화면을 내보낸 일은 위 "화면"에 적었다.
 - 2026-11-24에 main `3c661dc`(PR 62, 결정 #31)를 올렸다. 위 "트리거를 권한으로 바꾼 뒤 처음 올릴 때"의 순서를 따랐다. 바뀐 설정 파일은 `db_accounts.sql`, `restore.sh` 둘이라 그것과 `garlic.jar`, `release.properties`를 바꾸고 화면은 `rsync -a --delete`로 맞췄다. 이번에는 Nginx를 다시 띄우지 않아도 새 화면이 나왔다. 할 일 자동 끝내기가 #30과 #32를 끝냈고, #32의 이력(`done`)은 서버 코드가 남겼다.
+- 2026-12-10에 main `531daf5`(PR 16, 18~25)를 올렸다. 위 "모니터링을 넣은 뒤 처음 올릴 때"의 순서를 따랐다. 멈춘 문장에 적힌 설정 파일은 `compose.yaml`, `.dockerignore`, `backup.sh`, `status.sh`, `restore.sh`, `env.example`, `monitoring/`이었다. 서버는 23초 만에 떴고 Nginx도 새로 떴다. 할 일 자동 끝내기가 할 일 #78, #111을 끝냈다. 밖에서 `/healthz`가 200으로 답했다.
 - 2026-11-23에 game 프로젝트에 남아 있던 옛 주인 토큰을 `owner --project game --revoke-human-tokens`로 폐기했다. 두 프로젝트 모두 사람용 토큰이 남지 않았고 사람은 구글 로그인으로만 들어온다.
 
 ## 아직 해 보지 않은 것
