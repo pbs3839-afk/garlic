@@ -82,7 +82,7 @@ class RequestStatementsTest {
 		List<String> taken = statements(() -> check("count/web/a.ts", "feat/count"));
 		List<String> mine = statements(() -> check("count/server/b.ts", "feat/count"));
 		// 내 표시의 만료를 늘리는 길. 만료를 앞당겨 두면 확인이 늘린다.
-		this.jdbc.update("UPDATE work_claims SET expires_at = expires_at - 3600000 WHERE branch = 'feat/count'");
+		this.jdbc.update("UPDATE work_claims SET expires_at = expires_at - 1800000 WHERE branch = 'feat/count'");
 		List<String> extend = statements(() -> check("count/server/c.ts", "feat/count"));
 		List<String> brief = statements(
 				() -> this.mcp.callTool("game", KIM, this.kim, "brief", Map.of("role", "backend")).text());
