@@ -3,6 +3,7 @@ import {
   ApiError,
   type AddedItem,
   type Claim,
+  type Guard,
   type ItemChange,
   type ItemDetail,
   type ItemEdit,
@@ -64,6 +65,7 @@ function seedItems(start: number): StoredItem[] {
     replaces,
     replacedBy: null,
     approvedBy: null,
+    guard: null,
   });
 
   return [
@@ -83,6 +85,7 @@ function seedItems(start: number): StoredItem[] {
       replaces: null,
       replacedBy: null,
       approvedBy: 'lead',
+      guard: { kind: 'test', check: 'src/test/java/garlic/PagesTest.java' },
     },
     review(
       14,
@@ -165,6 +168,7 @@ function seedMoreItems(start: number): StoredItem[] {
     replaces: null,
     replacedBy: null,
     approvedBy,
+    guard: null,
     ...more,
   });
 
@@ -322,6 +326,7 @@ export interface AgentWork {
   edit(by: string, id: number, edit: ItemEdit): void;
   add(by: string, input: NewItem): AddedItem;
   retire(by: string, id: number, updatedAt: number, canApprove: boolean): void;
+  setGuard(by: string, id: number, guard: Guard | null, updatedAt: number, canApprove: boolean): ItemDetail;
   claims(): Claim[];
   release(id: number): void;
   logs(query: LogQuery): Page<LogRow>;
@@ -358,6 +363,7 @@ export function createAgentWork(project: { roles: RoleDef[]; kinds: KindDef[] })
       updatedAt: item.updatedAt,
       setting: item.kind === 'setting',
       recommendation: item.recommendation ?? null,
+      guard: item.guard,
       replaces: target
         ? {
             id: target.id,
@@ -593,10 +599,29 @@ export function createAgentWork(project: { roles: RoleDef[]; kinds: KindDef[] })
         replaces: null,
         replacedBy: null,
         approvedBy: null,
+        guard: null,
       };
       items.unshift(item);
       record(item, 'create', by, 'human', now);
       return { id, status };
+    },
+
+    setGuard(by, id, guard, updatedAt, canApprove) {
+      const item = items.find((x) => x.id === id);
+      if (!item) throw new ApiError(404, 'not_found', `이 프로젝트에 없는 항목이에요(#${id}). 목록을 다시 불러와 주세요.`);
+      if (!canApprove) throw new ApiError(403, 'approver_only', '지키는 수단은 승인자와 주인만 정해요. 승인자에게 말해 주세요.');
+      if (item.status !== 'valid' || !item.approvedBy) {
+        throw new ApiError(409, 'not_binding', '사람이 승인해서 따르는 중인 항목에만 지키는 수단을 정해요.');
+      }
+      const check = guard?.check.trim() ?? '';
+      if (guard && (check.length < 1 || check.length > 300)) {
+        throw new ApiError(400, 'invalid', `검사 위치는 1~300자예요(지금 ${check.length}자). 검사 파일 경로나 CI 잡 이름을 적어 주세요.`);
+      }
+      if (item.updatedAt !== updatedAt) throw new ApiError(409, 'changed', '그 사이 다른 사람이 이 항목을 바꿨어요. 목록을 다시 불러온 뒤 해 주세요.');
+      item.guard = guard ? { kind: guard.kind, check } : null;
+      item.updatedAt = later(item.updatedAt);
+      record(item, 'guard', by, 'human', item.updatedAt);
+      return this.item(id);
     },
 
     retire(by, id, updatedAt, canApprove) {

@@ -36,3 +36,8 @@
   .filter-bar .select select { min-width: 0; width: 100%; }
   .filter-bar > button { flex: 1 1 100%; }
 }
+/* 지키는 것(GuardField). 고른 항목의 사실 목록 안에서 바꾼다. */
+.guard-effect { display: block; margin-top: var(--space-2); }
+.guard-change { margin-top: var(--space-3); }
+.guard-edit { display: flex; flex-direction: column; gap: var(--space-4); }
+.guard-edit input { height: 44px; border: 1px solid var(--line); padding: 0 var(--space-6); background: var(--panel); color: var(--text); font-size: var(--text-md); }

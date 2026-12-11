@@ -5,6 +5,7 @@ import type { GroupPick, ItemDetail, Recommendation, ReviewItem, SettingGroup, S
 import { Chip, Kind } from '../parts/Chips';
 import { Compare } from '../parts/Compare';
 import { Callout, ErrorText } from '../parts/Feedback';
+import { GUARD_LABEL, guardEffect } from '../parts/Guard';
 import { ItemHistory } from '../parts/History';
 import { Icon } from '../parts/Icon';
 import { Undecided } from '../parts/Undecided';
@@ -112,6 +113,17 @@ export function ReviewDetail(props: ReviewDetailProps) {
             <>
               <dt>에이전트가 적은 이유</dt>
               <dd>{item.reason}</dd>
+            </>
+          )}
+          {item.guard && (
+            <>
+              <dt>지키는 것 (에이전트 제안)</dt>
+              <dd>
+                {GUARD_LABEL[item.guard.kind]} · <code>{item.guard.check}</code>
+                <span className="help guard-effect">
+                  승인하면 이 표시도 믿어요. {guardEffect(item.guard)} 틀렸으면 승인한 뒤 팀 지식에서 바꿔 주세요.
+                </span>
+              </dd>
             </>
           )}
           <dt>받는 파트</dt>

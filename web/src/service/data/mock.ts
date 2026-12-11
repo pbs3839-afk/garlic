@@ -15,6 +15,7 @@ import {
   HOSTED_PLACE,
   type HostedService,
   type Connection,
+  type Guard,
   type Invitation,
   type Invited,
   type KindDef,
@@ -1536,6 +1537,12 @@ export function createServiceMock(options: {
       await wait();
       const project = find(key);
       workOf(project).retire(me().name, id, updatedAt, myRole(project) !== 'member');
+    },
+
+    async setGuard(key: string, id: number, guard: Guard | null, updatedAt: number) {
+      await wait();
+      const project = find(key);
+      return workOf(project).setGuard(me().name, id, guard, updatedAt, myRole(project) !== 'member');
     },
 
     async projectHistory(key: string) {

@@ -3,9 +3,10 @@ import { ConfirmDialog, type Question } from '../../common/ConfirmDialog';
 import { ago } from '../../common/format';
 import { labelsOf, Skeleton } from '../../common/labels';
 import { usePaged } from '../../common/usePaged';
-import { messageOf, type ItemDetail, type ItemRow, type ItemStatus, type ProjectDetail } from '../data/api';
+import { messageOf, type GuardKind, type ItemDetail, type ItemRow, type ItemStatus, type ProjectDetail } from '../data/api';
 import { useService } from '../data/context';
 import { Kind } from '../parts/Chips';
+import { GuardChip } from '../parts/Guard';
 import { ErrorText, LoadError, Notice } from '../parts/Feedback';
 import { Icon } from '../parts/Icon';
 import { More } from '../parts/More';
@@ -85,6 +86,16 @@ export function Knowledge({ project }: { project: ProjectDetail }) {
       setError(messageOf(problem));
     }
   }
+  async function guarded(item: ItemDetail, guardKind: GuardKind | null, check: string) {
+    try {
+      const next = await api.setGuard(project.key, item.id, guardKind === null ? null : { kind: guardKind, check }, item.updatedAt);
+      setDetail(next);
+      list.reload();
+    } catch (problem) {
+      throw new Error(messageOf(problem));
+    }
+  }
+
   const question: Question | null =
     confirming === null
       ? null
@@ -205,7 +216,7 @@ export function Knowledge({ project }: { project: ProjectDetail }) {
                       </button>
                     </td>
                     <td>
-                      <Kind kind={row.kind}>{labels.kind(row.kind)}</Kind>
+                      <Kind kind={row.kind}>{labels.kind(row.kind)}</Kind> <GuardChip guard={row.guard} />
                     </td>
                     <td className="muted-cell">{row.roles.map(labels.role).join(', ')}</td>
                     <td className="muted-cell nowrap">{ago(now, row.updatedAt)}</td>
@@ -226,6 +237,7 @@ export function Knowledge({ project }: { project: ProjectDetail }) {
           canWrite={canRetire}
           onBack={() => setOpen(false)}
           onRetire={setConfirming}
+          onGuard={guarded}
         />
       </div>
       <ConfirmDialog question={question} onYes={() => void confirmed()} onNo={() => setConfirming(null)} />

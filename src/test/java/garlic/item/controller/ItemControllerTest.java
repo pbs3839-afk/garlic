@@ -129,6 +129,48 @@ class ItemControllerTest {
 	}
 
 	@Test
+	void 지키는_수단은_승인자가_따르는_중인_지켜야_할_것에만_정하고_이력에_남는다() throws Exception {
+		TestTeam team = team("hguard");
+		String key = "hguard";
+		long id = ok(team.kim().post(items(key), item("rule", "새 마이그레이션은 해시 목록에 넣는다", "agent-rules 시험이 본다.",
+				List.of("common")))).get("id").asLong();
+		Map<String, Object> guard = new HashMap<>();
+		guard.put("kind", "test");
+		guard.put("check", ".claude/hooks/agent-rules.test.mjs");
+
+		guard.put("updatedAt", detail(team.han(), key, id).get("updatedAt").asLong());
+		assertThat(error(team.han().post(items(key) + "/" + id + "/guard", guard), 409)).isEqualTo("not_binding");
+		ok(team.han().post(items(key) + "/" + id + "/approve", at(detail(team.han(), key, id))));
+
+		guard.put("updatedAt", detail(team.kim(), key, id).get("updatedAt").asLong());
+		assertThat(error(team.kim().post(items(key) + "/" + id + "/guard", guard), 403)).isEqualTo("approver_only");
+		Map<String, Object> wrong = new HashMap<>(guard);
+		wrong.put("kind", "review");
+		assertThat(error(team.han().post(items(key) + "/" + id + "/guard", wrong), 400)).isEqualTo("invalid");
+		Map<String, Object> noCheck = new HashMap<>(guard);
+		noCheck.put("check", " ");
+		assertThat(error(team.han().post(items(key) + "/" + id + "/guard", noCheck), 400)).isEqualTo("invalid");
+
+		JsonNode changed = ok(team.han().post(items(key) + "/" + id + "/guard", guard));
+		assertThat(changed.get("guard").get("kind").asString()).isEqualTo("test");
+		assertThat(changed.get("guard").get("check").asString()).isEqualTo(".claude/hooks/agent-rules.test.mjs");
+		assertThat(changed.get("history").valueStream().map(h -> h.get("change").asString()).toList()).endsWith("guard");
+		assertThat(this.jdbc.queryForObject(
+				"SELECT JSON_UNQUOTE(JSON_EXTRACT(snapshot, '$.guard_kind')) FROM item_history WHERE item_id = ? ORDER BY id DESC LIMIT 1",
+				String.class, id)).isEqualTo("test");
+		assertThat(titles(this.briefs.binding(key, "frontend"))).contains("새 마이그레이션은 해시 목록에 넣는다");
+		assertThat(this.briefs.bindingGuards(key, "frontend")).hasSize(1);
+		JsonNode row = ok(team.kim().get(items(key) + "?status=valid")).get("items").get(0);
+		assertThat(row.get("guard").get("kind").asString()).isEqualTo("test");
+
+		assertThat(error(team.han().post(items(key) + "/" + id + "/guard", guard), 409)).isEqualTo("changed");
+		Map<String, Object> clear = new HashMap<>();
+		clear.put("updatedAt", changed.get("updatedAt").asLong());
+		assertThat(ok(team.han().post(items(key) + "/" + id + "/guard", clear)).get("guard").isNull()).isTrue();
+		assertThat(this.briefs.bindingGuards(key, "frontend")).isEmpty();
+	}
+
+	@Test
 	void 승인_전_항목은_적은_사람과_승인자가_거두고_남은_거두지_못한다() throws Exception {
 		TestTeam team = team("hitems3");
 		JsonNode mine = ok(team.kim().post(items("hitems3"), item("rule", "PR은 둘이 본다", "리뷰어 둘.", List.of("common"))));

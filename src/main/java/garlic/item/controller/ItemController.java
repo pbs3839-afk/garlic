@@ -3,6 +3,7 @@ package garlic.item.controller;
 import java.util.Map;
 
 import garlic.common.ApiErrors;
+import garlic.item.dto.GuardChangeRequest;
 import garlic.item.dto.ItemCreateRequest;
 import garlic.item.dto.ItemCreateResponse;
 import garlic.item.dto.ItemDetailResponse;
@@ -52,6 +53,13 @@ public class ItemController {
 	public ItemCreateResponse add(@RequestAttribute(SignedIn.KEY) SignedIn me, @PathVariable String key,
 			@RequestBody ItemCreateRequest request) {
 		return this.service.add(me, key, request);
+	}
+
+	// 따르는 중인 지켜야 할 것의 지키는 수단(린트, 시험, 훅, 사람 판단)을 정한다. 승인자와 주인만 한다.
+	@PostMapping("/{id}/guard")
+	public ItemDetailResponse guard(@RequestAttribute(SignedIn.KEY) SignedIn me, @PathVariable String key,
+			@PathVariable long id, @RequestBody GuardChangeRequest request) {
+		return this.service.guard(me, key, id, request);
 	}
 
 	// 항목을 폐기하고 대신하는 항목을 연결한다.

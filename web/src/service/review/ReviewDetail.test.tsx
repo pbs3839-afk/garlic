@@ -20,6 +20,7 @@ const item: ReviewItem = {
   updatedAt: Date.now() - 3_600_000,
   replaces: null,
   setting: true,
+  guard: null,
   recommendation: {
     role: 'frontend',
     tool: 'Claude',

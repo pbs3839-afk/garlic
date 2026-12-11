@@ -15,6 +15,7 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
 
 import garlic.common.SqlText;
+import garlic.item.dto.GuardDto;
 import garlic.item.dto.ItemChangeDto;
 import garlic.item.dto.ItemDto;
 import garlic.item.dto.ItemLineDto;
@@ -41,7 +42,7 @@ public class ItemRepository {
 	public static final String HISTORY = "INSERT INTO item_history(item_id, `change`, changed_by, via, snapshot, changed_at) "
 			+ "SELECT id, ?, updated_by, updated_via, JSON_OBJECT('title', title, 'kind', kind, 'status', status, "
 			+ "'summary', summary, 'body', body, 'reason', reason, 'approved_by', approved_by, 'replaces', replaces, "
-			+ "'replaced_by', replaced_by), updated_at FROM items WHERE id = ?";
+			+ "'replaced_by', replaced_by, 'guard_kind', guard_kind, 'guard_check', guard_check), updated_at FROM items WHERE id = ?";
 
 	private static final String APPROVED_SETTING = "i.status = '" + ItemStatus.VALID + "' AND i.approved_by IS NOT NULL";
 
@@ -278,6 +279,14 @@ public class ItemRepository {
 	@Transactional
 	public int edit(String project, long id, long readAt, String title, String summary, String by, long now) {
 		return written(this.items.edit(project, id, readAt, title, summary, by, now), id, "edit");
+	}
+
+	/** 사람이 유효한 지켜야 할 것의 지키는 수단을 바꾼다. guard가 null이면 기계 검사 없음(글 규칙)으로 돌린다. */
+	@Transactional
+	public int setGuard(String project, long id, long readAt, GuardDto guard, String by, long now) {
+		String kind = (guard == null) ? null : guard.kind();
+		String check = (guard == null) ? null : guard.check();
+		return written(this.items.setGuard(project, id, readAt, kind, check, by, now), id, "guard");
 	}
 
 	@Transactional

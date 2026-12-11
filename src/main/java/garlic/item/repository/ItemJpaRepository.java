@@ -100,6 +100,13 @@ interface ItemJpaRepository extends JpaRepository<ItemEntity, Long> {
 			@Param("title") String title, @Param("summary") String summary, @Param("by") String by,
 			@Param("now") long now);
 
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("update ItemEntity i set i.guardKind = :kind, i.guardCheck = :check, i.updatedAt = greatest(:now, i.updatedAt + 1), "
+			+ "i.updatedBy = :by, i.updatedVia = 'human' where i.id = :id and i.project = :project "
+			+ "and i.status = '" + ItemStatus.VALID + "' and i.approvedBy is not null and i.updatedAt = :readAt")
+	int setGuard(@Param("project") String project, @Param("id") long id, @Param("readAt") long readAt,
+			@Param("kind") String kind, @Param("check") String check, @Param("by") String by, @Param("now") long now);
+
 	long countByProjectAndCreatedAtGreaterThanEqual(String project, long since);
 
 }
