@@ -191,6 +191,21 @@ class TaskToolsTest {
 	}
 
 	@Test
+	void 만료로_풀린_일에_기록하면_다시_가져오라고_알린다() throws Exception {
+		long released = task("game", "풀린 일", "lee");
+		this.jdbc.update("UPDATE tasks SET status='open', assignee=NULL, taken_at=NULL, taken_tool=NULL, updated_by='만료', "
+				+ "updated_at=updated_at+1 WHERE id=?", released);
+		Map<String, Object> arguments = new HashMap<>();
+		arguments.put("agent_role", "backend");
+		arguments.put("summary", "이어서 했다");
+		arguments.put("changed", "검색 주소");
+		arguments.put("task_id", released);
+		assertThat(this.mcp.callTool("game", LEE, this.lee, "log_work", arguments).text())
+			.startsWith("거절: 맡은 뒤 24시간 동안 작업 기록도 작업 중 표시도 없어서 서버가 맡음을 풀었다(#" + released + ").")
+			.contains("take_task로 다시 가져온 뒤");
+	}
+
+	@Test
 	void brief_맨_앞에_내가_맡은_일만_나온다() throws Exception {
 		long mine = task("game", "내 일", "lee");
 		this.jdbc.update("UPDATE tasks SET start_on = '2026-11-28' WHERE id = ?", mine);
