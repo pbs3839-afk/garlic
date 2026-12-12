@@ -9,6 +9,8 @@ import garlic.common.DailyLimits;
 import garlic.common.Inputs;
 import garlic.common.Pages;
 import garlic.common.Secrets;
+import garlic.item.dto.GuardChangeRequest;
+import garlic.item.dto.GuardDto;
 import garlic.item.dto.ItemCreateRequest;
 import garlic.item.dto.ItemCreateResponse;
 import garlic.item.dto.ItemDetailResponse;
@@ -25,6 +27,9 @@ import garlic.member.dto.SeatDto;
 import garlic.member.repository.SeatRepository;
 import garlic.project.dto.KindRuleDto;
 import garlic.project.repository.ProjectRepository;
+import garlic.worklog.dto.SlippedRuleDto;
+import garlic.worklog.repository.WorkLogRepository;
+import garlic.worklog.tool.LogWorkTool;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -54,9 +59,12 @@ public class ItemService {
 
 	private final DailyLimits limits;
 
+	private final WorkLogRepository logs;
+
 	public ItemService(SeatRepository people, ItemRepository items, ProjectRepository settings, TransactionTemplate transaction,
-			Clock clock, DailyLimits limits) {
+			Clock clock, DailyLimits limits, WorkLogRepository logs) {
 		this.limits = limits;
+		this.logs = logs;
 		this.people = people;
 		this.items = items;
 		this.settings = settings;
@@ -91,7 +99,7 @@ public class ItemService {
 		return new ItemDetailResponse(item.id(), item.kind(), item.status(), item.title(), item.summary(), item.body(),
 				item.reason(), item.roles(), item.author(), item.via(), item.approvedBy(), item.approvedAt(),
 				item.createdAt(), item.updatedAt(), ref(project, item.replaces()), ref(project, item.replacedBy()),
-				this.items.changes(item.id()));
+				this.items.changes(item.id()), item.guard());
 	}
 
 	public ItemCreateResponse add(SignedIn me, String key, ItemCreateRequest request) {
@@ -159,6 +167,60 @@ public class ItemService {
 		});
 		log.info("항목 폐기: 프로젝트={} 항목={} 전 상태={} 사람={}", key, id, before, me.userId());
 		return Map.of("id", id, "status", ItemStatus.RETIRED);
+	}
+
+	/**
+	 * 승인자가 따르는 중인 지켜야 할 것의 지키는 수단을 정한다. 이 표시가 있으면 brief가 그 규칙을 줄여 싣기 때문에 사람만 바꾼다.
+	 */
+	public ItemDetailResponse guard(SignedIn me, String key, long id, GuardChangeRequest request) {
+		if (request == null || request.updatedAt() == null) {
+			throw ApiError.invalid("updatedAt이 없어요. 항목을 다시 불러온 뒤에 해 주세요.");
+		}
+		GuardDto guard = webGuard(request.kind(), request.check());
+		long readAt = request.updatedAt();
+		this.transaction.executeWithoutResult(tx -> {
+			SeatDto seat = this.people.requireSeat(key, me);
+			if (!seat.approves()) {
+				throw ApiError.forbidden("approver_only", "지키는 수단은 승인자와 주인만 정해요. 승인자에게 말해 주세요.");
+			}
+			ItemDto item = this.items.find(key, id)
+				.orElseThrow(() -> ApiError.notFound("이 프로젝트에 없는 항목이에요(#" + id + "). 목록을 다시 불러 주세요."));
+			if (!ItemStatus.VALID.equals(item.status()) || item.approvedBy() == null) {
+				throw ApiError.conflict("not_binding", "사람이 승인해서 따르는 중인 항목에만 지키는 수단을 정해요.");
+			}
+			if (item.updatedAt() != readAt
+					|| this.items.setGuard(key, id, readAt, guard, seat.name(), this.clock.millis()) == 0) {
+				throw ApiError.conflict("changed", CHANGED);
+			}
+		});
+		log.info("지키는 수단 바꿈: 프로젝트={} 항목={} 수단={} 사람={}", key, id, guard == null ? "-" : guard.kind(), me.userId());
+		return item(me, key, id);
+	}
+
+	/** 최근 30일 안에 같은 지적을 두 번 넘게 받은 지켜야 할 것. 팀 지식 화면이 "검사로 바꾸자"고 알린다. */
+	public List<SlippedRuleDto> slipped(SignedIn me, String key) {
+		this.people.requireSeat(key, me);
+		long since = this.clock.millis() - LogWorkTool.SLIP_DAYS * 24 * 60 * 60_000L;
+		return this.logs.slippedRules(key, since, LogWorkTool.SLIP_REPEAT);
+	}
+
+	private static GuardDto webGuard(String kind, String check) {
+		String k = Inputs.text(kind);
+		String c = Inputs.text(check);
+		if (k.isEmpty() && c.isEmpty()) {
+			return null;
+		}
+		if (!Guards.KINDS.contains(k)) {
+			throw ApiError.invalid("지키는 수단을 린트, 시험, 훅 가운데서 골라 주세요. 기계 검사가 없으면 \"사람 판단\"을 골라 주세요.");
+		}
+		int length = Inputs.length(c);
+		if (length < 1 || length > Guards.CHECK_MAX) {
+			throw ApiError.invalid("검사 위치는 1~" + Guards.CHECK_MAX + "자예요(지금 " + length + "자). 검사 파일 경로나 CI 잡 이름을 적어 주세요.");
+		}
+		if (Secrets.looksLikeSecret(c)) {
+			throw new ApiError(HttpStatus.BAD_REQUEST, "secret", "비밀 값처럼 보이는 것이 있어요. 토큰과 비밀번호는 적지 말고 지운 뒤 다시 해 주세요.");
+		}
+		return new GuardDto(k, c);
 	}
 
 	private List<String> roles(String key, List<String> given) {

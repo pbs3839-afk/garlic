@@ -94,6 +94,10 @@ public final class Replies {
 		if (item.approvedBy() != null) {
 			text.append("승인: ").append(item.approvedBy()).append(", ").append(time(item.approvedAt())).append("\n");
 		}
+		if (item.guard() != null) {
+			text.append("지키는 검사: ").append(item.guard().kind()).append(" ").append(item.guard().check())
+				.append(item.approvedBy() == null ? " (제안, 승인 전)" : "").append("\n");
+		}
 		if (item.replaces() != null) {
 			text.append("대신하려는 항목: #").append(item.replaces()).append("\n");
 		}

@@ -2,11 +2,14 @@ package garlic.brief.tool;
 
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 import garlic.auth.Caller;
+import garlic.brief.dto.BriefGuardDto;
 import garlic.brief.dto.BriefHandoffDto;
 import garlic.brief.dto.BriefLogDto;
 import garlic.brief.dto.BriefSectionDto;
@@ -22,6 +25,7 @@ import garlic.common.Replies;
 import garlic.common.Times;
 import garlic.item.dto.ItemLineDto;
 import garlic.item.entity.ItemStatus;
+import garlic.item.service.Guards;
 import garlic.project.dto.ProjectPathsDto;
 import garlic.project.repository.ProjectRepository;
 import garlic.settingwatch.service.SettingWatch;
@@ -138,7 +142,13 @@ public class BriefTool {
 		int openCount = this.tasks.countOpenForRole(project, role);
 		List<TaskDto> open = this.tasks.openForRole(project, role, OPEN_TASKS);
 		List<ClaimDto> working = this.claims.live(project, now);
-		List<ItemLineDto> binding = this.briefs.binding(project, role);
+		List<BriefGuardDto> guards = this.briefs.bindingGuards(project, role);
+		Map<Long, BriefGuardDto> guardOf = guards.stream().collect(Collectors.toMap(BriefGuardDto::id, g -> g));
+		List<BriefGuardDto> byCi = guards.stream().filter(g -> !Guards.HOOK.equals(g.kind())).toList();
+		List<ItemLineDto> binding = this.briefs.binding(project, role)
+			.stream()
+			.filter(line -> !guardOf.containsKey(line.id()) || Guards.HOOK.equals(guardOf.get(line.id()).kind()))
+			.toList();
 		int references = this.briefs.countReference(project, role);
 		List<ItemLineDto> reference = this.briefs.reference(project, role, FETCH);
 		BriefWaitingDto waiting = this.briefs.waiting(project, role);
@@ -152,7 +162,7 @@ public class BriefTool {
 		prints[CLAIMS] = BriefMark.print(working.stream()
 			.map(c -> c.id() + "|" + c.owner() + "|" + c.role() + "|" + c.branch() + "|" + c.summary() + "|" + c.areas())
 			.collect(Collectors.joining("\n")));
-		prints[RULES] = BriefMark.print(itemKeys(binding.size(), binding));
+		prints[RULES] = BriefMark.print(itemKeys(binding.size(), binding) + "\n" + guardKeys(guards));
 		prints[REFERENCES] = BriefMark.print(itemKeys(references, reference));
 		prints[PENDING] = BriefMark.print(itemKeys(waiting.count(), pending));
 		String mark = new BriefMark(now, List.of(prints)).text();
@@ -181,7 +191,7 @@ public class BriefTool {
 
 		if (before != null) {
 			return changes(before, prints, project, role, now, who, forAllLine, pathText, settingsLine, mark, mine, openCount,
-					open, working, binding, references, reference, waiting, pending);
+					open, working, binding, guardOf, byCi, references, reference, waiting, pending);
 		}
 
 		long from = now - period * DAY;
@@ -204,7 +214,10 @@ public class BriefTool {
 		sections.add(BriefSectionDto.fixed("지켜야 할 것 (" + binding.size() + "건)",
 				"사람이 승인한 항목이다. 따른다. 제목이 규칙이다. 최근 " + period + "일 안에 승인되거나 바뀐 것만 요약을 붙인다. "
 						+ "관련된 작업이면 get_item으로 연다.",
-				rules(binding, changedRules)));
+				rules(binding, changedRules, guardOf)));
+		if (!byCi.isEmpty()) {
+			sections.add(checkSection(byCi));
+		}
 		sections.add(referenceSection(references, reference));
 		sections.add(BriefSectionDto.cuttable("최근 바뀐 것 (" + logs + "건)",
 				"최근 " + period + "일 동안 이 프로젝트에 남은 작업 기록이다. 넘겨받은 작업은 위에 있어서 뺐다.",
@@ -220,7 +233,8 @@ public class BriefTool {
 	 */
 	private String changes(BriefMark before, String[] prints, String project, String role, long now, String who,
 			String forAllLine, String pathText, String settingsLine, String mark, List<TaskDto> mine, int openCount,
-			List<TaskDto> open, List<ClaimDto> working, List<ItemLineDto> binding, int references, List<ItemLineDto> reference,
+			List<TaskDto> open, List<ClaimDto> working, List<ItemLineDto> binding,
+			Map<Long, BriefGuardDto> guardOf, List<BriefGuardDto> byCi, int references, List<ItemLineDto> reference,
 			BriefWaitingDto waiting, List<ItemLineDto> pending) {
 		long from = before.at();
 		List<BriefSectionDto> sections = new ArrayList<>();
@@ -253,9 +267,12 @@ public class BriefTool {
 			sections.add(BriefSectionDto.fixed("지켜야 할 것 (" + binding.size() + "건)",
 					"바뀌었으니 앞 brief의 목록 대신 이 목록을 따른다. 제목이 규칙이다. 앞 brief 뒤에 승인되거나 바뀐 것만 요약을 붙인다. "
 							+ "관련된 작업이면 get_item으로 연다.",
-					rules(binding, this.briefs.bindingChangedSince(project, role, from))));
+					rules(binding, this.briefs.bindingChangedSince(project, role, from), guardOf)));
+			if (!byCi.isEmpty()) {
+				sections.add(checkSection(byCi));
+			}
 		} else {
-			same.add("지켜야 할 것 " + binding.size() + "건");
+			same.add("지켜야 할 것 " + binding.size() + "건" + (byCi.isEmpty() ? "" : ", 검사가 지키는 것 " + byCi.size() + "건"));
 		}
 		if (changed(before, prints, REFERENCES)) {
 			sections.add(referenceSection(references, reference));
@@ -322,6 +339,16 @@ public class BriefTool {
 	private static String taskKey(TaskDto task) {
 		return task.id() + "|" + task.title() + "|" + task.role() + "|" + task.startOn() + "|" + task.dueOn() + "|"
 				+ task.status() + "|" + task.assignee();
+	}
+
+	private static String guardKeys(List<BriefGuardDto> guards) {
+		return guards.stream().map(g -> g.id() + "|" + g.kind() + "|" + g.check()).collect(Collectors.joining("\n"));
+	}
+
+	private static BriefSectionDto checkSection(List<BriefGuardDto> byCi) {
+		return BriefSectionDto.fixed("검사가 지키는 것 (" + byCi.size() + "건)",
+				"사람이 CI의 린트나 시험이 지킨다고 승인한 규칙이라 제목을 싣지 않는다. PR을 올리기 전에 이 검사를 돌리고, 실패하면 get_item으로 그 규칙을 연다.",
+				checks(byCi));
 	}
 
 	private static String itemKeys(int count, List<ItemLineDto> lines) {
@@ -440,10 +467,24 @@ public class BriefTool {
 			.toList();
 	}
 
-	private static List<String> rules(List<ItemLineDto> lines, Set<Long> withSummary) {
+	private static List<String> rules(List<ItemLineDto> lines, Set<Long> withSummary, Map<Long, BriefGuardDto> guards) {
 		return lines.stream()
 			.map(line -> "#" + line.id() + " | " + line.kind() + " | " + line.title()
-					+ (withSummary.contains(line.id()) ? " | " + line.summary() : ""))
+					+ (withSummary.contains(line.id()) ? " | " + line.summary() : "")
+					+ (guards.containsKey(line.id()) ? " | 훅: " + guards.get(line.id()).check() : ""))
+			.toList();
+	}
+
+	/** 같은 검사가 지키는 규칙을 한 줄로 묶는다. 예: test | .github/workflows/test.yml server 잡 | #3, #9 */
+	static List<String> checks(List<BriefGuardDto> guards) {
+		Map<String, List<BriefGuardDto>> byCheck = new LinkedHashMap<>();
+		for (BriefGuardDto guard : guards) {
+			byCheck.computeIfAbsent(guard.kind() + " | " + guard.check(), key -> new ArrayList<>()).add(guard);
+		}
+		return byCheck.entrySet()
+			.stream()
+			.map(entry -> entry.getKey() + " | "
+					+ entry.getValue().stream().map(g -> "#" + g.id()).collect(Collectors.joining(", ")))
 			.toList();
 	}
 

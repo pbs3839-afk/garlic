@@ -1,8 +1,10 @@
 package garlic.item.controller;
 
+import java.util.List;
 import java.util.Map;
 
 import garlic.common.ApiErrors;
+import garlic.item.dto.GuardChangeRequest;
 import garlic.item.dto.ItemCreateRequest;
 import garlic.item.dto.ItemCreateResponse;
 import garlic.item.dto.ItemDetailResponse;
@@ -10,6 +12,7 @@ import garlic.item.dto.ItemListResponse;
 import garlic.item.dto.ItemRetireRequest;
 import garlic.item.service.ItemService;
 import garlic.login.dto.SignedIn;
+import garlic.worklog.dto.SlippedRuleDto;
 
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -40,6 +43,12 @@ public class ItemController {
 		return this.service.items(me, key, status, kind, role, q, offset, limit);
 	}
 
+	// 최근 30일 안에 같은 지적을 두 번 넘게 받은 지켜야 할 것을 준다. 검사로 바꾸자고 알리는 데 쓴다.
+	@GetMapping("/slipped")
+	public List<SlippedRuleDto> slipped(@RequestAttribute(SignedIn.KEY) SignedIn me, @PathVariable String key) {
+		return this.service.slipped(me, key);
+	}
+
 	// 항목 하나를 본문까지 준다.
 	@GetMapping("/{id}")
 	public ItemDetailResponse item(@RequestAttribute(SignedIn.KEY) SignedIn me, @PathVariable String key,
@@ -52,6 +61,13 @@ public class ItemController {
 	public ItemCreateResponse add(@RequestAttribute(SignedIn.KEY) SignedIn me, @PathVariable String key,
 			@RequestBody ItemCreateRequest request) {
 		return this.service.add(me, key, request);
+	}
+
+	// 따르는 중인 지켜야 할 것의 지키는 수단(린트, 시험, 훅, 사람 판단)을 정한다. 승인자와 주인만 한다.
+	@PostMapping("/{id}/guard")
+	public ItemDetailResponse guard(@RequestAttribute(SignedIn.KEY) SignedIn me, @PathVariable String key,
+			@PathVariable long id, @RequestBody GuardChangeRequest request) {
+		return this.service.guard(me, key, id, request);
 	}
 
 	// 항목을 폐기하고 대신하는 항목을 연결한다.

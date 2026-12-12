@@ -2,6 +2,7 @@ package garlic.item.entity;
 
 import java.util.List;
 
+import garlic.item.dto.GuardDto;
 import garlic.item.dto.ItemDto;
 import garlic.item.dto.ItemLineDto;
 import garlic.item.dto.ItemRowDto;
@@ -72,6 +73,12 @@ public class ItemEntity {
 	@Column(name = "updated_via", nullable = false)
 	private String updatedVia;
 
+	@Column(name = "guard_kind")
+	private String guardKind;
+
+	@Column(name = "guard_check")
+	private String guardCheck;
+
 	protected ItemEntity() {
 	}
 
@@ -90,6 +97,10 @@ public class ItemEntity {
 		this.updatedAt = item.now();
 		this.updatedBy = item.author();
 		this.updatedVia = via;
+		if (item.guard() != null) {
+			this.guardKind = item.guard().kind();
+			this.guardCheck = item.guard().check();
+		}
 	}
 
 	public long id() {
@@ -99,7 +110,11 @@ public class ItemEntity {
 	public ItemDto toItem(List<String> roles) {
 		return new ItemDto(this.id, this.project, this.title, this.kind, this.status, this.summary, this.body,
 				this.reason, this.author, this.via, this.approvedBy, this.approvedAt, this.replaces, this.replacedBy,
-				this.createdAt, this.updatedAt, roles);
+				this.createdAt, this.updatedAt, roles, guard());
+	}
+
+	private GuardDto guard() {
+		return (this.guardKind == null) ? null : new GuardDto(this.guardKind, this.guardCheck);
 	}
 
 	public ItemLineDto toLine() {
@@ -108,7 +123,7 @@ public class ItemEntity {
 
 	public ItemRowDto toRow(List<String> roles) {
 		return new ItemRowDto(this.id, this.kind, this.status, this.title, this.summary, roles, this.author,
-				this.via, this.approvedBy, this.createdAt, this.updatedAt, this.replaces, this.replacedBy);
+				this.via, this.approvedBy, this.createdAt, this.updatedAt, this.replaces, this.replacedBy, guard());
 	}
 
 }

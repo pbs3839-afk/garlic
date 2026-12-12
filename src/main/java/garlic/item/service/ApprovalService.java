@@ -173,7 +173,8 @@ public class ApprovalService {
 		}
 		return new ReviewItemResponse(item.id(), item.kind(), item.title(), item.summary(), item.body(), item.reason(),
 				item.roles(), item.author(), item.via(), item.createdAt(), item.updatedAt(), replaces,
-				this.choices.isSetting(project, item.id()), this.recommendations.recommendation(project, item.id()).orElse(null));
+				this.choices.isSetting(project, item.id()), this.recommendations.recommendation(project, item.id()).orElse(null),
+				item.guard());
 	}
 
 	/** 추천으로 올라온 세팅은 사람이 쓰임을 고르지 않았으면 선택 세팅으로 둔다(설계 결정 4). */

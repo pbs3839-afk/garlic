@@ -74,7 +74,9 @@ class ServerDatabaseTest {
 					"0023 0023_task_tools.sql", "0024 0024_triggers_to_java.sql", "0025 0025_drop_input_checks.sql",
 					"0026 0026_project_close.sql", "0027 0027_user_google_accounts.sql", "0028 0028_user_leave.sql",
 					"0029 0029_setting_watches.sql", "0030 0030_task_start_on.sql", "0031 0031_project_paths.sql",
-					"0032 0032_setting_choices.sql", "0033 0033_skill_suggest.sql", "R R_app_grants.sql");
+					"0032 0032_setting_choices.sql", "0033 0033_skill_suggest.sql", "0034 0034_item_guards.sql",
+					"0035 0035_rule_slips.sql",
+					"R R_app_grants.sql");
 		assertThat(this.jdbc.queryForObject("SELECT count(*) FROM information_schema.tables "
 				+ "WHERE table_schema = database() AND table_name <> 'flyway_schema_history'", Long.class))
 			.isEqualTo(28);

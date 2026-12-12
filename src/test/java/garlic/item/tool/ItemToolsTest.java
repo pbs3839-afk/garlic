@@ -75,7 +75,7 @@ class ItemToolsTest {
 		assertThat(tools.get("search_items").get("annotations").get("readOnlyHint").asBoolean()).isTrue();
 		assertThat(tools.get("add_item").get("annotations").get("readOnlyHint").asBoolean()).isFalse();
 		assertThat(tools.get("add_item").get("inputSchema").get("properties").propertyNames())
-			.containsExactlyInAnyOrder("title", "kind", "roles", "summary", "body", "reason", "replaces");
+			.containsExactlyInAnyOrder("title", "kind", "roles", "summary", "body", "reason", "replaces", "guard", "check");
 		assertThat(tools.get("add_item").get("inputSchema").get("properties").get("roles").get("type").asString())
 			.isEqualTo("array");
 		assertThat(tools.get("search_items").get("inputSchema").get("properties").propertyNames())
@@ -456,6 +456,38 @@ class ItemToolsTest {
 
 	private ToolResult search(String token, String session, Map<String, Object> arguments) throws Exception {
 		return this.mcp.callTool("game", token, session, "search_items", arguments);
+	}
+
+
+	@Test
+	void 지키는_검사는_승인할_종류에만_제안하고_승인_전에는_brief가_믿지_않는다() throws Exception {
+		Map<String, Object> rule = TestItems.item("목록 API는 20건씩 준다", "rule", "시험이 본다.", "backend");
+		rule.put("guard", "test");
+		rule.put("check", "src/test/java/garlic/PagesTest.java");
+		ToolResult added = this.mcp.callTool("game", KIM, this.kim, "add_item", rule);
+		long id = TestItems.added(added);
+		assertThat(added.text()).contains("지키는 검사(test)도 사람이 승인해야 믿는다");
+		assertThat(this.jdbc.queryForObject("SELECT guard_kind FROM items WHERE id = ?", String.class, id)).isEqualTo("test");
+		assertThat(this.briefs.bindingGuards("game", "backend")).isEmpty();
+		Map<String, Object> get = new HashMap<>();
+		get.put("id", id);
+		assertThat(this.mcp.callTool("game", KIM, this.kim, "get_item", get).text())
+			.contains("지키는 검사: test src/test/java/garlic/PagesTest.java (제안, 승인 전)");
+
+		Map<String, Object> term = TestItems.item("방: 게임 한 판 묶음", "term", "용어.", "backend");
+		term.put("guard", "lint");
+		term.put("check", "eslint");
+		ToolResult refused = this.mcp.callTool("game", KIM, this.kim, "add_item", term);
+		assertThat(refused.isError()).isTrue();
+		assertThat(refused.text()).contains("지키는 검사를 적지 않는다");
+
+		Map<String, Object> wrong = TestItems.item("훅 이름이 틀린 규칙", "rule", "요약.", "backend");
+		wrong.put("guard", "human");
+		wrong.put("check", "x");
+		assertThat(this.mcp.callTool("game", KIM, this.kim, "add_item", wrong).text()).contains("lint, test, hook");
+		Map<String, Object> half = TestItems.item("검사 위치가 없는 규칙", "rule", "요약.", "backend");
+		half.put("guard", "test");
+		assertThat(this.mcp.callTool("game", KIM, this.kim, "add_item", half).text()).contains("검사 위치는");
 	}
 
 }

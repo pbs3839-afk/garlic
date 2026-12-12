@@ -25,7 +25,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT,
-		properties = "garlic.tokens=kim:test-token-kim:b1|b2|b3|b4|b5|b6|b7|b8|b9|b10|b11|b12|b13|b14|b15|b16|b17|b18|b19|b20|b21|b22|b23,"
+		properties = "garlic.tokens=kim:test-token-kim:b1|b2|b3|b4|b5|b6|b7|b8|b9|b10|b11|b12|b13|b14|b15|b16|b17|b18|b19|b20|b21|b22|b23|b24|b25,"
 				+ "lee:test-token-lee:b1|b2|b3|b4|b5|b6|b7|b8|b9")
 class BriefToolTest {
 
@@ -78,6 +78,7 @@ class BriefToolTest {
 		for (String name : List.of("내가 맡은 일", "넘겨받은 작업", "지금 작업 중인 영역", "지켜야 할 것", "참고", "최근 바뀐 것", "확정 전 항목")) {
 			assertThat(section(text, name)).as(name).contains("없음.");
 		}
+		assertThat(text).doesNotContain("검사가 지키는 것");
 	}
 
 	@Test
@@ -265,6 +266,39 @@ class BriefToolTest {
 			.doesNotContain("오래된 요약.")
 			.contains("get_item");
 		assertThat(section(brief("b19", "backend", 30), "지켜야 할 것")).contains("오래된 규칙 | 오래된 요약.");
+	}
+
+	@Test
+	void 검사가_지키는_규칙은_제목_없이_검사_위치로_묶고_훅_규칙은_제목에_훅을_붙인다() throws Exception {
+		project("b21");
+		long plain = item("b21", "판단이 필요한 규칙", "rule", "review", this.now - HOUR, "backend");
+		long tested = item("b21", "새 마이그레이션은 해시 목록에도 넣는다", "rule", "review", this.now - HOUR, "backend");
+		long tested2 = item("b21", "엔티티 열 권한을 맞춘다", "rule", "review", this.now - HOUR, "backend");
+		long linted = item("b21", "린트가 지키는 규칙", "rule", "review", this.now - HOUR, "backend");
+		long hooked = item("b21", "에이전트는 머지하지 않는다", "rule", "review", this.now - HOUR, "backend");
+		long proposed = item("b21", "승인 전 검사 제안", "rule", "review", this.now - HOUR, "backend");
+		for (long id : List.of(plain, tested, tested2, linted, hooked)) {
+			TestItems.approve(this.jdbc, id, "lead");
+		}
+		guard(tested, "test", ".claude/hooks/agent-rules.test.mjs");
+		guard(tested2, "test", ".claude/hooks/agent-rules.test.mjs");
+		guard(linted, "lint", "web eslint");
+		guard(hooked, "hook", ".claude/hooks/merge-guard.mjs");
+		guard(proposed, "test", "아직 승인 안 됨");
+
+		String text = brief("b21", "backend", null);
+
+		assertThat(section(text, "지켜야 할 것")).contains("(2건)")
+			.contains("판단이 필요한 규칙")
+			.contains("#" + hooked + " | rule | 에이전트는 머지하지 않는다 | 시험용 요약. | 훅: .claude/hooks/merge-guard.mjs")
+			.doesNotContain("해시 목록")
+			.doesNotContain("린트가 지키는 규칙");
+		assertThat(section(text, "검사가 지키는 것")).contains("(3건)")
+			.contains("test | .claude/hooks/agent-rules.test.mjs | #" + tested + ", #" + tested2)
+			.contains("lint | web eslint | #" + linted)
+			.doesNotContain("해시 목록");
+		assertThat(section(text, "확정 전 항목")).contains("승인 전 검사 제안");
+		assertThat(text.indexOf("## 지켜야 할 것")).isLessThan(text.indexOf("## 검사가 지키는 것"));
 	}
 
 	@Test
@@ -465,15 +499,15 @@ class BriefToolTest {
 
 	@Test
 	void 앞_brief의_기준_값을_since로_주면_바뀐_것이_없을_때_짧게_답한다() throws Exception {
-		project("b21");
-		long rule = item("b21", "커밋 메시지는 한국어로 쓴다", "rule", "review", this.now - HOUR, "backend");
+		project("b22");
+		long rule = item("b22", "커밋 메시지는 한국어로 쓴다", "rule", "review", this.now - HOUR, "backend");
 		TestItems.approve(this.jdbc, rule, "lead");
-		item("b21", "방: 게임 한 판", "term", "valid", this.now - HOUR, "backend");
+		item("b22", "방: 게임 한 판", "term", "valid", this.now - HOUR, "backend");
 
-		String full = brief("b21", "backend", null);
+		String full = brief("b22", "backend", null);
 		String mark = mark(full);
 
-		String again = briefSince("b21", "backend", mark);
+		String again = briefSince("b22", "backend", mark);
 		assertThat(again).startsWith("Garlic brief (앞 brief 뒤로 바뀐 것만)")
 			.contains("바뀐 것 없음. 앞 brief대로 한다: ")
 			.contains("지켜야 할 것 1건")
@@ -487,24 +521,24 @@ class BriefToolTest {
 
 	@Test
 	void since를_주면_바뀐_구역만_통째로_싣고_새_기록만_싣는다() throws Exception {
-		project("b22");
-		long kept = item("b22", "커밋 메시지는 한국어로 쓴다", "rule", "review", this.now - HOUR, "backend");
+		project("b23");
+		long kept = item("b23", "커밋 메시지는 한국어로 쓴다", "rule", "review", this.now - HOUR, "backend");
 		TestItems.approve(this.jdbc, kept, "lead");
-		long dropped = item("b22", "곧 폐기할 규칙", "rule", "review", this.now - HOUR, "backend");
+		long dropped = item("b23", "곧 폐기할 규칙", "rule", "review", this.now - HOUR, "backend");
 		TestItems.approve(this.jdbc, dropped, "lead");
-		item("b22", "방: 게임 한 판", "term", "valid", this.now - HOUR, "backend");
-		log("b22", "lee", "frontend", "예전 인계", "backend", "예전에 넘긴 말", this.now - HOUR);
+		item("b23", "방: 게임 한 판", "term", "valid", this.now - HOUR, "backend");
+		log("b23", "lee", "frontend", "예전 인계", "backend", "예전에 넘긴 말", this.now - HOUR);
 
-		String mark = mark(brief("b22", "backend", null));
+		String mark = mark(brief("b23", "backend", null));
 
 		long later = System.currentTimeMillis() + 1_000;
-		long added = itemWithSummary("b22", "API 응답은 JSON으로 준다", "rule", "review", later, "새 규칙의 요약.", "backend");
+		long added = itemWithSummary("b23", "API 응답은 JSON으로 준다", "rule", "review", later, "새 규칙의 요약.", "backend");
 		TestItems.approve(this.jdbc, added, "lead");
 		this.jdbc.update("UPDATE items SET status='retired', updated_at=?, updated_by='lead', updated_via='human' WHERE id=?",
 				later, dropped);
-		log("b22", "lee", "frontend", "새 인계", "backend", "새로 넘긴 말", later);
+		log("b23", "lee", "frontend", "새 인계", "backend", "새로 넘긴 말", later);
 
-		String text = briefSince("b22", "backend", mark);
+		String text = briefSince("b23", "backend", mark);
 
 		assertThat(text).contains("아래에 없는 구역은 앞 brief와 같다: ").contains("참고 1건").contains("내가 맡은 일 0건");
 		assertThat(section(text, "지켜야 할 것")).contains("(2건)")
@@ -517,16 +551,34 @@ class BriefToolTest {
 
 	@Test
 	void 읽지_못하거나_다른_역할의_since면_전체를_준다() throws Exception {
-		project("b23");
-		String mark = mark(brief("b23", "frontend", null));
+		project("b24");
+		String mark = mark(brief("b24", "frontend", null));
 
-		assertThat(briefSince("b23", "backend", mark)).startsWith("Garlic brief\n")
+		assertThat(briefSince("b24", "backend", mark)).startsWith("Garlic brief\n")
 			.contains("since가 다른 프로젝트나 역할의 brief 것이다. 그래서 전체를 준다.")
 			.contains("## 지켜야 할 것 (0건)");
-		assertThat(briefSince("b23", "backend", "아무 글")).contains("since를 읽지 못했다. 그래서 전체를 준다.")
+		assertThat(briefSince("b24", "backend", "아무 글")).contains("since를 읽지 못했다. 그래서 전체를 준다.")
 			.contains("## 지켜야 할 것 (0건)");
 		String old = "g1." + Long.toString(this.now - 40 * DAY, 36) + mark.substring(mark.lastIndexOf('.'));
-		assertThat(briefSince("b23", "frontend", old)).contains("오래됐거나 맞지 않는 시각이다. 그래서 전체를 준다.");
+		assertThat(briefSince("b24", "frontend", old)).contains("오래됐거나 맞지 않는 시각이다. 그래서 전체를 준다.");
+	}
+
+	@Test
+	void 지키는_수단이_바뀌면_since가_있어도_규칙_구역을_다시_싣는다() throws Exception {
+		project("b25");
+		long rule = item("b25", "새 마이그레이션은 해시 목록에도 넣는다", "rule", "review", this.now - HOUR, "backend");
+		TestItems.approve(this.jdbc, rule, "lead");
+		String mark = mark(brief("b25", "backend", null));
+
+		guard(rule, "test", ".github/workflows/test.yml hooks 잡");
+
+		String text = briefSince("b25", "backend", mark);
+		assertThat(section(text, "지켜야 할 것")).contains("(0건)");
+		assertThat(section(text, "검사가 지키는 것")).contains("test | .github/workflows/test.yml hooks 잡 | #" + rule);
+	}
+
+	private void guard(long id, String kind, String check) {
+		this.jdbc.update("UPDATE items SET guard_kind=?, guard_check=? WHERE id=?", kind, check, id);
 	}
 
 	private void project(String key) {

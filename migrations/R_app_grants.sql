@@ -32,7 +32,7 @@ GRANT SELECT, INSERT, DELETE ON item_roles TO 'garlic_app_role';
 
 REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON items FROM 'garlic_app_role';
 GRANT SELECT, INSERT, UPDATE (title, summary, body, reason, status, approved_by, approved_at, replaced_by,
-  updated_at, updated_by, updated_via) ON items TO 'garlic_app_role';
+  updated_at, updated_by, updated_via, guard_kind, guard_check) ON items TO 'garlic_app_role';
 
 REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON kinds FROM 'garlic_app_role';
 GRANT SELECT, INSERT, UPDATE (label, needs_approval, needs_reason, is_setting, active, updated_by, updated_at)
