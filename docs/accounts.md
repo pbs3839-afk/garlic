@@ -109,6 +109,9 @@
 | `POST .../owner` | 주인 넘기기. `personId`와 다시 적은 프로젝트 키(`typedKey`) | 주인 |
 | `PATCH .../` | 설정 바꾸기. 이름, 파트, 분류를 한꺼번에 보내고 읽었을 때의 `updatedAt`을 같이 보낸다. 저장소와 파트 경로(`repos`, `partPaths`)는 바꿀 때만 보낸다. 아래 "설정 바꾸기" | 주인 |
 | `GET .../history` | 설정이 바뀐 기록. 최근 것부터 100건 | 그 프로젝트의 사람 |
+| `GET .../github-webhook` | GitHub 웹훅 주소와 비밀값(끈 프로젝트는 `secret`이 null) | 주인 |
+| `POST .../github-webhook` | 비밀값을 새로 만들어 웹훅을 켠다. 앞의 값은 바로 못 쓴다 | 주인 |
+| `POST .../github-webhook/off` | 비밀값을 지워 웹훅을 끈다 | 주인 |
 
 ## 로그인 순서
 
