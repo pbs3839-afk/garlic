@@ -112,6 +112,32 @@ class ProjectSettingsControllerTest {
 	}
 
 	@Test
+	void 주인만_GitHub_웹훅_비밀값을_보고_새로_만들고_끄며_이력에는_값이_남지_않는다() throws Exception {
+		Browser owner = signedIn("hook-owner@garlic.test");
+		create(owner, "hooked");
+		Browser member = member(owner, "hooked", "hook-member@garlic.test", "member");
+
+		JsonNode first = owner.json(owner.get("/api/projects/hooked/github-webhook"));
+		assertThat(first.get("url").asString()).endsWith("/hooks/github/hooked");
+		assertThat(first.get("secret").isNull()).isTrue();
+
+		HttpResponse<String> made = owner.post("/api/projects/hooked/github-webhook", null);
+		assertThat(made.statusCode()).as(made.body()).isEqualTo(200);
+		String secret = owner.json(made).get("secret").asString();
+		assertThat(secret).hasSize(64);
+		assertThat(owner.json(owner.get("/api/projects/hooked/github-webhook")).get("secret").asString()).isEqualTo(secret);
+
+		assertThat(member.get("/api/projects/hooked/github-webhook").statusCode()).isEqualTo(403);
+		assertThat(member.post("/api/projects/hooked/github-webhook", null).statusCode()).isEqualTo(403);
+
+		HttpResponse<String> off = owner.post("/api/projects/hooked/github-webhook/off", null);
+		assertThat(owner.json(off).get("secret").isNull()).isTrue();
+
+		String history = owner.get("/api/projects/hooked/history").body();
+		assertThat(history).contains("GitHub 웹훅 비밀값 새로 만듦").contains("GitHub 웹훅 끔").doesNotContain(secret);
+	}
+
+	@Test
 	void 주인은_이름_파트_분류를_바꾸고_바뀐_기록이_남는다() throws Exception {
 		Browser boss = signedIn("boss@garlic.test");
 		JsonNode before = create(boss, "set1");
