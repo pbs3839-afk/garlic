@@ -201,6 +201,17 @@ test('내 표시 안이면 통과하고, 내 표시가 만료된 곳이면 통�
   assert.deepEqual(output, { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: `${message} ${SERVER_SAID}` } });
 });
 
+test('내 표시가 24시간 상한에 닿아 곧 끝나면 세션마다 한 번 알린다', async () => {
+  const soon = server(200, { result: 'mine', message: '내 표시(#4) 안이다.', claim: { id: 4, expiresAt: Date.now() + 10 * 60 * 1000 } });
+  const output = await decide(edit(path.join(repo, 'src', 'server', 'auth.ts'), 'Edit', 'session-ending'), ENV, soon.fetchFn);
+  assert.match(output.hookSpecificOutput.additionalContext, /^내 작업 중 표시\(#4\)가 약 10분 뒤 끝난다\./);
+  assert.equal(output.hookSpecificOutput.permissionDecision, undefined);
+  assert.equal(await decide(edit(path.join(repo, 'src', 'server', 'auth.ts'), 'Edit', 'session-ending'), ENV, soon.fetchFn), null);
+
+  const later = server(200, { result: 'mine', message: '내 표시(#5) 안이다.', claim: { id: 5, expiresAt: Date.now() + 59 * 60 * 1000 } });
+  assert.equal(await decide(edit(path.join(repo, 'src', 'server', 'auth.ts'), 'Edit', 'session-ending'), ENV, later.fetchFn), null);
+});
+
 test('표시 밖(free)이면 통과시키고 claim_area로 영역을 먼저 등록하라고 에이전트에게 알린다', async () => {
   const { fetchFn } = server(200, { result: 'free', message: '살아 있는 표시가 없는 곳이다.', claim: null });
 
