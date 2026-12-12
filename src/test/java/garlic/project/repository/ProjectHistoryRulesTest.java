@@ -46,6 +46,24 @@ class ProjectHistoryRulesTest {
 	}
 
 	@Test
+	void 웹훅_비밀값은_앱_계정으로_바꾸고_이력에는_켬과_끔만_남는다() {
+		long now = System.currentTimeMillis();
+		newProject("hook", now);
+		String secret = "s".repeat(40);
+
+		this.edits.setWebhookSecret("hook", secret, "lead", now + 1);
+		assertThat(this.edits.webhookSecret("hook")).contains(secret);
+		this.edits.setWebhookSecret("hook", null, "lead", now + 2);
+		assertThat(this.edits.webhookSecret("hook")).isEmpty();
+
+		List<String> snapshots = this.jdbc.queryForList("SELECT CAST(snapshot AS CHAR) FROM project_history "
+				+ "WHERE project = 'hook' AND `key` = '#webhook' ORDER BY id", String.class);
+		assertThat(snapshots).hasSize(2).noneMatch(s -> s.contains(secret));
+		assertThatThrownBy(() -> this.edits.setWebhookSecret("hook", "짧다", "lead", now + 3))
+			.isInstanceOf(DataAccessException.class);
+	}
+
+	@Test
 	void 이름을_바꾸면_앞뒤_이름과_바꾼_사람이_기록에_남는다() {
 		newProject("ren1", 1000);
 		this.edits.rename("ren1", "새 이름", "boss", 2000);

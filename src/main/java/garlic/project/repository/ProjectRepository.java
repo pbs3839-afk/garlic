@@ -199,6 +199,20 @@ public class ProjectRepository {
 		write(ProjectSql.PATHS_HISTORY, project, by, paths.reposText(), paths.partPathsText(), at);
 	}
 
+	/** GitHub 웹훅 비밀값. 없거나 끈 프로젝트는 빈 값이다. */
+	@Transactional(readOnly = true)
+	public Optional<String> webhookSecret(String project) {
+		return this.projects.findById(project).map(ProjectEntity::githubWebhookSecret);
+	}
+
+	/** 비밀값을 바꾼다. null이면 웹훅을 끈다. 이력에는 켬/끔만 남기고 값은 남기지 않는다. */
+	@Transactional
+	public void setWebhookSecret(String project, String secret, String by, long now) {
+		this.projects.setWebhookSecret(project, secret, by, now);
+		long at = this.projects.findById(project).orElseThrow().updatedAt();
+		write(ProjectSql.WEBHOOK_HISTORY, project, by, secret != null, at);
+	}
+
 	@Transactional
 	public void create(String key, String label, String by, long now, String from) {
 		write(ProjectSql.INSERT_PROJECT, key, label, now);

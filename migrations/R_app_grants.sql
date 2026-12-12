@@ -51,7 +51,7 @@ REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON project_people FROM 'garlic_a
 GRANT SELECT, INSERT, UPDATE (role, status, updated_by, updated_at) ON project_people TO 'garlic_app_role';
 
 REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON projects FROM 'garlic_app_role';
-GRANT SELECT, INSERT, UPDATE (label, space_id, updated_by, updated_at, closed_by, closed_at, repos, part_paths) ON projects TO 'garlic_app_role';
+GRANT SELECT, INSERT, UPDATE (label, space_id, updated_by, updated_at, closed_by, closed_at, repos, part_paths, github_webhook_secret) ON projects TO 'garlic_app_role';
 
 REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON roles FROM 'garlic_app_role';
 GRANT SELECT, INSERT, UPDATE (label, active, for_all, suggest_skills, updated_by, updated_at) ON roles TO 'garlic_app_role';

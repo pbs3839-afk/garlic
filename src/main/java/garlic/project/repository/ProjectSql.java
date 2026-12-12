@@ -31,6 +31,9 @@ public final class ProjectSql {
 	public static final String PATHS_HISTORY = "INSERT INTO project_history(project, target, `key`, changed_by, snapshot, changed_at) "
 			+ "VALUES (?, 'project', '#paths', ?, JSON_OBJECT('repos', ?, 'part_paths', ?), ?)";
 
+	public static final String WEBHOOK_HISTORY = "INSERT INTO project_history(project, target, `key`, changed_by, snapshot, changed_at) "
+			+ "VALUES (?, 'project', '#webhook', ?, JSON_OBJECT('on', ?), ?)";
+
 	public static final String CLOSED_HISTORY = "INSERT INTO project_history(project, target, `key`, changed_by, snapshot, changed_at) "
 			+ "VALUES (?, 'project', ?, ?, JSON_OBJECT('label', ?, 'closed', ?), ?)";
 

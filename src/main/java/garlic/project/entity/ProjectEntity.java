@@ -43,6 +43,9 @@ public class ProjectEntity {
 	@Column(name = "part_paths")
 	private String partPaths;
 
+	@Column(name = "github_webhook_secret")
+	private String githubWebhookSecret;
+
 	protected ProjectEntity() {
 	}
 
@@ -60,6 +63,10 @@ public class ProjectEntity {
 
 	public long updatedAt() {
 		return this.updatedAt;
+	}
+
+	public String githubWebhookSecret() {
+		return this.githubWebhookSecret;
 	}
 
 	public ProjectPathsDto toPaths() {
