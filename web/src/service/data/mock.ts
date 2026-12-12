@@ -171,6 +171,7 @@ interface StoredProject {
   updatedAt: number;
   repos?: string[];
   partPaths?: PartPath[];
+  webhookSecret?: string | null;
   people: Person[];
   invites: StoredInvite[];
 }
@@ -1581,6 +1582,33 @@ export function createServiceMock(options: {
             ? [{ itemId: rule.id, itemTitle: rule.title, logSummary: recentLogs[0].summary, note: '예시예요. 어긋남 검사는 아직 후보 기능이에요' }]
             : [],
       };
+    },
+
+    async githubWebhook(key: string) {
+      await wait();
+      const project = find(key);
+      ownerOnly(project);
+      return { url: `${location.origin}/hooks/github/${key}`, secret: project.webhookSecret ?? null };
+    },
+
+    async renewGithubWebhook(key: string) {
+      await wait();
+      const project = find(key);
+      ownerOnly(project);
+      project.webhookSecret = Array.from({ length: 64 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('');
+      note(project, 'GitHub 웹훅 비밀값 새로 만듦');
+      project.updatedAt = Math.max(Date.now(), project.updatedAt + 1);
+      return { url: `${location.origin}/hooks/github/${key}`, secret: project.webhookSecret };
+    },
+
+    async offGithubWebhook(key: string) {
+      await wait();
+      const project = find(key);
+      ownerOnly(project);
+      project.webhookSecret = null;
+      note(project, 'GitHub 웹훅 끔');
+      project.updatedAt = Math.max(Date.now(), project.updatedAt + 1);
+      return { url: `${location.origin}/hooks/github/${key}`, secret: null };
     },
 
     async closeProject(key: string, typedKey: string) {
