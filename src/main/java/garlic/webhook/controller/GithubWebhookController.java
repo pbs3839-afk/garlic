@@ -25,6 +25,7 @@ public class GithubWebhookController {
 		this.service = service;
 	}
 
+	// GitHub이 보낸 이벤트를 서명으로 확인하고 받는다
 	@PostMapping("/{project}")
 	public ResponseEntity<Void> receive(@PathVariable String project,
 			@RequestHeader(value = "X-Hub-Signature-256", required = false) String signature,
