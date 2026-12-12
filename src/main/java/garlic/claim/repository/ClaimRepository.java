@@ -196,6 +196,13 @@ public class ClaimRepository {
 		return this.claims.release(project, id, by, reason, logId, now);
 	}
 
+	/** 그 브랜치의 살아 있는 표시를 누구 것이든 모두 푼다. claim_area와 같은 프로젝트 잠금을 잡고 푼다. */
+	@Transactional
+	public int releaseBranch(String project, String branch, String by, long now) {
+		lockProject(project);
+		return this.claims.releaseBranch(project, branch, by, now);
+	}
+
 	/** 사람이 화면에서 표시를 푼다. claim_area와 같은 프로젝트 잠금을 잡고 푼다. */
 	@Transactional
 	public int forceRelease(String project, long id, String by, long now) {

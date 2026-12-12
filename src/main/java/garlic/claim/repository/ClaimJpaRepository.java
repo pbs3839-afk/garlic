@@ -38,6 +38,13 @@ interface ClaimJpaRepository extends JpaRepository<ClaimEntity, Long> {
 	int release(@Param("project") String project, @Param("id") long id, @Param("by") String by,
 			@Param("reason") String reason, @Param("logId") Long logId, @Param("now") long now);
 
+	// 머지된 브랜치의 표시를 모두 푼다. 일이 끝나서 푸는 것이라 이유는 done이고, 푼 사람으로 무엇이 풀었는지 남긴다.
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query(nativeQuery = true, value = "UPDATE work_claims SET status = 'released', released_at = :now, released_by = :by, "
+			+ "release_reason = 'done' WHERE project = :project AND branch = :branch AND status = 'active'")
+	int releaseBranch(@Param("project") String project, @Param("branch") String branch, @Param("by") String by,
+			@Param("now") long now);
+
 	@Modifying(flushAutomatically = true, clearAutomatically = true)
 	@Query(nativeQuery = true, value = "UPDATE work_claims SET status = 'released', released_at = :now, released_by = :by, "
 			+ "release_reason = 'forced' WHERE id = :id AND project = :project AND status = 'active'")

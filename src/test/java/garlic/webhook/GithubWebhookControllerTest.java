@@ -12,6 +12,7 @@ import javax.sql.DataSource;
 
 import garlic.TestDb;
 import garlic.TestItems;
+import garlic.claim.repository.ClaimRepository;
 import garlic.project.repository.ProjectRepository;
 import garlic.task.repository.TaskRepository;
 import garlic.webhook.service.GithubSignature;
@@ -49,6 +50,9 @@ class GithubWebhookControllerTest {
 
 	@Autowired
 	private TaskRepository tasks;
+
+	@Autowired
+	private ClaimRepository claims;
 
 	@Test
 	void 비밀값이_없으면_404_서명이_틀리면_401_맞으면_204다() throws Exception {
@@ -94,8 +98,13 @@ class GithubWebhookControllerTest {
 	}
 
 	private int event(String project, String action, boolean merged, long number) throws Exception {
+		return event(project, action, merged, number, "feat/pr-" + number);
+	}
+
+	private int event(String project, String action, boolean merged, long number, String branch) throws Exception {
 		byte[] body = ("{\"action\":\"" + action + "\",\"pull_request\":{\"number\":" + number + ",\"merged\":" + merged
-				+ "},\"repository\":{\"full_name\":\"team/game\"}}").getBytes(StandardCharsets.UTF_8);
+				+ ",\"head\":{\"ref\":\"" + branch + "\"}},\"repository\":{\"full_name\":\"team/game\"}}")
+			.getBytes(StandardCharsets.UTF_8);
 		HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + this.port + "/hooks/github/" + project))
 			.header("Content-Type", "application/json")
 			.header("X-GitHub-Event", "pull_request")
@@ -103,6 +112,23 @@ class GithubWebhookControllerTest {
 			.POST(HttpRequest.BodyPublishers.ofByteArray(body))
 			.build();
 		return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
+	}
+
+	@Test
+	void 머지된_브랜치의_작업_중_표시가_풀린다() throws Exception {
+		TestItems.twoProjects(this.jdbc, this.dataSource);
+		this.projects.setWebhookSecret("game", SECRET, "test", System.currentTimeMillis());
+		long now = System.currentTimeMillis();
+		long merged = this.claims.insert("game", "kim", "backend", "feat/merged-branch", "고치기", now, now + 3_600_000L);
+		long other = this.claims.insert("game", "kim", "backend", "feat/still-open", "고치기", now, now + 3_600_000L);
+
+		assertThat(event("game", "closed", false, 81, "feat/still-open")).isEqualTo(204);
+		assertThat(event("game", "closed", true, 80, "feat/merged-branch")).isEqualTo(204);
+
+		assertThat(this.jdbc.queryForMap("SELECT status, release_reason, released_by FROM work_claims WHERE id = ?", merged))
+			.containsEntry("status", "released").containsEntry("release_reason", "done").containsEntry("released_by", "머지");
+		assertThat(this.jdbc.queryForObject("SELECT status FROM work_claims WHERE id = ?", String.class, other))
+			.as("머지 없이 닫힌 PR의 브랜치는 그대로").isEqualTo("active");
 	}
 
 	private long taken(String title) {

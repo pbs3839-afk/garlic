@@ -1,8 +1,10 @@
 package garlic.webhook.service;
 
+import java.time.Clock;
 import java.util.List;
 import java.util.Optional;
 
+import garlic.claim.repository.ClaimRepository;
 import garlic.project.repository.ProjectRepository;
 import garlic.task.service.DoneOnMerge;
 import tools.jackson.core.JacksonException;
@@ -34,9 +36,15 @@ public class GithubWebhookService {
 
 	private final DoneOnMerge doneOnMerge;
 
-	public GithubWebhookService(ProjectRepository projects, DoneOnMerge doneOnMerge) {
+	private final ClaimRepository claims;
+
+	private final Clock clock;
+
+	public GithubWebhookService(ProjectRepository projects, DoneOnMerge doneOnMerge, ClaimRepository claims, Clock clock) {
 		this.projects = projects;
 		this.doneOnMerge = doneOnMerge;
+		this.claims = claims;
+		this.clock = clock;
 	}
 
 	public Outcome receive(String project, String event, String signature, byte[] body) {
@@ -73,7 +81,11 @@ public class GithubWebhookService {
 			return;
 		}
 		List<Long> done = this.doneOnMerge.finish(project, repo, number);
-		log.info("프로젝트 {}에서 {} PR #{}이 머지되어 할 일 {}건을 끝냈다: {}", project, repo, number, done.size(), done);
+		// 머지된 브랜치는 더 고치지 않으니 그 브랜치의 작업 중 표시를 푼다. 다른 저장소의 같은 이름 브랜치도 풀린다.
+		String branch = pr.path("head").path("ref").asString("");
+		int released = branch.isEmpty() ? 0 : this.claims.releaseBranch(project, branch, DoneOnMerge.BY, this.clock.millis());
+		log.info("프로젝트 {}에서 {} PR #{}이 머지되어 할 일 {}건을 끝내고 표시 {}개를 풀었다: {}", project, repo, number, done.size(),
+				released, done);
 	}
 
 }
