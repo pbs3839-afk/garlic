@@ -15,6 +15,7 @@ import { mcpAddress, navigate } from '../app/router';
 import { SettingsClose } from './SettingsClose';
 import { draftOf, pathsChanged, pathsOf, SettingsPaths, type PathsDraft } from './SettingsPaths';
 import { keysOf, SettingsTable } from './SettingsTable';
+import { SettingsWebhook } from './SettingsWebhook';
 
 type Box = 'general' | 'roles' | 'kinds' | 'paths' | 'danger';
 type SaveBox = Exclude<Box, 'danger'>;
@@ -267,6 +268,7 @@ export function Settings({ project, onSaved }: { project: ProjectDetail; onSaved
                 </div>
               )}
               {outcome('paths')}
+              {owner && <SettingsWebhook projectKey={project.key} onChanged={onSaved} />}
             </Card>
           )}
 

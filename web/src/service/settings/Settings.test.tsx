@@ -219,3 +219,19 @@ describe('프로젝트 닫기와 되살리기', () => {
     expect(within(panel()).queryByRole('button', { name: '프로젝트 닫기' })).not.toBeInTheDocument();
   });
 });
+
+describe('GitHub 웹훅', () => {
+  test('주인이 저장소 칸에서 비밀값을 만들어 켜고, 끄면 꺼졌다고 나온다', async () => {
+    const { user } = openAt('/p/game/settings');
+    await user.click(await screen.findByRole('tab', { name: '저장소' }));
+    const hook = await within(panel()).findByRole('region', { name: 'PR 머지로 할 일 끝내기' });
+    expect(await within(hook).findByText(/\/hooks\/github\/game$/)).toBeInTheDocument();
+    expect(within(hook).getByText('꺼져 있어요. 비밀값을 만들면 켜져요.')).toBeInTheDocument();
+
+    await user.click(within(hook).getByRole('button', { name: '비밀값 만들고 켜기' }));
+    expect(await within(hook).findByText(/^[0-9a-f]{64}$/)).toBeInTheDocument();
+
+    await user.click(within(hook).getByRole('button', { name: '웹훅 끄기' }));
+    expect(await within(hook).findByText('꺼져 있어요. 비밀값을 만들면 켜져요.')).toBeInTheDocument();
+  });
+});

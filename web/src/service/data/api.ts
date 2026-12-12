@@ -279,6 +279,12 @@ export interface ProjectChange {
   what: string;
 }
 
+/** GitHub 웹훅. 주인에게만 보여요. 끈 프로젝트는 secret이 null이에요. */
+export interface GithubWebhook {
+  url: string;
+  secret: string | null;
+}
+
 export interface Weekly {
   approved: number;
   rejected: number;
@@ -636,6 +642,10 @@ export interface ServiceApi {
   setGuard(key: string, id: number, guard: Guard | null, updatedAt: number): Promise<ItemDetail>;
   slippedRules(key: string): Promise<SlippedRule[]>;
   projectHistory(key: string): Promise<ProjectChange[]>;
+  /** PR이 머지되면 할 일을 끝내는 GitHub 웹훅. 주인만 보고 바꿔요. */
+  githubWebhook(key: string): Promise<GithubWebhook>;
+  renewGithubWebhook(key: string): Promise<GithubWebhook>;
+  offGithubWebhook(key: string): Promise<GithubWebhook>;
   weekly(key: string): Promise<Weekly>;
   agentLoginRequest(id: string): Promise<AgentLoginRequest>;
   approveAgentLogin(id: string): Promise<AgentLoginRedirect>;
