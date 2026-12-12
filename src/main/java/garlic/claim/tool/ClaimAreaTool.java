@@ -71,7 +71,7 @@ public class ClaimAreaTool {
 			@McpToolParam(description = "지금 작업하는 git 브랜치 이름") String branch,
 			@McpToolParam(description = "저장소 루트 기준 경로들. 두 단계 이상, 10개까지. 예: src/server/auth") List<String> areas,
 			@McpToolParam(description = "하는 일 한 문장. 200자까지") String summary,
-			@McpToolParam(description = "유지할 시간. 1~24, 비우면 4",
+			@McpToolParam(description = "유지할 시간. 1~24, 비우면 1. 파일을 고칠 때마다 1시간씩 늘어난다",
 					required = false) Integer hours,
 			@McpToolParam(description = "내 주인이 맡은 할 일의 번호. 비워도 된다",
 					required = false) Long task_id) {

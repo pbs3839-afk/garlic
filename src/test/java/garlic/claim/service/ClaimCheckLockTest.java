@@ -59,9 +59,9 @@ class ClaimCheckLockTest {
 	void 확인이_만료를_늘릴_때_claim_area가_잡은_프로젝트_잠금을_기다리고_교착_없이_끝난다() throws Exception {
 		TestItems.twoProjects(this.jdbc, this.dataSource);
 		long now = System.currentTimeMillis();
-		// 내 표시. 한 시간 남아서 확인이 네 시간으로 늘린다.
+		// 내 표시. 15분 남아서 확인이 한 시간으로 늘린다.
 		long mine = this.transaction.execute(tx -> {
-			long made = this.claims.insert("game", "kim", "backend", "feat/dl", "교착 시험", now - H, now + H);
+			long made = this.claims.insert("game", "kim", "backend", "feat/dl", "교착 시험", now - H, now + H / 4);
 			this.claims.addArea(made, "src/dl");
 			return made;
 		});
