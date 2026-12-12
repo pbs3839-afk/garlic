@@ -21,6 +21,18 @@ jobs:
           cache: maven
       - run: ./mvnw -B test
 
+  # PR 크기. 바꾼 줄이 400을 넘으면 경고만 남긴다(실패하지 않는다). 사람이 big-pr 라벨을 붙이면 조용하다.
+  pr-size:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: node scripts/pr-size.mjs "origin/${{ github.base_ref }}"
+        env:
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+
   # 승인 페이지의 화면.
   web:
     runs-on: ubuntu-latest
@@ -53,4 +65,4 @@ jobs:
         working-directory: .cursor/skills/verify-garlic
       - run: npx playwright install --with-deps chromium
         working-directory: .cursor/skills/verify-garlic
-      - run: node --test plugin/hooks/claim-check.test.mjs plugin/hooks/session-start.test.mjs plugin/hooks/other-tools.test.mjs plugin/hooks/login.test.mjs plugin/hooks/news.test.mjs plugin/plugin.test.mjs .claude/hooks/web-typecheck.test.mjs .claude/hooks/merge-guard.test.mjs .claude/hooks/instruction-paths.test.mjs .claude/hooks/agent-rules.test.mjs .claude/skills/cross-review/review.test.mjs deploy/on-server.test.mjs deploy/ci-gate.test.mjs deploy/uptime.test.mjs deploy/status.test.mjs .cursor/skills/verify-garlic/control-garlic.test.mjs .cursor/skills/verify-garlic/drive-approve-proposal.test.mjs
+      - run: node --test plugin/hooks/claim-check.test.mjs plugin/hooks/session-start.test.mjs plugin/hooks/other-tools.test.mjs plugin/hooks/login.test.mjs plugin/hooks/news.test.mjs plugin/plugin.test.mjs .claude/hooks/web-typecheck.test.mjs .claude/hooks/merge-guard.test.mjs .claude/hooks/instruction-paths.test.mjs .claude/hooks/agent-rules.test.mjs .claude/skills/cross-review/review.test.mjs deploy/on-server.test.mjs deploy/ci-gate.test.mjs deploy/uptime.test.mjs deploy/status.test.mjs .cursor/skills/verify-garlic/control-garlic.test.mjs .cursor/skills/verify-garlic/drive-approve-proposal.test.mjs scripts/pr-size.test.mjs
