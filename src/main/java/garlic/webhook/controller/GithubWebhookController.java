@@ -27,9 +27,10 @@ public class GithubWebhookController {
 
 	@PostMapping("/{project}")
 	public ResponseEntity<Void> receive(@PathVariable String project,
+			@RequestHeader(value = "X-GitHub-Event", required = false) String event,
 			@RequestHeader(value = "X-Hub-Signature-256", required = false) String signature,
 			@RequestBody(required = false) byte[] body) {
-		return switch (this.service.receive(project, signature, body)) {
+		return switch (this.service.receive(project, event, signature, body)) {
 			case UNKNOWN -> ResponseEntity.status(HttpStatus.NOT_FOUND).build();
 			case BAD_SIGNATURE -> ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
 			case ACCEPTED -> ResponseEntity.noContent().build();

@@ -13,6 +13,7 @@ import javax.sql.DataSource;
 import garlic.TestDb;
 import garlic.TestItems;
 import garlic.project.repository.ProjectRepository;
+import garlic.task.repository.TaskRepository;
 import garlic.webhook.service.GithubSignature;
 import org.junit.jupiter.api.Test;
 
@@ -46,6 +47,9 @@ class GithubWebhookControllerTest {
 	@Autowired
 	private ProjectRepository projects;
 
+	@Autowired
+	private TaskRepository tasks;
+
 	@Test
 	void 비밀값이_없으면_404_서명이_틀리면_401_맞으면_204다() throws Exception {
 		TestItems.twoProjects(this.jdbc, this.dataSource);
@@ -59,6 +63,77 @@ class GithubWebhookControllerTest {
 		assertThat(post("game", GithubSignature.sign("x".repeat(40), body), body)).isEqualTo(401);
 		assertThat(post("game", "sha1=abc", body)).isEqualTo(401);
 		assertThat(post("game", GithubSignature.sign(SECRET, body), body)).isEqualTo(204);
+	}
+
+	@Test
+	void 마지막에_적은_PR이_머지되면_맡은_일이_머지로_끝난다() throws Exception {
+		TestItems.twoProjects(this.jdbc, this.dataSource);
+		person("kim");
+		this.projects.setWebhookSecret("game", SECRET, "test", System.currentTimeMillis());
+		long single = taken("하나");
+		log(single, "https://github.com/team/game/pull/71");
+		long split = taken("둘로 나눈 일");
+		log(split, "72");
+		log(split, "73");
+		long otherRepo = taken("다른 저장소");
+		log(otherRepo, "https://github.com/team/other/pull/71");
+
+		assertThat(event("game", "opened", true, 71)).isEqualTo(204);
+		assertThat(event("game", "closed", false, 71)).isEqualTo(204);
+		assertThat(status(single)).isEqualTo("taken");
+
+		assertThat(event("game", "closed", true, 71)).isEqualTo(204);
+		assertThat(event("game", "closed", true, 72)).isEqualTo(204);
+		assertThat(this.jdbc.queryForMap("SELECT status, closed_by FROM tasks WHERE id = ?", single))
+			.containsEntry("status", "done").containsEntry("closed_by", "머지");
+		assertThat(status(split)).as("뒤에 적은 PR 73이 남았다").isEqualTo("taken");
+		assertThat(status(otherRepo)).isEqualTo("taken");
+
+		assertThat(event("game", "closed", true, 73)).isEqualTo(204);
+		assertThat(status(split)).isEqualTo("done");
+	}
+
+	private int event(String project, String action, boolean merged, long number) throws Exception {
+		byte[] body = ("{\"action\":\"" + action + "\",\"pull_request\":{\"number\":" + number + ",\"merged\":" + merged
+				+ "},\"repository\":{\"full_name\":\"team/game\"}}").getBytes(StandardCharsets.UTF_8);
+		HttpRequest request = HttpRequest.newBuilder(URI.create("http://localhost:" + this.port + "/hooks/github/" + project))
+			.header("Content-Type", "application/json")
+			.header("X-GitHub-Event", "pull_request")
+			.header("X-Hub-Signature-256", GithubSignature.sign(SECRET, body))
+			.POST(HttpRequest.BodyPublishers.ofByteArray(body))
+			.build();
+		return HttpClient.newHttpClient().send(request, HttpResponse.BodyHandlers.discarding()).statusCode();
+	}
+
+	private long taken(String title) {
+		long now = System.currentTimeMillis();
+		long id = this.tasks.insert("game", title, "", "backend", null, null, "kim", "human", null, now);
+		assertThat(this.tasks.take("game", id, "kim", null, now, now + 1)).isEqualTo(1);
+		return id;
+	}
+
+	private void log(long task, String pr) {
+		this.jdbc.update("INSERT INTO work_logs(project,author,agent_role,summary,changed,pr,task_id,created_at) "
+				+ "VALUES ('game','kim','backend','기록','바꾼 것',?,?,?)", pr, task, System.currentTimeMillis());
+	}
+
+	private String status(long task) {
+		return this.jdbc.queryForObject("SELECT status FROM tasks WHERE id = ?", String.class, task);
+	}
+
+	private void person(String name) {
+		if (this.jdbc.queryForObject("SELECT count(*) FROM project_people WHERE project = 'game' AND name = ?", Long.class,
+				name) > 0) {
+			return;
+		}
+		long at = System.currentTimeMillis();
+		String email = name + "@garlic.test";
+		if (this.jdbc.queryForObject("SELECT count(*) FROM users WHERE email = ?", Long.class, email) == 0) {
+			this.jdbc.update("INSERT INTO users(email,name,created_at,updated_at) VALUES (?,?,?,?)", email, name, at, at);
+		}
+		long user = this.jdbc.queryForObject("SELECT id FROM users WHERE email = ?", Long.class, email);
+		this.jdbc.update("INSERT INTO project_people(project,user_id,name,role,created_by,created_at,updated_by,updated_at) "
+				+ "VALUES ('game',?,?,'owner','test',?,'test',?)", user, name, at, at);
 	}
 
 	private int post(String project, String signature, byte[] body) throws Exception {
