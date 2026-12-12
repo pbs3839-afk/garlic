@@ -70,3 +70,48 @@ describe('폐기', () => {
     expect(await screen.findByText(`폐기했어요: ${title}. 지우지 않고 "폐기" 상태로 남아요.`)).toHaveAttribute('role', 'status');
   });
 });
+
+describe('지키는 것', () => {
+  test('승인자는 사람 판단인 규칙을 시험이 지킨다고 바꾸고, 목록과 이력에 남는다', async () => {
+    const { user } = openAt('/p/game/items');
+    await user.click(await screen.findByRole('button', { name: /^목록 API는 한 번에 20건씩 준다/ }));
+    const detail = screen.getByRole('region', { name: '고른 항목' });
+    expect(await within(detail).findByText('src/test/java/garlic/PagesTest.java')).toBeInTheDocument();
+    expect(within(detail).getByText(/제목 대신 검사 위치만 받아요/)).toBeInTheDocument();
+
+    await user.click(within(detail).getByRole('button', { name: '바꾸기' }));
+    await user.selectOptions(within(detail).getByLabelText('지키는 수단'), '');
+    await user.click(within(detail).getByRole('button', { name: '저장' }));
+    expect(await within(detail).findByText('사람 판단')).toBeInTheDocument();
+    expect(within(detail).getByText(/지키는 수단을 바꿈/)).toBeInTheDocument();
+
+    await user.click(within(detail).getByRole('button', { name: '바꾸기' }));
+    await user.selectOptions(within(detail).getByLabelText('지키는 수단'), 'hook');
+    await user.click(within(detail).getByRole('button', { name: '저장' }));
+    expect(await within(detail).findByRole('alert')).toHaveTextContent('검사 위치는 1~300자예요');
+    await user.type(within(detail).getByLabelText('검사 위치'), '.claude/hooks/merge-guard.mjs');
+    await user.click(within(detail).getByRole('button', { name: '저장' }));
+    expect(await within(detail).findByText('.claude/hooks/merge-guard.mjs')).toBeInTheDocument();
+    expect(await screen.findByText('검사: 훅')).toBeInTheDocument();
+  });
+
+  test('팀원 자리는 지키는 것을 읽기만 한다', async () => {
+    const { user } = openAt('/p/game/items', 'member');
+    await user.click(await screen.findByRole('button', { name: /^목록 API는 한 번에 20건씩 준다/ }));
+    const detail = screen.getByRole('region', { name: '고른 항목' });
+    expect(await within(detail).findByText('src/test/java/garlic/PagesTest.java')).toBeInTheDocument();
+    expect(within(detail).queryByRole('button', { name: '바꾸기' })).not.toBeInTheDocument();
+  });
+});
+
+describe('같은 지적', () => {
+  test('30일 안에 두 번 지적된 규칙을 표 위에 알리고, 누르면 그 항목이 열린다', async () => {
+    const { user } = openAt('/p/game/items');
+    const notice = await screen.findByText(/같은 지적이 두 번 넘게 나온 규칙이 1건 있어요/);
+    const box = notice.closest('.slipped-rules') as HTMLElement;
+    expect(within(box).getByText(/린트나 시험을 만들게 한 뒤/)).toBeInTheDocument();
+    await user.click(within(box).getByRole('button', { name: /서버는 AWS 한 대에 올린다/ }));
+    const detail = screen.getByRole('region', { name: '고른 항목' });
+    expect(await within(detail).findByRole('heading', { name: '서버는 AWS 한 대에 올린다' })).toBeInTheDocument();
+  });
+});

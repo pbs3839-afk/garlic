@@ -25,7 +25,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT,
-		properties = "garlic.tokens=kim:test-token-kim:b1|b2|b3|b4|b5|b6|b7|b8|b9|b10|b11|b12|b13|b14|b15|b16|b17|b18|b19|b20,"
+		properties = "garlic.tokens=kim:test-token-kim:b1|b2|b3|b4|b5|b6|b7|b8|b9|b10|b11|b12|b13|b14|b15|b16|b17|b18|b19|b20|b21,"
 				+ "lee:test-token-lee:b1|b2|b3|b4|b5|b6|b7|b8|b9")
 class BriefToolTest {
 
@@ -78,6 +78,7 @@ class BriefToolTest {
 		for (String name : List.of("내가 맡은 일", "넘겨받은 작업", "지금 작업 중인 영역", "지켜야 할 것", "참고", "최근 바뀐 것", "확정 전 항목")) {
 			assertThat(section(text, name)).as(name).contains("없음.");
 		}
+		assertThat(text).doesNotContain("검사가 지키는 것");
 	}
 
 	@Test
@@ -265,6 +266,39 @@ class BriefToolTest {
 			.doesNotContain("오래된 요약.")
 			.contains("get_item");
 		assertThat(section(brief("b19", "backend", 30), "지켜야 할 것")).contains("오래된 규칙 | 오래된 요약.");
+	}
+
+	@Test
+	void 검사가_지키는_규칙은_제목_없이_검사_위치로_묶고_훅_규칙은_제목에_훅을_붙인다() throws Exception {
+		project("b21");
+		long plain = item("b21", "판단이 필요한 규칙", "rule", "review", this.now - HOUR, "backend");
+		long tested = item("b21", "새 마이그레이션은 해시 목록에도 넣는다", "rule", "review", this.now - HOUR, "backend");
+		long tested2 = item("b21", "엔티티 열 권한을 맞춘다", "rule", "review", this.now - HOUR, "backend");
+		long linted = item("b21", "린트가 지키는 규칙", "rule", "review", this.now - HOUR, "backend");
+		long hooked = item("b21", "에이전트는 머지하지 않는다", "rule", "review", this.now - HOUR, "backend");
+		long proposed = item("b21", "승인 전 검사 제안", "rule", "review", this.now - HOUR, "backend");
+		for (long id : List.of(plain, tested, tested2, linted, hooked)) {
+			TestItems.approve(this.jdbc, id, "lead");
+		}
+		guard(tested, "test", ".claude/hooks/agent-rules.test.mjs");
+		guard(tested2, "test", ".claude/hooks/agent-rules.test.mjs");
+		guard(linted, "lint", "web eslint");
+		guard(hooked, "hook", ".claude/hooks/merge-guard.mjs");
+		guard(proposed, "test", "아직 승인 안 됨");
+
+		String text = brief("b21", "backend", null);
+
+		assertThat(section(text, "지켜야 할 것")).contains("(2건)")
+			.contains("판단이 필요한 규칙")
+			.contains("#" + hooked + " | rule | 에이전트는 머지하지 않는다 | 시험용 요약. | 훅: .claude/hooks/merge-guard.mjs")
+			.doesNotContain("해시 목록")
+			.doesNotContain("린트가 지키는 규칙");
+		assertThat(section(text, "검사가 지키는 것")).contains("(3건)")
+			.contains("test | .claude/hooks/agent-rules.test.mjs | #" + tested + ", #" + tested2)
+			.contains("lint | web eslint | #" + linted)
+			.doesNotContain("해시 목록");
+		assertThat(section(text, "확정 전 항목")).contains("승인 전 검사 제안");
+		assertThat(text.indexOf("## 지켜야 할 것")).isLessThan(text.indexOf("## 검사가 지키는 것"));
 	}
 
 	@Test
@@ -461,6 +495,10 @@ class BriefToolTest {
 			.contains("role 없이 brief")
 			.contains("claim_area")
 			.contains("log_work");
+	}
+
+	private void guard(long id, String kind, String check) {
+		this.jdbc.update("UPDATE items SET guard_kind=?, guard_check=? WHERE id=?", kind, check, id);
 	}
 
 	private void project(String key) {

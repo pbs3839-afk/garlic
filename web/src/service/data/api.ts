@@ -400,6 +400,8 @@ export interface ReviewItem {
   setting: boolean;
   /** 에이전트가 GitHub에서 찾아 추천한 세팅이면 그 출처와 근거예요. */
   recommendation: Recommendation | null;
+  /** 에이전트가 제안한 지키는 수단. 승인하면 그대로 믿어요. */
+  guard: Guard | null;
 }
 
 /** recommend_setting으로 올라온 세팅의 출처. url은 커밋에 고정한 파일 주소예요. */
@@ -427,6 +429,23 @@ export interface ItemEdit {
   updatedAt: number;
 }
 
+/** 규칙을 기계가 지키는 수단. 린트와 시험은 CI가 돌리고, 훅은 에이전트 도구에서만 돌아요. */
+export type GuardKind = 'lint' | 'test' | 'hook';
+
+/** 기계 검사가 없는 규칙(사람 판단)은 guard가 null이에요. check는 검사 파일 경로나 CI 잡 이름이에요. */
+export interface Guard {
+  kind: GuardKind;
+  check: string;
+}
+
+/** 최근 30일 안에 같은 지적을 두 번 넘게 받은 지켜야 할 것. 작업 기록의 "지적받은 규칙"에서 세요. */
+export interface SlippedRule {
+  id: number;
+  title: string;
+  guard: Guard | null;
+  slips: number;
+}
+
 export interface ItemRow {
   id: number;
   kind: string;
@@ -441,6 +460,7 @@ export interface ItemRow {
   updatedAt: number;
   replaces: number | null;
   replacedBy: number | null;
+  guard: Guard | null;
 }
 
 export interface SettingVersion {
@@ -505,7 +525,7 @@ export interface ItemRef {
 }
 
 export interface ItemChange {
-  change: 'create' | 'approve' | 'reject' | 'retire' | 'edit';
+  change: 'create' | 'approve' | 'reject' | 'retire' | 'edit' | 'guard';
   changedBy: string;
   via: 'agent' | 'human';
   changedAt: number;
@@ -612,6 +632,9 @@ export interface ServiceApi {
   reopenProject(key: string): Promise<ProjectSummary>;
   addItem(key: string, input: NewItem): Promise<AddedItem>;
   retireItem(key: string, id: number, updatedAt: number): Promise<void>;
+  /** 따르는 중인 지켜야 할 것의 지키는 수단을 정해요. guard가 null이면 사람 판단으로 돌려요. 승인자와 주인만 해요. */
+  setGuard(key: string, id: number, guard: Guard | null, updatedAt: number): Promise<ItemDetail>;
+  slippedRules(key: string): Promise<SlippedRule[]>;
   projectHistory(key: string): Promise<ProjectChange[]>;
   weekly(key: string): Promise<Weekly>;
   agentLoginRequest(id: string): Promise<AgentLoginRequest>;

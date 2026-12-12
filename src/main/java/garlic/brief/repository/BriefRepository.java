@@ -10,6 +10,7 @@ import java.util.stream.Collectors;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
 
+import garlic.brief.dto.BriefGuardDto;
 import garlic.brief.dto.BriefHandoffDto;
 import garlic.brief.dto.BriefLogDto;
 import garlic.brief.dto.BriefWaitingDto;
@@ -103,6 +104,16 @@ public class BriefRepository {
 	@Transactional(readOnly = true)
 	public List<ItemLineDto> binding(String project, String role) {
 		return lines(project, role, BINDING, null);
+	}
+
+	/** 지켜야 할 것 가운데 지키는 수단(린트, 시험, 훅)이 정해진 항목. 번호 순이다. */
+	@Transactional(readOnly = true)
+	public List<BriefGuardDto> bindingGuards(String project, String role) {
+		return rows("SELECT i.id, i.guard_kind, i.guard_check" + from(BINDING) + " AND i.guard_kind IS NOT NULL ORDER BY i.id",
+				project, role)
+			.stream()
+			.map(r -> new BriefGuardDto(number(r[0]), (String) r[1], (String) r[2]))
+			.toList();
 	}
 
 	/** 지켜야 할 것 가운데 since 뒤에 승인되거나 바뀐 항목의 번호. brief는 이 항목만 요약까지 싣는다. */

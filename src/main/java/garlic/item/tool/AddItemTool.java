@@ -9,11 +9,13 @@ import garlic.common.Inputs;
 import garlic.common.Rejection;
 import garlic.common.Replies;
 import garlic.common.Secrets;
+import garlic.item.dto.GuardDto;
 import garlic.item.dto.ItemDto;
 import garlic.item.dto.ItemLineDto;
 import garlic.item.dto.NewItemDto;
 import garlic.item.entity.ItemStatus;
 import garlic.item.repository.ItemRepository;
+import garlic.item.service.Guards;
 import garlic.item.service.ItemRules;
 import garlic.project.dto.KindRuleDto;
 import garlic.project.repository.ProjectRepository;
@@ -60,14 +62,16 @@ public class AddItemTool {
 			@McpToolParam(description = "두 문장 이내의 요약. 300자까지") String summary,
 			@McpToolParam(description = "자세한 내용. 없으면 비운다", required = false) String body,
 			@McpToolParam(description = "왜 이렇게 정했는지와 버린 대안. 결정에는 꼭 적는다", required = false) String reason,
-			@McpToolParam(description = "이 항목이 대신하려는 기존 항목의 번호", required = false) Long replaces) {
+			@McpToolParam(description = "이 항목이 대신하려는 기존 항목의 번호", required = false) Long replaces,
+			@McpToolParam(description = "규칙을 기계가 지키면 lint, test(둘 다 CI에서 돈다), hook. 없으면 비운다", required = false) String guard,
+			@McpToolParam(description = "그 검사가 있는 파일 경로나 CI 잡 이름. guard와 같이 적는다", required = false) String check) {
 		Caller caller = Caller.from(context.transportContext());
 		return Replies.run(() -> add(caller, Inputs.text(title), Inputs.text(kind), roles, Inputs.text(summary),
-				Inputs.text(body), Inputs.optional(reason), replaces));
+				Inputs.text(body), Inputs.optional(reason), replaces, Guards.of(guard, check)));
 	}
 
 	private String add(Caller caller, String title, String kindKey, List<String> roleKeys, String summary,
-			String body, String reason, Long replaces) {
+			String body, String reason, Long replaces, GuardDto guard) {
 		String project = caller.project();
 		KindRuleDto kind = this.settings.kind(project, kindKey)
 			.orElseThrow(() -> Inputs.unknownKind(kindKey, this.settings.kindKeys(project), "kind"));
@@ -77,6 +81,10 @@ public class AddItemTool {
 			throw new Rejection(kind.label() + "에는 이유가 필요하다.", "reason에 왜 이렇게 정했는지와 버린 대안을 적어 다시 부른다.");
 		}
 		Secrets.checkNoSecrets(title, summary, body, reason);
+		if (guard != null && !kind.needsApproval()) {
+			throw new Rejection("이 종류(" + kind.label() + ")의 항목은 사람 승인 없이 참고로 들어가서 지키는 검사를 적지 않는다.",
+					"guard와 check를 비우거나, 사람이 승인하는 종류(예: rule)로 다시 부른다.");
+		}
 
 		String status = kind.needsApproval() ? ItemStatus.REVIEW : ItemStatus.VALID;
 		long id;
@@ -93,7 +101,7 @@ public class AddItemTool {
 				}
 				return this.items.insert(new NewItemDto(project, title, kindKey, status, summary, body,
 						reason, caller.member(), replaces, roles,
-						this.clock.millis()));
+						this.clock.millis(), guard));
 			});
 		}
 		catch (DuplicateKeyException e) {
@@ -109,6 +117,9 @@ public class AddItemTool {
 		StringBuilder reply = new StringBuilder("넣은 항목: #" + id + ". 상태: " + Replies.status(status) + ".");
 		if (ItemStatus.REVIEW.equals(status)) {
 			reply.append(" 사람이 승인하기 전까지는 팀이 따르지 않는다.");
+			if (guard != null) {
+				reply.append(" 지키는 검사(" + guard.kind() + ")도 사람이 승인해야 믿는다.");
+			}
 		}
 		if (replaces != null) {
 			reply.append(" 대신하려는 항목: #").append(replaces).append(". 그 항목은 아직 유효하다.");
