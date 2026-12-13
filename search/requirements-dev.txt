@@ -1,0 +1,4 @@
+# 시험용. CI의 search 잡이 쓴다. 임베딩 없이 돈다.
+-r requirements.txt
+pytest==9.2.0
+httpx==0.29.0

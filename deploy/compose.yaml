@@ -104,6 +104,24 @@ services:
       # ACME 계정 키와 인증서가 여기에 있다(acme-letsencrypt/). 지우면 다시 발급받아야 하고, 자주 지우면 발급 한도에 걸린다.
       - nginx-cache:/var/cache/nginx
 
+  # 검색 서버(search/). 항목 찾기와 스킬 추천 순서를 한국어 형태소 분석과 임베딩으로 정한다. 평소에는 뜨지 않고
+  # --profile search 로 켰을 때만 뜬다. 켜도 garlic의 GARLIC_SEARCH_URL이 비어 있으면 부르지 않는다. 밖으로 열지 않는다.
+  # 임베딩은 메모리를 1GB 안팎 더 써서 기본으로 끈다(.env의 GARLIC_SEARCH_EMBED=on으로 켠다). search/README.md.
+  search:
+    build: ./search
+    profiles: [search]
+    restart: unless-stopped
+    mem_limit: ${GARLIC_SEARCH_MEMORY:-768m}
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    environment:
+      GARLIC_SEARCH_EMBED: ${GARLIC_SEARCH_EMBED:-off}
+    expose:
+      - "8090"
+
   # 여기부터 모니터링이다. 묶음(profile)이 둘이고, 평소의 docker compose up 으로는 뜨지 않는다(docs/deploy.md "서버 지표와 그래프").
   # - monitoring: prometheus, alertmanager, node-exporter. 지표를 모으고 이상하면 디스코드로 알린다. 켜 두는 것. 합쳐 80MB쯤.
   # - grafana: 그래프 화면. 250MB쯤 써서 볼 때만 켜고 다 보면 끈다.
