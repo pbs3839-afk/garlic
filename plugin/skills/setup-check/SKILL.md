@@ -38,7 +38,7 @@ echo "GARLIC_SERVER=${GARLIC_SERVER:-없음}"
 - `로그인 자격 있음`이 나오고 파일 권한이 `0600`이면 정상이다. `로그인 자격 없음`이고 `GARLIC_TOKEN`도 없으면 `garlic:login` 스킬로 한 번 로그인한다. 권한이 `0600`이 아니면 사람에게 알린다.
 - `Garlic 주소가 바뀌었다`가 나오면 같은 프로젝트로 다른 서버에 로그인해 둔 것이다. 로그인하지 않고 바로 사람에게 알린다. 누가 저장소의 주소를 바꿨을 수 있다.
 - `GARLIC_TOKEN`은 사람 없이 도는 에이전트(GitHub Actions, 예약 실행)용이다. 훅은 로그인 항목이 없을 때만 쓴다. MCP 연결에 토큰을 쓰려면 저장소 파일을 고치지 않고 이 컴퓨터에만 `claude mcp add --scope local --transport http garlic [MCP 주소] --header 'Authorization: Bearer ${GARLIC_TOKEN}'`로 덮어쓴다. 로컬 설정이 저장소의 `.mcp.json`보다 먼저다. 에이전트가 토큰을 대신 만들거나 파일에 적지 않는다.
-- `GARLIC_SERVER`는 내 토큰을 보내도 되는 서버의 주소다. 예: `https://garlic.example.com`. 훅은 `GARLIC_TOKEN`을 이 서버로만 보낸다(내 컴퓨터에서 띄운 서버 `localhost`는 없어도 된다). 로그인 스크립트도 이 서버에만 로그인한다. 없으면 로그인할 때 사람이 주소를 확인하고 `--server`로 넘겨야 한다. 로그인한 뒤의 훅은 자격을 로그인한 서버로만 보내서 이 값을 다시 보지 않는다.
+- `GARLIC_SERVER`는 내 토큰을 보내도 되는 서버의 주소다. 예: `https://garlic.example.com`. 값은 에이전트 연결 화면의 커넥터 주소에서 `/p/.../mcp` 앞부분이고, 저장소 파일에서 베끼지 않는다. 훅은 `GARLIC_TOKEN`을 이 서버로만 보낸다(내 컴퓨터에서 띄운 서버 `localhost`는 없어도 된다). 로그인 스크립트도 이 서버에만 로그인한다. 없으면 로그인할 때 사람이 그 화면의 주소와 맞춰 `--server`로 넘긴다. 로그인한 뒤의 훅은 자격을 로그인한 서버로만 보내서 이 값을 다시 보지 않는다.
 - 1번에서 읽은 `.mcp.json`의 주소가 `GARLIC_SERVER`와 다른 서버면 바로 사람에게 알린다. 누가 저장소의 주소를 바꿨을 수 있다. 그 주소로 접속을 승인하지 않는다.
 
 ### 3. Node와 git

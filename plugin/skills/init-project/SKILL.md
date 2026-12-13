@@ -15,7 +15,7 @@ disable-model-invocation: true
 아래 셋을 묻는다. 짐작해서 채우지 않는다.
 
 1. 프로젝트 키. 영어 소문자, 숫자, `-`, `_`로 40자까지 쓰고 글자나 숫자로 시작한다. 서버에 이미 만든 프로젝트의 키와 같아야 한다.
-2. 서버 주소. `https://`로 시작한다. 내 컴퓨터에서 띄운 서버(`http://localhost:포트`)만 `http://`를 받는다. 토큰이 암호화되지 않고 나가기 때문이다.
+2. 서버 주소. 에이전트 연결 화면의 커넥터 주소에서 `/p/프로젝트 키/mcp` 앞부분이다. 저장소 파일에서 베끼지 않는다. `https://`로 시작한다. 내 컴퓨터에서 띄운 서버(`http://localhost:포트`)만 `http://`를 받는다. 토큰이 암호화되지 않고 나가기 때문이다.
 3. 이 프로젝트의 역할 목록. 영어 키와 한국어 이름. 서버의 그 프로젝트에 있는 역할과 같아야 한다.
 
 서버에 프로젝트가 아직 없으면 여기서 멈춘다. 프로젝트는 서버를 맡은 사람이 먼저 만든다. 이 스킬은 저장소의 파일만 만든다.
@@ -62,7 +62,7 @@ disable-model-invocation: true
   claude plugin install garlic@garlic-team --scope project
   ```
 
-- 팀원은 서버 주소(`[서버 주소]`)를 환경 변수 `GARLIC_SERVER`에 넣는다. Claude Code에서 `/mcp`를 열고 garlic을 골라 구글로 로그인하고, 훅용으로 `garlic:login` 스킬을 한 번 돌린다. 그다음 `garlic:setup-check` 스킬로 점검한다.
+- 팀원은 환경 변수 `GARLIC_SERVER`에 서버 주소를 넣는다. 값은 에이전트 연결 화면의 커넥터 주소에서 `/p/.../mcp` 앞부분이고, 저장소의 `.mcp.json`에서 베끼지 않는다. 이번에 확인한 주소는 `[서버 주소]`다. Claude Code에서 `/mcp`를 열고 garlic을 골라 구글로 로그인하고, 훅용으로 `garlic:login` 스킬을 한 번 돌린다. 그다음 `garlic:setup-check` 스킬로 점검한다.
 - 사람 없이 도는 에이전트(GitHub Actions, 예약 실행)는 화면에서 받은 토큰을 `GARLIC_TOKEN`에 넣고, 그 실행 환경에서만 `claude mcp add --scope local --transport http garlic [서버 주소]/p/[프로젝트 키]/mcp --header 'Authorization: Bearer ${GARLIC_TOKEN}'`로 덮어쓴다.
 - 마켓 저장소(`pbs3839-afk/garlic`)가 비공개면 팀원의 GitHub 계정이 그 저장소를 읽을 수 있어야 한다.
 
