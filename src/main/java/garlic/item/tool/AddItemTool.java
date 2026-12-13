@@ -17,6 +17,7 @@ import garlic.item.entity.ItemStatus;
 import garlic.item.repository.ItemRepository;
 import garlic.item.service.Guards;
 import garlic.item.service.ItemRules;
+import garlic.item.service.ItemSearch;
 import garlic.project.dto.KindRuleDto;
 import garlic.project.repository.ProjectRepository;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
@@ -35,6 +36,8 @@ public class AddItemTool {
 
 	private final ItemRepository items;
 
+	private final ItemSearch search;
+
 	private final ProjectRepository settings;
 
 	private final TransactionTemplate transaction;
@@ -43,9 +46,11 @@ public class AddItemTool {
 
 	private final DailyLimits limits;
 
-	public AddItemTool(ItemRepository items, ProjectRepository settings, TransactionTemplate transaction, Clock clock, DailyLimits limits) {
+	public AddItemTool(ItemRepository items, ItemSearch search, ProjectRepository settings, TransactionTemplate transaction,
+			Clock clock, DailyLimits limits) {
 		this.limits = limits;
 		this.items = items;
+		this.search = search;
 		this.settings = settings;
 		this.transaction = transaction;
 		this.clock = clock;
@@ -124,8 +129,7 @@ public class AddItemTool {
 		if (replaces != null) {
 			reply.append(" 대신하려는 항목: #").append(replaces).append(". 그 항목은 아직 유효하다.");
 		}
-		List<ItemLineDto> similar = this.items.similarValid(project, kindKey, ItemRules.titleWords(title), id,
-				SIMILAR_LIMIT + 1)
+		List<ItemLineDto> similar = this.search.similarValid(project, kindKey, title, summary, id, SIMILAR_LIMIT + 1)
 			.stream()
 			.filter(line -> replaces == null || line.id() != replaces)
 			.limit(SIMILAR_LIMIT)
