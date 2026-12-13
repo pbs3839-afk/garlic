@@ -265,6 +265,9 @@ function pack(gh, env = {}) {
   for (const name of SETTINGS) write(path.join(name === 'db_accounts.sql' ? path.join(repo, 'scripts') : deploy, name), 'x\n');
   write(path.join(deploy, 'nginx/nginx.conf'), 'x\n');
   write(path.join(deploy, 'monitoring/prometheus.yml'), 'x\n');
+  for (const name of ['garlic_search/app.py', 'tests/test_app.py', 'Dockerfile', '.dockerignore', 'requirements.txt', 'requirements-embed.txt']) {
+    write(path.join(repo, 'search', name), 'x\n');
+  }
   write(path.join(repo, 'target/garlic-0.0.1-SNAPSHOT.jar'), 'jar');
   for (const page of ['service', 'landing', 'privacy']) write(path.join(repo, `web/dist/${page}.html`), 'x');
   const ghBin = path.join(repo, 'bin');
@@ -303,6 +306,15 @@ test('닫은 PR을 읽지 못하면 알리고 비운 채 묶는다', () => {
 test('묶음에 모니터링 설정 폴더를 넣는다', () => {
   const { repo } = pack('echo');
   assert.equal(read(path.join(repo, 'target/garlic-deploy/monitoring/prometheus.yml')), 'x\n');
+});
+
+test('묶음에 검색 서버를 시험 파일 없이 넣는다', () => {
+  const { repo } = pack('echo');
+  const search = path.join(repo, 'target/garlic-deploy/search');
+  for (const name of ['garlic_search/app.py', 'Dockerfile', '.dockerignore', 'requirements.txt', 'requirements-embed.txt']) {
+    assert.equal(read(path.join(search, name)), 'x\n');
+  }
+  assert.equal(fs.existsSync(path.join(search, 'tests')), false);
 });
 
 test('저장소 주소를 모르면 다른 저장소의 닫은 PR을 읽지 않는다', () => {
