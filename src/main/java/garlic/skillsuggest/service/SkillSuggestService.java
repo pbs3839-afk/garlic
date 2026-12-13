@@ -110,8 +110,11 @@ public class SkillSuggestService {
 
 	private final Clock clock;
 
+	private final SkillFit fit;
+
 	public SkillSuggestService(SkillSuggestRepository suggest, SkillLookup github, ProjectRepository settings,
-			ItemRepository items, SeatRepository people, TransactionTemplate transaction, DailyLimits limits, Clock clock) {
+			ItemRepository items, SeatRepository people, TransactionTemplate transaction, DailyLimits limits, Clock clock,
+			SkillFit fit) {
 		this.suggest = suggest;
 		this.github = github;
 		this.settings = settings;
@@ -120,6 +123,7 @@ public class SkillSuggestService {
 		this.transaction = transaction;
 		this.limits = limits;
 		this.clock = clock;
+		this.fit = fit;
 	}
 
 	public FoundSkills find(String project, String person, String role, List<String> given) {
@@ -151,7 +155,9 @@ public class SkillSuggestService {
 					}
 				}
 			}
-			return new FoundSkills(!words.isEmpty(), languages, sent, found.stream().map(filter::described).toList());
+			List<SkillCandidate> described = found.stream().map(filter::described).toList();
+			SkillFit.Ordered ordered = this.fit.order(project, role, terms, languages, described);
+			return new FoundSkills(!words.isEmpty(), languages, sent, ordered.candidates(), ordered.byFit());
 		});
 	}
 
