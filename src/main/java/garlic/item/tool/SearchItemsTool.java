@@ -9,7 +9,7 @@ import garlic.common.Replies;
 import garlic.item.dto.ItemLineDto;
 import garlic.item.dto.ItemSearchDto;
 import garlic.item.entity.ItemStatus;
-import garlic.item.repository.ItemRepository;
+import garlic.item.service.ItemSearch;
 import garlic.project.repository.ProjectRepository;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 
@@ -29,13 +29,13 @@ public class SearchItemsTool {
 
 	private static final List<String> STATUSES = List.of(ItemStatus.VALID, ItemStatus.REVIEW, ItemStatus.RETIRED);
 
-	private final ItemRepository items;
+	private final ItemSearch items;
 
 	private final ProjectRepository settings;
 
 	private final TransactionTemplate reads;
 
-	public SearchItemsTool(ItemRepository items, ProjectRepository settings, PlatformTransactionManager transactions) {
+	public SearchItemsTool(ItemSearch items, ProjectRepository settings, PlatformTransactionManager transactions) {
 		this.items = items;
 		this.settings = settings;
 		// 종류, 역할 확인과 찾기를 트랜잭션 하나로 묶는다. 나누면 읽을 때마다 SET autocommit과 COMMIT이 붙는다.
@@ -84,7 +84,8 @@ public class SearchItemsTool {
 		if (lines.isEmpty()) {
 			return "결과 없음. " + Replies.status(wanted) + " 항목 가운데 검색어가 든 것이 없다(검색어: " + query + ")." + unused;
 		}
-		String heading = found.everyWord() ? lines.size() + "건"
+		String heading = found.byMeaning() ? lines.size() + "건. 낱말과 뜻이 가까운 것부터 준다."
+				: found.everyWord() ? lines.size() + "건"
 				: "낱말이 모두 든 항목은 없다. 낱말 일부가 든 항목 " + lines.size() + "건을 많이 든 것부터 준다.";
 		return heading + unused + "\n" + Replies.lines(lines);
 	}

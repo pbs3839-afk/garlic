@@ -6,6 +6,7 @@ import garlic.item.dto.GuardDto;
 import garlic.item.dto.ItemDto;
 import garlic.item.dto.ItemLineDto;
 import garlic.item.dto.ItemRowDto;
+import garlic.item.dto.ItemTextDto;
 import garlic.item.dto.NewItemDto;
 
 import jakarta.persistence.Column;
@@ -119,6 +120,11 @@ public class ItemEntity {
 
 	public ItemLineDto toLine() {
 		return new ItemLineDto(this.id, this.kind, this.status, this.title, this.summary);
+	}
+
+	/** 검색 서버에 보낼 한 줄과 본문. */
+	public ItemTextDto toText() {
+		return new ItemTextDto(toLine(), this.body);
 	}
 
 	public ItemRowDto toRow(List<String> roles) {
