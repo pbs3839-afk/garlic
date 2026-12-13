@@ -15,6 +15,8 @@ import garlic.McpTestClient.ToolResult;
 import garlic.TestDb;
 import garlic.TestItems;
 import garlic.TestTeam;
+import garlic.common.github.GithubFailure;
+import garlic.common.github.GithubRateLimit;
 import garlic.login.controller.Browser;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;

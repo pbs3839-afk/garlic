@@ -3,17 +3,20 @@ import { ConfirmDialog, type Question } from '../../common/ConfirmDialog';
 import { ago } from '../../common/format';
 import { labelsOf, Skeleton } from '../../common/labels';
 import { usePaged } from '../../common/usePaged';
-import { messageOf, type ItemDetail, type ItemRow, type ItemStatus, type ProjectDetail } from '../data/api';
+import { messageOf, type GuardKind, type ItemDetail, type SlippedRule, type ItemRow, type ItemStatus, type ProjectDetail } from '../data/api';
 import { useService } from '../data/context';
 import { Kind } from '../parts/Chips';
+import { GuardChip } from '../parts/Guard';
 import { ErrorText, LoadError, Notice } from '../parts/Feedback';
 import { Icon } from '../parts/Icon';
 import { More } from '../parts/More';
 import { PageHead, useDocumentTitle } from '../parts/Page';
 import { SearchBox } from '../parts/SearchBox';
 import { Tabs } from '../parts/Tabs';
+import { navigate, projectPath, useSearchParam } from '../app/router';
 import { KnowledgeAdd } from './KnowledgeAdd';
 import { KnowledgeDetail } from './KnowledgeDetail';
+import { SlippedRules } from './SlippedRules';
 
 const PAGE = 20;
 const SUB = '사람이 승인한 결정과 규칙. 에이전트는 이것을 읽고 일해요.';
@@ -23,12 +26,13 @@ export function Knowledge({ project }: { project: ProjectDetail }) {
   const { api } = useService();
   const labels = labelsOf(project);
   const activeRoles = project.roles.filter((r) => r.active);
-  const initialQ = new URLSearchParams(window.location.search).get('q') ?? '';
+  // 찾는 말은 주소의 q가 정한다. 이 화면에 있을 때 맨 위 찾기 칸으로 다시 찾아도 따라간다.
+  const urlQ = useSearchParam('q') ?? '';
   const [kind, setKind] = useState('');
   const [status, setStatus] = useState<ItemStatus>('valid');
   const [role, setRole] = useState('');
-  const [q, setQ] = useState(initialQ);
-  const [typed, setTyped] = useState(initialQ);
+  const [q, setQ] = useState(urlQ);
+  const [typed, setTyped] = useState(urlQ);
   const [selected, setSelected] = useState<number | null>(null);
   const [detail, setDetail] = useState<ItemDetail | null>(null);
   const [detailError, setDetailError] = useState('');
@@ -45,6 +49,23 @@ export function Knowledge({ project }: { project: ProjectDetail }) {
     [api, project.key, status, kind, role, q],
   );
   const list = usePaged<ItemRow>(load);
+  const [slipped, setSlipped] = useState<SlippedRule[]>([]);
+
+  useEffect(() => {
+    let live = true;
+    api.slippedRules(project.key).then(
+      (value) => live && setSlipped(value),
+      () => live && setSlipped([]),
+    );
+    return () => {
+      live = false;
+    };
+  }, [api, project.key, list.items]);
+
+  useEffect(() => {
+    setQ(urlQ);
+    setTyped(urlQ);
+  }, [urlQ]);
 
   useEffect(() => {
     if (!list.loading) setSelected(list.items?.[0]?.id ?? null);
@@ -78,6 +99,16 @@ export function Knowledge({ project }: { project: ProjectDetail }) {
       setError(messageOf(problem));
     }
   }
+  async function guarded(item: ItemDetail, guardKind: GuardKind | null, check: string) {
+    try {
+      const next = await api.setGuard(project.key, item.id, guardKind === null ? null : { kind: guardKind, check }, item.updatedAt);
+      setDetail(next);
+      list.reload();
+    } catch (problem) {
+      throw new Error(messageOf(problem));
+    }
+  }
+
   const question: Question | null =
     confirming === null
       ? null
@@ -128,7 +159,10 @@ export function Knowledge({ project }: { project: ProjectDetail }) {
         role="search"
         onSubmit={(event) => {
           event.preventDefault();
-          setQ(typed.trim());
+          // 주소에도 남긴다. 그래야 맨 위 찾기 칸으로 앞의 말을 다시 찾아도 주소가 바뀌어 따라간다.
+          const next = typed.trim();
+          setQ(next);
+          navigate(projectPath(project.key, 'items') + (next ? `?q=${encodeURIComponent(next)}` : ''), { replace: true });
         }}
       >
         <SearchBox id="items-q" label="제목과 본문에서 찾기" placeholder="제목과 본문에서 찾기" value={typed} onChange={setTyped} />
@@ -155,6 +189,16 @@ export function Knowledge({ project }: { project: ProjectDetail }) {
           찾기
         </button>
       </form>
+
+      {slipped.length > 0 && (
+        <SlippedRules
+          rules={slipped}
+          onPick={(id) => {
+            setSelected(id);
+            setOpen(true);
+          }}
+        />
+      )}
 
       {list.error && <LoadError message={list.error} onRetry={list.reload} />}
 
@@ -195,7 +239,7 @@ export function Knowledge({ project }: { project: ProjectDetail }) {
                       </button>
                     </td>
                     <td>
-                      <Kind kind={row.kind}>{labels.kind(row.kind)}</Kind>
+                      <Kind kind={row.kind}>{labels.kind(row.kind)}</Kind> <GuardChip guard={row.guard} />
                     </td>
                     <td className="muted-cell">{row.roles.map(labels.role).join(', ')}</td>
                     <td className="muted-cell nowrap">{ago(now, row.updatedAt)}</td>
@@ -216,6 +260,7 @@ export function Knowledge({ project }: { project: ProjectDetail }) {
           canWrite={canRetire}
           onBack={() => setOpen(false)}
           onRetire={setConfirming}
+          onGuard={guarded}
         />
       </div>
       <ConfirmDialog question={question} onYes={() => void confirmed()} onNo={() => setConfirming(null)} />

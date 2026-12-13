@@ -45,3 +45,7 @@
   .action-bar { padding: var(--space-6) var(--space-8); bottom: var(--tabbar-h); }
   button.back-link { padding: var(--space-7) var(--space-8) 0; }
 }
+
+/* 에이전트가 GitHub에서 찾아 추천한 세팅의 출처와 근거 */
+.recommendation-box { display: grid; gap: var(--space-5); margin: 0 0 var(--space-8); }
+.recommendation-box .facts-list { margin: 0; }

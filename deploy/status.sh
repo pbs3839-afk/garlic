@@ -16,6 +16,10 @@ setting() {
 	local value="${!1:-}"
 	if [ -z "$value" ] && [ -f .env ]; then
 		value=$(sed -n "s/^$1=//p" .env | tail -n 1)
+		# Compose처럼 값 양끝의 같은 따옴표("값", '값')를 벗긴다.
+		case "$value" in
+			\"*\" | \'*\') value=${value:1:${#value}-2} ;;
+		esac
 	fi
 	printf '%s' "$value"
 }

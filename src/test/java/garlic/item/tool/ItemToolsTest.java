@@ -11,6 +11,8 @@ import garlic.McpTestClient.ToolResult;
 import garlic.McpTestClient;
 import garlic.TestDb;
 import garlic.TestItems;
+import garlic.brief.repository.BriefRepository;
+import garlic.item.dto.ItemLineDto;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
@@ -45,6 +47,9 @@ class ItemToolsTest {
 	@Autowired
 	private JdbcTemplate jdbc;
 
+	@Autowired
+	private BriefRepository briefs;
+
 	private McpTestClient mcp;
 
 	private String kim;
@@ -70,7 +75,7 @@ class ItemToolsTest {
 		assertThat(tools.get("search_items").get("annotations").get("readOnlyHint").asBoolean()).isTrue();
 		assertThat(tools.get("add_item").get("annotations").get("readOnlyHint").asBoolean()).isFalse();
 		assertThat(tools.get("add_item").get("inputSchema").get("properties").propertyNames())
-			.containsExactlyInAnyOrder("title", "kind", "roles", "summary", "body", "reason", "replaces");
+			.containsExactlyInAnyOrder("title", "kind", "roles", "summary", "body", "reason", "replaces", "guard", "check");
 		assertThat(tools.get("add_item").get("inputSchema").get("properties").get("roles").get("type").asString())
 			.isEqualTo("array");
 		assertThat(tools.get("search_items").get("inputSchema").get("properties").propertyNames())
@@ -352,6 +357,95 @@ class ItemToolsTest {
 		assertThat(badStatus.text()).contains("valid, review, retired 중 하나");
 	}
 
+	@Test
+	void 사람이_승인한_항목은_종류의_사람_승인을_꺼도_지켜야_할_것으로_남고_에이전트가_폐기하지_못한다() throws Exception {
+		long rule = TestItems.added(add(KIM, this.kim, TestItems.item("커밋 메시지는 한국어로 적는다", "rule", "팀 약속.", "common")));
+		TestItems.approve(this.jdbc, rule, "lead");
+		this.jdbc.update("UPDATE kinds SET needs_approval = 0 WHERE project = 'game' AND `key` = 'rule'");
+		try {
+			assertThat(this.briefs.binding("game", "backend")).extracting(ItemLineDto::id).contains(rule);
+			assertThat(this.briefs.reference("game", "backend", 100)).extracting(ItemLineDto::id).doesNotContain(rule);
+
+			long next = TestItems.added(add(KIM, this.kim, TestItems.item("커밋 메시지는 영어로 적는다", "rule", "바뀐 약속.", "common")));
+			ToolResult retired = this.mcp.callTool("game", KIM, this.kim, "retire_item", Map.of("id", rule, "replaced_by", next));
+			assertThat(retired.isError()).isTrue();
+			assertThat(retired.text()).startsWith("거절: 사람이 승인한 항목은 에이전트가 폐기하지 못한다(승인: lead).")
+				.contains("add_item의 replaces");
+			assertThat(this.jdbc.queryForObject("SELECT status FROM items WHERE id = ?", String.class, rule)).isEqualTo("valid");
+		}
+		finally {
+			this.jdbc.update("UPDATE kinds SET needs_approval = 1 WHERE project = 'game' AND `key` = 'rule'");
+		}
+	}
+
+	@Test
+	void 승인이_필요한_종류의_항목은_승인_전이고_종류를_꺼_두었어도_에이전트가_폐기하지_못한다() throws Exception {
+		long term = TestItems.added(add(KIM, this.kim, TestItems.item("레벨은 1부터 센다", "term", "0은 없다.", "common")));
+		long next = TestItems.added(add(KIM, this.kim, TestItems.item("레벨은 0부터 센다", "term", "0이 처음.", "common")));
+		assertThat(this.jdbc.queryForObject("SELECT approved_by FROM items WHERE id = ?", String.class, term)).isNull();
+		this.jdbc.update("UPDATE kinds SET needs_approval = 1, active = 0 WHERE project = 'game' AND `key` = 'term'");
+		try {
+			ToolResult retired = this.mcp.callTool("game", KIM, this.kim, "retire_item", Map.of("id", term, "replaced_by", next));
+			assertThat(retired.isError()).isTrue();
+			assertThat(retired.text()).startsWith("거절: 승인이 필요한 종류(").contains("add_item의 replaces");
+			assertThat(this.jdbc.queryForObject("SELECT status FROM items WHERE id = ?", String.class, term)).isEqualTo("valid");
+		}
+		finally {
+			this.jdbc.update("UPDATE kinds SET needs_approval = 0, active = 1 WHERE project = 'game' AND `key` = 'term'");
+		}
+	}
+
+	@Test
+	void 이미_다른_유효_항목이_대신하는_항목을_또_대신하자면_그_항목을_알려_주며_거절한다() throws Exception {
+		long old = TestItems.added(add(KIM, this.kim, TestItems.item("맵 단위는 타일이다", "term", "한 칸이 한 타일.", "common")));
+		Map<String, Object> first = TestItems.item("맵 단위는 미터다", "term", "한 칸이 1m.", "common");
+		first.put("replaces", old);
+		long replacing = TestItems.added(add(KIM, this.kim, first));
+
+		Map<String, Object> second = TestItems.item("맵 단위는 픽셀이다", "term", "한 칸이 32px.", "common");
+		second.put("replaces", old);
+		ToolResult refused = add(LEE, this.lee, second);
+
+		assertThat(refused.isError()).isTrue();
+		assertThat(refused.text()).startsWith("거절: 대신할 항목(#" + old + ")을 이미 대신하는 유효 항목이 있다(#" + replacing + ").")
+			.doesNotContain("DB 규칙");
+		assertThat(this.jdbc.queryForObject("SELECT count(*) FROM items WHERE replaces = ?", Long.class, old)).isEqualTo(1);
+	}
+
+	@Test
+	void 본문은_20000자_이유는_2000자까지_받고_넘으면_지금_글자_수를_알려_주며_거절한다() throws Exception {
+		Map<String, Object> longBody = TestItems.item("본문 길이 경계", "term", "s", "common");
+		longBody.put("body", "가".repeat(20_001));
+		ToolResult bodyRefused = add(KIM, this.kim, longBody);
+		assertThat(bodyRefused.isError()).isTrue();
+		assertThat(bodyRefused.text()).contains("본문은 20000자까지예요(지금 20001자)");
+
+		Map<String, Object> longReason = TestItems.item("이유 길이 경계", "decision", "s", "common");
+		longReason.put("reason", "가".repeat(2_001));
+		ToolResult reasonRefused = add(KIM, this.kim, longReason);
+		assertThat(reasonRefused.isError()).isTrue();
+		assertThat(reasonRefused.text()).contains("이유는 2000자까지예요(지금 2001자)");
+
+		longBody.put("body", "가".repeat(20_000));
+		TestItems.added(add(KIM, this.kim, longBody));
+		longReason.put("reason", "가".repeat(2_000));
+		TestItems.added(add(KIM, this.kim, longReason));
+	}
+
+	@Test
+	void search_items는_꺼_둔_종류로도_거른다() throws Exception {
+		long id = TestItems.added(add(KIM, this.kim, TestItems.item("꺼질종류 대시는 두 번까지", "game_design", "대시 횟수.", "common")));
+		this.jdbc.update("UPDATE kinds SET active = 0 WHERE project = 'game' AND `key` = 'game_design'");
+		try {
+			ToolResult found = search(KIM, this.kim, Map.of("query", "꺼질종류", "kind", "game_design"));
+			assertThat(found.isError()).as(found.text()).isFalse();
+			assertThat(found.text()).contains("#" + id + " | game_design");
+		}
+		finally {
+			this.jdbc.update("UPDATE kinds SET active = 1 WHERE project = 'game' AND `key` = 'game_design'");
+		}
+	}
+
 	private ToolResult add(String token, String session, Map<String, Object> arguments) throws Exception {
 		return this.mcp.callTool("game", token, session, "add_item", arguments);
 	}
@@ -362,6 +456,38 @@ class ItemToolsTest {
 
 	private ToolResult search(String token, String session, Map<String, Object> arguments) throws Exception {
 		return this.mcp.callTool("game", token, session, "search_items", arguments);
+	}
+
+
+	@Test
+	void 지키는_검사는_승인할_종류에만_제안하고_승인_전에는_brief가_믿지_않는다() throws Exception {
+		Map<String, Object> rule = TestItems.item("목록 API는 20건씩 준다", "rule", "시험이 본다.", "backend");
+		rule.put("guard", "test");
+		rule.put("check", "src/test/java/garlic/PagesTest.java");
+		ToolResult added = this.mcp.callTool("game", KIM, this.kim, "add_item", rule);
+		long id = TestItems.added(added);
+		assertThat(added.text()).contains("지키는 검사(test)도 사람이 승인해야 믿는다");
+		assertThat(this.jdbc.queryForObject("SELECT guard_kind FROM items WHERE id = ?", String.class, id)).isEqualTo("test");
+		assertThat(this.briefs.bindingGuards("game", "backend")).isEmpty();
+		Map<String, Object> get = new HashMap<>();
+		get.put("id", id);
+		assertThat(this.mcp.callTool("game", KIM, this.kim, "get_item", get).text())
+			.contains("지키는 검사: test src/test/java/garlic/PagesTest.java (제안, 승인 전)");
+
+		Map<String, Object> term = TestItems.item("방: 게임 한 판 묶음", "term", "용어.", "backend");
+		term.put("guard", "lint");
+		term.put("check", "eslint");
+		ToolResult refused = this.mcp.callTool("game", KIM, this.kim, "add_item", term);
+		assertThat(refused.isError()).isTrue();
+		assertThat(refused.text()).contains("지키는 검사를 적지 않는다");
+
+		Map<String, Object> wrong = TestItems.item("훅 이름이 틀린 규칙", "rule", "요약.", "backend");
+		wrong.put("guard", "human");
+		wrong.put("check", "x");
+		assertThat(this.mcp.callTool("game", KIM, this.kim, "add_item", wrong).text()).contains("lint, test, hook");
+		Map<String, Object> half = TestItems.item("검사 위치가 없는 규칙", "rule", "요약.", "backend");
+		half.put("guard", "test");
+		assertThat(this.mcp.callTool("game", KIM, this.kim, "add_item", half).text()).contains("검사 위치는");
 	}
 
 }

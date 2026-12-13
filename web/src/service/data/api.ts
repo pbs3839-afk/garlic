@@ -37,6 +37,7 @@ export interface ProjectSummary {
   spaceId: string | null;
   myRole: ProjectRole;
   closed: boolean;
+  /** 가짜 구현만 채운다. 서버의 ProjectSummaryResponse에는 없어서 화면은 쓰지 않는다. */
   waiting?: number;
 }
 
@@ -60,6 +61,8 @@ export interface Labeled {
 export interface RoleDef extends Labeled {
   forAll: boolean;
   active: boolean;
+  /** 이 파트의 에이전트가 GitHub에서 스킬을 찾아 추천하는지. 기본은 꺼짐이에요. */
+  suggestSkills: boolean;
 }
 
 export interface KindDef extends Labeled {
@@ -276,6 +279,12 @@ export interface ProjectChange {
   what: string;
 }
 
+/** GitHub 웹훅. 주인에게만 보여요. 끈 프로젝트는 secret이 null이에요. */
+export interface GithubWebhook {
+  url: string;
+  secret: string | null;
+}
+
 export interface Weekly {
   approved: number;
   rejected: number;
@@ -395,6 +404,23 @@ export interface ReviewItem {
   replaces: Replaces | null;
   /** AI 세팅 종류의 항목인지. 서버가 kinds.is_setting으로 정해요. */
   setting: boolean;
+  /** 에이전트가 GitHub에서 찾아 추천한 세팅이면 그 출처와 근거예요. */
+  recommendation: Recommendation | null;
+  /** 에이전트가 제안한 지키는 수단. 승인하면 그대로 믿어요. */
+  guard: Guard | null;
+}
+
+/** recommend_setting으로 올라온 세팅의 출처. url은 커밋에 고정한 파일 주소예요. */
+export interface Recommendation {
+  role: string;
+  tool: string;
+  repo: string;
+  path: string;
+  url: string;
+  commitSha: string;
+  stars: number;
+  pushedAt: number;
+  license: string;
 }
 
 export interface Reviews {
@@ -407,6 +433,23 @@ export interface ItemEdit {
   summary: string;
   roles: string[];
   updatedAt: number;
+}
+
+/** 규칙을 기계가 지키는 수단. 린트와 시험은 CI가 돌리고, 훅은 에이전트 도구에서만 돌아요. */
+export type GuardKind = 'lint' | 'test' | 'hook';
+
+/** 기계 검사가 없는 규칙(사람 판단)은 guard가 null이에요. check는 검사 파일 경로나 CI 잡 이름이에요. */
+export interface Guard {
+  kind: GuardKind;
+  check: string;
+}
+
+/** 최근 30일 안에 같은 지적을 두 번 넘게 받은 지켜야 할 것. 작업 기록의 "지적받은 규칙"에서 세요. */
+export interface SlippedRule {
+  id: number;
+  title: string;
+  guard: Guard | null;
+  slips: number;
 }
 
 export interface ItemRow {
@@ -423,6 +466,7 @@ export interface ItemRow {
   updatedAt: number;
   replaces: number | null;
   replacedBy: number | null;
+  guard: Guard | null;
 }
 
 export interface SettingVersion {
@@ -487,7 +531,7 @@ export interface ItemRef {
 }
 
 export interface ItemChange {
-  change: 'create' | 'approve' | 'reject' | 'retire' | 'edit';
+  change: 'create' | 'approve' | 'reject' | 'retire' | 'edit' | 'guard';
   changedBy: string;
   via: 'agent' | 'human';
   changedAt: number;
@@ -594,7 +638,14 @@ export interface ServiceApi {
   reopenProject(key: string): Promise<ProjectSummary>;
   addItem(key: string, input: NewItem): Promise<AddedItem>;
   retireItem(key: string, id: number, updatedAt: number): Promise<void>;
+  /** 따르는 중인 지켜야 할 것의 지키는 수단을 정해요. guard가 null이면 사람 판단으로 돌려요. 승인자와 주인만 해요. */
+  setGuard(key: string, id: number, guard: Guard | null, updatedAt: number): Promise<ItemDetail>;
+  slippedRules(key: string): Promise<SlippedRule[]>;
   projectHistory(key: string): Promise<ProjectChange[]>;
+  /** PR이 머지되면 할 일을 끝내는 GitHub 웹훅. 주인만 보고 바꿔요. */
+  githubWebhook(key: string): Promise<GithubWebhook>;
+  renewGithubWebhook(key: string): Promise<GithubWebhook>;
+  offGithubWebhook(key: string): Promise<GithubWebhook>;
   weekly(key: string): Promise<Weekly>;
   agentLoginRequest(id: string): Promise<AgentLoginRequest>;
   approveAgentLogin(id: string): Promise<AgentLoginRedirect>;

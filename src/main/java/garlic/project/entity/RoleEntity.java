@@ -30,6 +30,9 @@ public class RoleEntity {
 	@Column(name = "for_all", nullable = false)
 	private boolean forAll;
 
+	@Column(name = "suggest_skills", nullable = false)
+	private boolean suggestSkills;
+
 	@Column(name = "updated_by", nullable = false)
 	private String updatedBy;
 
@@ -45,6 +48,7 @@ public class RoleEntity {
 		this.label = role.label();
 		this.active = role.active();
 		this.forAll = role.forAll();
+		this.suggestSkills = role.suggestSkills();
 		this.updatedBy = by;
 		this.updatedAt = now;
 	}
@@ -58,7 +62,7 @@ public class RoleEntity {
 	}
 
 	public RoleDto toRole() {
-		return new RoleDto(this.code, this.label, this.forAll, this.active);
+		return new RoleDto(this.code, this.label, this.forAll, this.active, this.suggestSkills);
 	}
 
 }

@@ -9,8 +9,8 @@ import jakarta.servlet.http.HttpServletRequest;
 
 import garlic.agentlogin.service.AgentClientService;
 import garlic.agentlogin.service.OAuthError;
-import garlic.agentlogin.service.OAuthRules;
 import garlic.auth.SharedSources;
+import garlic.auth.SourceKey;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -45,9 +45,10 @@ public class ClientRegistrationController {
 	public ResponseEntity<Map<String, Object>> register(HttpServletRequest request,
 			@RequestBody Map<String, Object> body) {
 		long now = this.clock.millis();
+		// 등록 수를 셀 때 IPv6은 /48로 묶는다. 한 곳이 흔히 /48을 받아서, /64로 묶으면 그 안의 /64를 바꿔 가며 한도를 피할 수 있다.
 		String source = this.shared.rangeOf(request.getRemoteAddr())
 			.map(AgentClientService::sharedSource)
-			.orElseGet(() -> OAuthRules.sourceKey(request.getRemoteAddr()));
+			.orElseGet(() -> SourceKey.of(request.getRemoteAddr(), AgentClientService.SOURCE_PREFIX_BITS));
 		List<String> redirects = AgentClientService.redirects(body.get("redirect_uris"));
 		String name = AgentClientService.name(body.get("client_name"));
 		AgentClientService.checkTypes(body);

@@ -64,9 +64,21 @@ test('세션을 하위 폴더에서 열어도 저장소 루트의 .mcp.json을 �
 });
 
 test('이어서 하는 세션이면 brief를 다시 부르라고 한다', () => {
-  for (const source of ['resume', 'clear', 'compact', 'fork']) {
+  for (const source of ['resume', 'clear', 'compact', 'fork', 'other']) {
     const output = decide(start(repo, source), ENV);
-    assert.match(output.hookSpecificOutput.additionalContext, /brief를 다시 부른다/, source);
+    assert.match(output.hookSpecificOutput.additionalContext, /brief를 (since 없이 )?다시 (부른다|불러)/, source);
+  }
+});
+
+test('대화가 남은 세션은 바뀐 것만 받게 하고, 요약되거나 비운 세션은 전체를 받게 한다', () => {
+  for (const source of ['resume', 'fork']) {
+    const text = decide(start(repo, source), ENV).hookSpecificOutput.additionalContext;
+    assert.match(text, /기준 값을 since에 적어 바뀐 것만 받는다/, source);
+  }
+  for (const source of ['clear', 'compact', 'other']) {
+    const text = decide(start(repo, source), ENV).hookSpecificOutput.additionalContext;
+    assert.match(text, /since 없이 다시 불러 전체를 받는다/, source);
+    assert.doesNotMatch(text, /바뀐 것만 받는다/, source);
   }
 });
 

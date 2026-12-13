@@ -26,6 +26,24 @@ describe('주소 읽기', () => {
     expect(safeNext('https://evil.example')).toBeNull();
     expect(safeNext('/\\evil.example')).toBeNull();
   });
+
+  test('풀면 다른 사이트가 되는 주소와 제어 문자는 서버처럼 버린다', () => {
+    // "/%09/evil.example"은 URL로 풀면 탭이 빠져 "//evil.example"이 된다.
+    expect(safeNext('/%09/evil.example')).toBeNull();
+    expect(safeNext('/\t/evil.example')).toBeNull();
+    expect(safeNext('/%2F/evil.example')).toBeNull();
+    expect(safeNext('/%2e%2e/login')).toBeNull();
+    expect(safeNext('/../login')).toBeNull();
+    expect(safeNext('/p/%zz')).toBeNull();
+    expect(safeNext('/p/game%')).toBeNull();
+    expect(safeNext('/' + 'a'.repeat(300))).toBeNull();
+    expect(safeNext('/p/game/review?q=%EB%AA%A9%EB%A1%9D')).toBe('/p/game/review?q=%EB%AA%A9%EB%A1%9D');
+  });
+
+  test('풀 수 없는 프로젝트 키는 던지지 않고 없는 주소로 본다', () => {
+    expect(parse('/p/%E0', '')).toEqual({ name: 'notFound' });
+    expect(parse('/p/%E0/review', '')).toEqual({ name: 'notFound' });
+  });
 });
 
 describe('로그인한 뒤 갈 곳', () => {

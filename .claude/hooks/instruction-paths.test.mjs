@@ -6,22 +6,42 @@ import { fileURLToPath } from 'node:url';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
+// 에이전트가 지침으로 읽는 글. 폴더는 아래의 .md를 모두 본다.
+// docs/의 설계 문서(accounts.md, deploy.md 등)는 넣지 않는다. 서버 안의 경로, 다른 저장소(codex-rs, gemini-cli)의 경로,
+// 아직 만들지 않은 파일을 일부러 적어서 이 검사로는 틀린 경로와 가려낼 수 없다. 옛 글(docs/archive/)도 넣지 않는다.
 const ROOTS = [
   'AGENTS.md',
   'CLAUDE.md',
   'GEMINI.md',
-  '.claude/rules',
-  '.claude/agents',
   '.claude/skills',
+  '.cursor/skills',
+  'plugin/skills',
   'docs/prompts',
-  'docs/GARLIC_CONTEXT.md',
 ];
+
+// 이 저장소가 아닌 곳의 경로라서 저장소에 없어도 되는 것. 파일마다 적는다.
+// init-project 스킬은 팀의 다른 저장소에 파일을 만든다. 그 저장소의 경로와 GitHub 저장소 이름이다.
+const ELSEWHERE = {
+  'plugin/skills/init-project/SKILL.md': ['.claude/rules/garlic.md', '.claude/settings.local.json', 'pbs3839-afk/garlic'],
+  'plugin/skills/init-project/templates/rules.md': ['.claude/agents'],
+};
 
 function markdownFiles(rel) {
   const abs = path.join(REPO, rel);
   if (!fs.existsSync(abs)) return [];
   if (fs.statSync(abs).isFile()) return abs.endsWith('.md') ? [rel] : [];
-  return fs.readdirSync(abs).flatMap((name) => markdownFiles(path.join(rel, name)));
+  return fs.readdirSync(abs).filter((name) => name !== 'node_modules').flatMap((name) => markdownFiles(path.join(rel, name)));
+}
+
+// 스킬이 돌 때 만드는 폴더. 저장소에는 없다.
+const GENERATED = ['artifacts'];
+
+/** 파일이 든 스킬 폴더(SKILL.md가 있는 가장 가까운 위 폴더). 스킬의 글은 스킬 폴더 기준으로 경로를 적는다. 없으면 null. */
+function skillRoot(file) {
+  for (let dir = path.dirname(file); dir !== '.' && dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    if (fs.existsSync(path.join(REPO, dir, 'SKILL.md'))) return path.join(REPO, dir);
+  }
+  return null;
 }
 
 function pathRefs(raw) {
@@ -52,8 +72,10 @@ export function missingInstructionPaths() {
       const imported = /^@(\S+)/.exec(line);
       if (imported) refs.push(...pathRefs(imported[1]));
     }
+    const bases = [REPO, path.join(REPO, path.dirname(file)), skillRoot(file)].filter(Boolean);
     for (const ref of refs) {
-      if (!fs.existsSync(path.join(REPO, ref))) missing.push(`${file}: ${ref}`);
+      if (/^\.{3}/.test(ref) || (ELSEWHERE[file] ?? []).includes(ref) || GENERATED.some((dir) => ref === dir || ref.startsWith(`${dir}/`))) continue;
+      if (!bases.some((base) => fs.existsSync(path.join(base, ref)))) missing.push(`${file}: ${ref}`);
     }
   }
   return missing;
@@ -62,5 +84,8 @@ export function missingInstructionPaths() {
 test('지침 파일이 가리키는 경로는 저장소에 있다', () => {
   const files = ROOTS.flatMap(markdownFiles);
   assert.ok(files.includes('AGENTS.md'));
+  for (const root of ROOTS) assert.ok(fs.existsSync(path.join(REPO, root)), `지침 뿌리 ${root}가 없다`);
+  assert.ok(files.some((file) => file.startsWith('plugin/skills/')));
+  assert.ok(files.some((file) => file.startsWith('.cursor/skills/')));
   assert.deepEqual(missingInstructionPaths(), []);
 });

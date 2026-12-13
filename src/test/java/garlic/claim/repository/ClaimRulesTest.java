@@ -6,6 +6,7 @@ import java.util.List;
 import javax.sql.DataSource;
 
 import garlic.TestDb;
+import garlic.claim.dto.ClaimDto;
 import garlic.schema.SqlScript;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.TestFactory;
@@ -50,6 +51,9 @@ class ClaimRulesTest {
 	@Autowired
 	private DataSource dataSource;
 
+	@Autowired
+	private ClaimRepository claims;
+
 	private SqlScript s;
 
 	private final long now = System.currentTimeMillis();
@@ -77,7 +81,7 @@ class ClaimRulesTest {
 			경로_확인_조회();
 			만료된_표시를_둔_채_재등록();
 			알려_줄_것();
-			return this.s.tests(58);
+			return this.s.tests(65);
 		}
 	}
 
@@ -99,15 +103,21 @@ class ClaimRulesTest {
 	private void 겹침() {
 		this.s.pass("다른 사람 표시 등록", CLAIM, "game", "lee", "frontend", "feat/ui", "화면 작업", this.now, this.now + 4 * H);
 		this.lee = cid("lee", "feat/ui");
-		this.s.pass("앞부분만 같은 이름의 폴더 허용", AREA, this.lee, "src/server/auth2");
-		this.s.pass("밑줄을 아무 글자로 보지 않음", AREA, this.lee, "assets/uixkit");
-		this.s.pass("겹치지 않는 폴더 허용", AREA, this.lee, "src/client");
+		// 겹침은 DB가 아니라 claim_area가 ClaimRepository.overlapping으로 막는다(트리거는 0024에서 지웠다).
+		this.s.check("겹침: 앞부분만 같은 이름의 폴더는 겹치지 않음", overlapOwner("game", this.lee, "src/server/auth2"), null);
+		this.s.check("겹침: 밑줄을 아무 글자로 보지 않음", overlapOwner("game", this.lee, "assets/uixkit"), null);
+		this.s.check("겹침: 남의 폴더 안 파일은 겹침", overlapOwner("game", this.lee, "src/server/auth/token.ts"), "kim");
+		this.s.check("겹침: 남의 폴더를 품는 상위 폴더도 겹침", overlapOwner("game", this.lee, "SRC/server"), "kim");
+		this.s.pass("lee 표시에 영역 추가(src/server/auth2)", AREA, this.lee, "src/server/auth2");
+		this.s.pass("lee 표시에 영역 추가(assets/uixkit)", AREA, this.lee, "assets/uixkit");
+		this.s.pass("lee 표시에 영역 추가(src/client)", AREA, this.lee, "src/client");
 		this.s.pass("같은 사람의 다른 브랜치 표시 등록", CLAIM, "game", "kim", "qa", "feat/test", "테스트 작업", this.now,
 				this.now + 4 * H);
 		this.s.pass("다른 프로젝트 표시 등록", CLAIM, "other", "lee", "frontend", "feat/ui", "다른 저장소", this.now,
 				this.now + 4 * H);
 		long leeInOther = cid("lee", "feat/ui", "other");
-		this.s.pass("다른 프로젝트의 같은 경로 허용", AREA, leeInOther, "src/server/auth");
+		this.s.check("겹침: 다른 프로젝트의 같은 경로는 겹치지 않음", overlapOwner("other", leeInOther, "src/server/auth"), null);
+		this.s.pass("다른 프로젝트 표시에 영역 추가", AREA, leeInOther, "src/server/auth");
 	}
 
 	private void 만료() {
@@ -117,7 +127,8 @@ class ClaimRulesTest {
 		this.s.pass("만료될 표시에 영역 추가", AREA, this.park, "docs/manual");
 		this.s.pass("살아 있는 표시 연장", EXTEND, this.now + 2 * H, this.park);
 		this.s.pass("만료 시각을 과거로 당김", EXTEND, this.now - H, this.park);
-		this.s.pass("만료된 영역은 남이 잡을 수 있음", AREA, this.lee, "docs/manual/guide.md");
+		this.s.check("겹침: 만료된 표시의 영역은 겹치지 않음", overlapOwner("game", this.lee, "docs/manual/guide.md"), null);
+		this.s.pass("만료된 영역 안을 lee 표시에 추가", AREA, this.lee, "docs/manual/guide.md");
 		this.s.pass("만료 정리(상태를 해제로)",
 				"UPDATE work_claims SET status='released',released_at=?,released_by='system',release_reason='expired' "
 						+ "WHERE status='active' AND expires_at<=?",
@@ -145,7 +156,8 @@ class ClaimRulesTest {
 		this.s.pass("작업 기록과 함께 해제",
 				"UPDATE work_claims SET status='released',released_at=?,released_by='kim',release_reason='done',log_id=1 WHERE id=?",
 				this.now, this.kim);
-		this.s.pass("해제된 영역은 남이 잡을 수 있음", AREA, this.lee, "src/server/auth");
+		this.s.check("겹침: 해제된 표시의 영역은 겹치지 않음", overlapOwner("game", this.lee, "src/server/auth"), null);
+		this.s.pass("해제된 영역을 lee 표시에 추가", AREA, this.lee, "src/server/auth");
 		this.s.pass("해제 뒤 같은 브랜치로 새 표시 등록", CLAIM, "game", "kim", "backend", "feat/login", "로그인 2차", this.now,
 				this.now + 4 * H);
 	}
@@ -208,6 +220,11 @@ class ClaimRulesTest {
 				this.now, "docs/manual/a.md", "docs/manual/a.md"), List.of("expired"));
 		this.s.check("내 표시가 만료됨: 정상 해제한 사람에게는 안 알림", this.s.row(MINE_EXPIRED, "game", "kim", "feat/login", this.now,
 				"src/server/auth/a.ts", "src/server/auth/a.ts"), null);
+	}
+
+	/** claim_area가 쓰는 겹침 조회로 except 표시를 빼고 겹치는 살아 있는 표시의 주인을 찾는다. 없으면 null이다. */
+	private String overlapOwner(String project, long except, String path) {
+		return this.claims.overlapping(project, except, path, this.now).map(ClaimDto::owner).orElse(null);
 	}
 
 	private long cid(String author, String branch) {

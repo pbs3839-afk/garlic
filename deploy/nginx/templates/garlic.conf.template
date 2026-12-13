@@ -3,7 +3,7 @@
 
 acme_issuer letsencrypt {
 	uri https://acme-v02.api.letsencrypt.org/directory;
-	# 계정 키와 받은 인증서가 여기에 있다. compose.yaml의 nginx-acme 볼륨이다. 지우면 다시 받아야 하고,
+	# 계정 키와 받은 인증서가 여기에 있다. compose.yaml의 nginx-cache 볼륨(/var/cache/nginx)이다. 지우면 다시 받아야 하고,
 	# 자주 지우면 발급 한도에 걸린다.
 	state_path /var/cache/nginx/acme-letsencrypt;
 	# Let's Encrypt 이용 약관에 동의한다(결정 #26을 승인한 것으로 동의했다).

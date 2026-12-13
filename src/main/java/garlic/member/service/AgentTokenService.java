@@ -69,6 +69,10 @@ public class AgentTokenService {
 	public ConnectionResponse connection(SignedIn me, String key, long id) {
 		SeatDto seat = this.people.requireSeat(key, me);
 		AgentTokenDto token = mineOrOwner(key, id, seat);
+		// 폐기한 토큰은 예전에 쓰였어도 연결된 것이 아니다. 화면이 아는 상태는 waiting과 connected뿐이라 409로 알린다.
+		if (!"active".equals(token.status())) {
+			throw ApiError.conflict("revoked", "폐기한 토큰이에요. 새 토큰을 발급해 연결해 주세요.");
+		}
 		return new ConnectionResponse(token.lastUsedAt() == null ? "waiting" : "connected", token.lastUsedAt(), null);
 	}
 

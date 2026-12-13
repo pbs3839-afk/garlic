@@ -4,6 +4,7 @@ import garlic.common.Rejection;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.text.Normalizer;
 import java.util.Arrays;
 import java.util.List;
 
@@ -18,6 +19,13 @@ class ClaimPathRulesTest {
 		assertThat(ClaimRules.areas(Arrays.asList(" src/server/auth ", "", null, "src/server/auth", "web/src/login"),
 				"areas"))
 			.containsExactly("src/server/auth", "web/src/login");
+	}
+
+	@Test
+	void 영역은_유니코드_NFC로_맞춘다() {
+		String decomposed = Normalizer.normalize("docs/설계", Normalizer.Form.NFD);
+		assertThat(ClaimRules.areas(List.of(decomposed, "docs/설계"), "areas")).containsExactly("docs/설계");
+		assertThat(ClaimRules.normalize(decomposed)).isEqualTo("docs/설계");
 	}
 
 	@Test
@@ -41,8 +49,8 @@ class ClaimPathRulesTest {
 	}
 
 	@Test
-	void 유지_시간은_비우면_4시간이고_1에서_24까지_받는다() {
-		assertThat(ClaimRules.hours(null, "hours")).isEqualTo(4);
+	void 유지_시간은_비우면_1시간이고_1에서_24까지_받는다() {
+		assertThat(ClaimRules.hours(null, "hours")).isEqualTo(1);
 		assertThat(ClaimRules.hours(1, "hours")).isEqualTo(1);
 		assertThat(ClaimRules.hours(24, "hours")).isEqualTo(24);
 		assertThatThrownBy(() -> ClaimRules.hours(0, "hours")).isInstanceOf(Rejection.class);

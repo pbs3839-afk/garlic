@@ -75,7 +75,7 @@ public class MemberEntity {
 	}
 
 	public TokenHolderDto toHolder() {
-		return new TokenHolderDto(this.id, this.name);
+		return new TokenHolderDto(this.id, this.name, this.lastUsedAt);
 	}
 
 	public AgentTokenDto toAgentToken() {

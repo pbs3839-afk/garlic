@@ -158,7 +158,7 @@ class SchemaRulesTest {
 				tick());
 		this.s.reject("빈 넘길 말 거절", INSERT_LOG, "game", "kim", "backend", "s", "c", "frontend", "", null, null,
 				tick());
-		this.s.pass("근거 지식 연결", "INSERT INTO work_log_items VALUES (1,?,'game')", this.decision);
+		this.s.pass("근거 지식 연결", "INSERT INTO work_log_items(log_id,item_id,project) VALUES (1,?,'game')", this.decision);
 		this.s.reject("작업 기록 고치기 거절", "UPDATE work_logs SET changed='다른 내용' WHERE id=1");
 		this.s.reject("작업 기록 삭제 거절", "DELETE FROM work_logs WHERE id=1");
 		this.s.reject("근거 연결 삭제 거절", "DELETE FROM work_log_items WHERE log_id=1");
@@ -186,7 +186,7 @@ class SchemaRulesTest {
 		this.s.reject("항목과 프로젝트가 다른 역할 연결 거절", "INSERT INTO item_roles VALUES (?,'web','frontend')", this.design);
 		this.s.reject("다른 프로젝트 항목으로 대체 거절",
 				upd("status='retired', replaced_by=?", this.design, "lee", "human", webItem));
-		this.s.reject("다른 프로젝트 항목을 근거로 연결 거절", "INSERT INTO work_log_items VALUES (2,?,'game')", webItem);
+		this.s.reject("다른 프로젝트 항목을 근거로 연결 거절", "INSERT INTO work_log_items(log_id,item_id,project) VALUES (2,?,'game')", webItem);
 		this.s.reject("다른 프로젝트에만 있는 역할로 작업 기록 거절", INSERT_LOG, "game", "kim", "devops", "s", "c", null, null,
 				null, null, tick());
 		this.s.reject("역할 삭제 거절", "DELETE FROM roles WHERE project='web' AND `key`='qa'");

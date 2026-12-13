@@ -16,6 +16,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -97,11 +98,7 @@ public final class GoogleProvider implements LoginProvider {
 			if (response.statusCode() != 200) {
 				throw new IdTokens.Refused("구글이 코드를 거절했다(" + response.statusCode() + " " + errorCode(response.body()) + ")");
 			}
-			JsonNode node = this.json.readTree(response.body()).get("id_token");
-			if (node == null || !node.isString()) {
-				throw new IdTokens.Refused("구글의 답에 id_token이 없다");
-			}
-			return node.asString();
+			return idToken(this.json, response.body());
 		}
 		catch (IOException e) {
 			throw new IdTokens.Refused("구글에 닿지 못했다(" + e.getClass().getSimpleName() + ")");
@@ -153,6 +150,21 @@ public final class GoogleProvider implements LoginProvider {
 		catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
 		}
+	}
+
+	/** 구글의 토큰 답에서 id_token을 꺼낸다. JSON이 아니어도 다른 실패와 같은 거절로 돌린다. */
+	static String idToken(JsonMapper json, String body) {
+		JsonNode node;
+		try {
+			node = json.readTree(body).get("id_token");
+		}
+		catch (JacksonException e) {
+			throw new IdTokens.Refused("구글의 답을 읽지 못했다");
+		}
+		if (node == null || !node.isString()) {
+			throw new IdTokens.Refused("구글의 답에 id_token이 없다");
+		}
+		return node.asString();
 	}
 
 	private String errorCode(String body) {

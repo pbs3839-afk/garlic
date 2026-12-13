@@ -288,6 +288,16 @@ class TaskControllerTest {
 		return body;
 	}
 
+	@Test
+	void Spring이_상태를_정한_요청_오류는_500이_아니라_그_상태로_돌려준다() throws Exception {
+		Browser boss = signedIn("boss@garlic.test");
+
+		HttpResponse<String> wrongType = boss.postAs("/api/projects", "text/plain", "key=x");
+
+		assertThat(wrongType.statusCode()).as(wrongType.body()).isEqualTo(415);
+		assertThat(boss.json(wrongType).get("error").asString()).isEqualTo("invalid");
+	}
+
 	private Team team(String key) throws Exception {
 		Browser boss = signedIn("boss@garlic.test");
 		HttpResponse<String> made = boss.post("/api/projects", Map.of("key", key, "label", key + " 프로젝트"));

@@ -12,6 +12,7 @@ import garlic.auth.Tokens;
 import garlic.common.ApiError;
 import garlic.common.Inputs;
 import garlic.login.dto.SignedIn;
+import garlic.login.repository.UserRepository;
 import garlic.member.dto.AgentTokenDto;
 import garlic.member.dto.AgentTokenResponse;
 import garlic.member.dto.InviteDto;
@@ -29,6 +30,7 @@ import garlic.member.repository.SeatRepository;
 import garlic.project.dto.ProjectDto;
 import garlic.project.dto.ProjectSummaryResponse;
 import garlic.project.repository.ProjectRepository;
+import garlic.project.service.NewProjectService;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -54,6 +56,8 @@ public class MemberService {
 
 	private final ProjectRepository projects;
 
+	private final UserRepository users;
+
 	private final TransactionTemplate transaction;
 
 	private final Clock clock;
@@ -61,11 +65,12 @@ public class MemberService {
 	private final Duration inviteLife;
 
 	public MemberService(SeatRepository people, InviteRepository invites, MemberRepository members, ProjectRepository projects,
-			TransactionTemplate transaction, Clock clock, @Value("${garlic.login.invite-life:7d}") Duration inviteLife) {
+			UserRepository users, TransactionTemplate transaction, Clock clock, @Value("${garlic.login.invite-life:7d}") Duration inviteLife) {
 		this.people = people;
 		this.invites = invites;
 		this.members = members;
 		this.projects = projects;
+		this.users = users;
 		this.transaction = transaction;
 		this.clock = clock;
 		if (inviteLife.isNegative() || inviteLife.isZero() || inviteLife.compareTo(Duration.ofDays(30)) > 0) {
@@ -190,12 +195,19 @@ public class MemberService {
 			throw ApiError.invalid("프로젝트 키를 그대로 적어야 넘길 수 있어요. 확인 칸에 '" + key + "'를 적어 주세요.");
 		}
 		this.transaction.executeWithoutResult(tx -> {
+			// 받을 사람의 주인 프로젝트 수를 세는 동안 그 사람이 다른 프로젝트를 만들거나 받지 못하게 계정 줄을 먼저 잠근다.
+			// 프로젝트 만들기, 되살리기, 초대 수락과 같은 순서(계정 다음 프로젝트)로 잠근다.
+			this.people.seatById(key, request.personId()).ifPresent(seat -> this.users.lockLive(seat.userId()));
 			this.people.lockProject(key);
 			SeatDto owner = this.people.requireSeat(key, me).requireOwner();
 			SeatDto target = this.people.seatById(key, request.personId()).filter(SeatDto::active)
 				.orElseThrow(() -> ApiError.notFound("이 프로젝트에 없는 사람이에요. 먼저 초대해 들어오게 해 주세요."));
 			if (target.id() == owner.id()) {
 				throw ApiError.invalid("이미 주인이에요. 다른 사람을 골라 주세요.");
+			}
+			if (this.people.ownedCount(target.userId()) >= NewProjectService.OWNED_MAX) {
+				throw ApiError.conflict("too_many_projects", "받을 사람이 이미 주인인 프로젝트가 " + NewProjectService.OWNED_MAX
+						+ "개라서 넘길 수 없어요. 그 사람이 다른 프로젝트를 닫거나 넘긴 뒤 다시 해 주세요.");
 			}
 			long now = this.clock.millis();
 			this.people.setRole(key, owner.id(), SeatRole.APPROVER, owner.name(), now);

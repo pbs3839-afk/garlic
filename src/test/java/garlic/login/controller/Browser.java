@@ -61,6 +61,13 @@ public final class Browser {
 			.POST(HttpRequest.BodyPublishers.ofString(body)));
 	}
 
+	public HttpResponse<String> postAs(String path, String contentType, String body) throws Exception {
+		return send(request(path).header("Content-Type", contentType)
+			.header("Origin", this.origin())
+			.header(SessionService.CSRF_HEADER, this.csrf)
+			.POST(HttpRequest.BodyPublishers.ofString(body)));
+	}
+
 	public HttpResponse<String> form(String path, Map<String, String> fields) throws Exception {
 		String body = fields.entrySet()
 			.stream()

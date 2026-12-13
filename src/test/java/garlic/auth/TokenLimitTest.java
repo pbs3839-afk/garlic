@@ -181,15 +181,32 @@ class TokenLimitTest {
 	}
 
 	@Test
-	void 훅_주소와_옛_사람용_토큰으로_틀린_것도_같은_곳의_횟수로_센다() throws Exception {
+	void 훅_주소와_옛_사람용_주소로_틀린_것도_같은_곳의_횟수로_센다() throws Exception {
 		String from = "198.51.100.7";
-		this.jdbc.update("INSERT INTO members(project,name,kind,token_hash,created_by,created_at) "
-				+ "VALUES ('game','han','approver',?,'test',?)", Tokens.hash(OLD_APPROVER), System.currentTimeMillis());
 		assertThat(error(send(CHECK, "wrong-token", from))).isEqualTo("token_invalid");
-		assertThat(error(send(OLD_ADMIN, OLD_APPROVER, from))).isEqualTo("token_invalid");
-		assertThat(error(send(MCP, OLD_APPROVER, from))).isEqualTo("token_invalid");
+		assertThat(error(send(OLD_ADMIN, "wrong-token", from))).isEqualTo("token_invalid");
+		assertThat(error(send(MCP, "wrong-token", from))).isEqualTo("token_invalid");
 
 		assertThat(error(send(CHECK, KIM, from))).isEqualTo("too_many_attempts");
+	}
+
+	@Test
+	void 폐기된_토큰과_옛_사람용_토큰처럼_서버가_아는_값은_세지_않는다() throws Exception {
+		String from = "198.51.100.9";
+		String revoked = "garlic_m_revoked-token-for-limit-test";
+		long now = System.currentTimeMillis();
+		this.jdbc.update("INSERT INTO members(project,name,kind,token_hash,created_by,created_at) "
+				+ "VALUES ('game','han','approver',?,'test',?)", Tokens.hash(OLD_APPROVER), now);
+		this.jdbc.update("INSERT INTO members(project,name,kind,token_hash,created_by,created_at) "
+				+ "VALUES ('game','gone','member',?,'test',?)", Tokens.hash(revoked), now);
+		this.jdbc.update("UPDATE members SET status='revoked', revoked_by='test', revoked_at=? WHERE token_hash=?", now,
+				Tokens.hash(revoked));
+		for (int i = 0; i < 5; i++) {
+			assertThat(error(send(MCP, revoked, from))).isEqualTo("token_invalid");
+			assertThat(error(send(MCP, OLD_APPROVER, from))).isEqualTo("token_invalid");
+		}
+
+		assertThat(send(MCP, KIM, from).statusCode()).isEqualTo(200);
 	}
 
 	@Test

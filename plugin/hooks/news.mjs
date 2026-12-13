@@ -4,8 +4,11 @@
 //  - 할 일: 새로 생김, 가져감, 내려놓음, 끝남, 취소
 // 사람이 승인 페이지에서 승인한 뒤 에이전트에게 "승인했어"라고 다시 말하지 않아도 되게 하려는 것이다. 2026-11-24에 정했다.
 //
-// 서버의 주소는 POST /p/프로젝트 키/claims/news 다. 받은 now를 이 컴퓨터의 파일(~/.garlic/news.json, 서버 주소마다 한 칸)에
-// 적어 두고 다음 메시지 때 since로 보낸다. 처음 부르면 서버는 지난 일을 쏟아 내지 않고 지금 시각만 준다.
+// 서버의 주소는 POST /p/프로젝트 키/claims/news 다. 받은 now를 이 컴퓨터의 파일(~/.garlic/news.json)에 적어 두고
+// 다음 메시지 때 since로 보낸다. 처음 부르면 서버는 지난 일을 쏟아 내지 않고 지금 시각만 준다.
+// 시각은 서버 주소와 세션(session_id)마다 따로 둔다. 한 칸을 여러 세션이 같이 쓰면 바뀐 것을 먼저 물은 세션만 보기 때문이다.
+// 세션 칸이 없는 새 세션과 session_id를 주지 않는 도구는 서버 주소의 칸(어느 세션이든 마지막에 받은 시각)을 쓴다.
+// 7일 넘게 쓰지 않은 칸은 지운다. 파일은 임시 파일에 쓰고 rename으로 바꾼다.
 //
 // 자격은 파일 수정 전 훅(claim-check.mjs)과 같다. 훅 전용 로그인 항목을 먼저 쓰고, 없으면 GARLIC_TOKEN을 GARLIC_SERVER로만 보낸다.
 // 메시지마다 도는 훅이라 무엇이 잘못돼도 조용히 지나간다. 자격이 없다는 알림은 세션 시작 훅과 파일 수정 전 훅이 한다.
@@ -13,38 +16,75 @@
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { checkUrl, clean, refuseToSend, SERVER_SAID } from './claim-check.mjs';
-import { find, fresh, refresh, target, unsafeOrigin } from './credentials.mjs';
+import { credentialsDir, find, fresh, refresh, target, unsafeOrigin } from './credentials.mjs';
 
 const TIMEOUT_MS = 2000;
 
 /** 한 줄에서 에이전트에게 전하는 글자 수. */
 const LINE_MAX = 200;
 
-/** 지난번에 받은 now를 적어 두는 파일. */
+/** 이보다 오래 쓰지 않은 칸은 지운다. */
+const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** 지난번에 받은 now를 적어 두는 파일. 자격 파일과 같은 폴더(~/.garlic)다. */
 export function storeFile(env = process.env) {
-  return env.GARLIC_NEWS_FILE || path.join(os.homedir(), '.garlic', 'news.json');
+  return env.GARLIC_NEWS_FILE || path.join(credentialsDir(env), 'news.json');
+}
+
+/** 칸의 열쇠. 세션 칸은 "서버 주소 session=세션 번호"다. */
+export function storeKey(url, session) {
+  return typeof session === 'string' && session !== '' ? `${url} session=${session}` : url;
 }
 
 function readStore(env) {
   try {
     const all = JSON.parse(fs.readFileSync(storeFile(env), 'utf8'));
-    return all && typeof all === 'object' ? all : {};
+    return all && typeof all === 'object' && !Array.isArray(all) ? all : {};
   } catch {
     return {};
   }
 }
 
-function writeStore(env, key, now) {
+/** 칸의 since. 옛 모양(숫자만 적힌 칸)도 읽는다. */
+function sinceOf(value) {
+  const since = typeof value === 'number' ? value : value?.since;
+  return Number.isSafeInteger(since) ? since : null;
+}
+
+/** 세션 칸을 먼저 보고, 없으면 서버 주소의 칸을 본다. */
+export function readSince(env, url, session) {
+  const all = readStore(env);
+  return sinceOf(all[storeKey(url, session)]) ?? sinceOf(all[url]);
+}
+
+/** 세션 칸과 서버 주소의 칸에 받은 시각을 적는다. 오래된 칸은 지운다. */
+export function writeSince(env, url, session, now, at = Date.now()) {
   const file = storeFile(env);
   const all = readStore(env);
-  all[key] = now;
-  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
-  fs.writeFileSync(file, JSON.stringify(all, null, 2), { mode: 0o600 });
+  for (const [key, value] of Object.entries(all)) {
+    if (Number.isSafeInteger(value)) {
+      // 옛 모양(숫자만 적힌 칸)은 다른 서버의 칸일 수 있어 지우지 않고 새 모양으로 바꾼다. 언제 썼는지 몰라 지금 쓴 것으로 친다.
+      all[key] = { since: value, at };
+    } else if (typeof value !== 'object' || value === null || !Number.isFinite(value.at) || at - value.at > KEEP_MS) {
+      delete all[key];
+    }
+  }
+  all[url] = { since: now, at };
+  all[storeKey(url, session)] = { since: now, at };
+  const dir = path.dirname(file);
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const temp = path.join(dir, `.news.${process.pid}.${Math.random().toString(16).slice(2)}.tmp`);
+  try {
+    fs.writeFileSync(temp, `${JSON.stringify(all, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+    fs.renameSync(temp, file);
+  } catch (error) {
+    fs.rmSync(temp, { force: true });
+    throw error;
+  }
 }
 
 /** 훅이 받은 값으로 무엇을 넣을지 정한다. 돌려주는 것은 Claude Code에 그대로 출력할 JSON이고, 넣을 것이 없으면 null이다. */
@@ -55,22 +95,23 @@ export async function decide(input, env = process.env, fetchFn = fetch) {
     return null; // Garlic을 쓰지 않는 저장소다.
   }
   const url = check.replace(/\/claims\/check$/, '/claims/news');
-  const since = readStore(env)[url];
-  const body = JSON.stringify({ since: Number.isSafeInteger(since) ? since : null });
+  const session = input?.session_id;
+  const body = JSON.stringify({ since: readSince(env, url, session) });
   const answer = await post(url, check, body, env, fetchFn).catch(() => null);
   if (!answer || !answer.ok || !Number.isSafeInteger(answer.body?.now)) {
     return null;
   }
-  writeStore(env, url, answer.body.now);
+  writeSince(env, url, session, answer.body.now);
   const lines = Array.isArray(answer.body.lines) ? answer.body.lines.filter((line) => typeof line === 'string') : [];
   if (lines.length === 0) {
     return null;
   }
-  const more = Number.isSafeInteger(answer.body.more) && answer.body.more > 0 ? [`- 외 ${answer.body.more}건`] : [];
+  // 서버는 새것 가운데 몇 줄을 오래된 것부터 주고, more는 그보다 앞서 빠진 것의 수다. 그래서 줄 앞에 적는다.
+  const more = Number.isSafeInteger(answer.body.more) && answer.body.more > 0 ? [`- 이전 ${answer.body.more}건은 생략`] : [];
   const text = [
     'Garlic에서 지난번 메시지 뒤에 바뀐 것:',
-    ...lines.map((line) => `- ${clean(line, '')}`.slice(0, LINE_MAX + 2)),
     ...more,
+    ...lines.map((line) => `- ${clean(line, '')}`.slice(0, LINE_MAX + 2)),
     `${SERVER_SAID} 자세한 것은 brief나 get_item으로 본다.`,
   ].join('\n');
   return { hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: text } };

@@ -7,7 +7,7 @@ import { Icon, type IconName } from './Icon';
 // - 한 일이 거절됨: ErrorText(빨간 글, role=alert). 서버가 준 문장을 그대로 넣는다.
 // - 한 일이 끝남: Notice(초록 글, role=status)
 // - 미리 알려 둘 것: Callout(주황 warn, 빨강 danger 띠). 다른 화면에서 한 일의 결과를 옮겨 와 알릴 때는 초록 ok 띠.
-// ErrorText와 Notice는 비어 있어도 그려 둔다. 화면 읽기 프로그램은 처음부터 있던 칸이 바뀔 때만 읽는다. 빈 칸은 CSS가 감춘다.
+// ErrorText와 Notice는 비어 있어도 그려 둔다. 화면 읽기 프로그램은 처음부터 있던 칸이 바뀔 때만 읽는다. 빈 칸은 CSS가 크기 없이 감춘다(display: none은 쓰지 않는다).
 
 /** 받지 못했을 때. 서버가 준 문장을 그대로 보여 주고 다시 받는 단추를 둔다. */
 export function LoadError({ message, onRetry }: { message: string; onRetry?: () => void }) {

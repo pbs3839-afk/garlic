@@ -13,7 +13,7 @@
             "name": "garlic-session-start",
             "type": "command",
             "command": "node \"$GEMINI_PROJECT_DIR/plugin/hooks/gemini.mjs\" session-start",
-            "timeout": 10000
+            "timeout": 60000
           }
         ]
       }
@@ -26,7 +26,7 @@
             "name": "garlic-news",
             "type": "command",
             "command": "node \"$GEMINI_PROJECT_DIR/plugin/hooks/gemini.mjs\" news",
-            "timeout": 10000
+            "timeout": 60000
           }
         ]
       }
@@ -39,7 +39,7 @@
             "name": "garlic-claim-check",
             "type": "command",
             "command": "node \"$GEMINI_PROJECT_DIR/plugin/hooks/gemini.mjs\" claim-check",
-            "timeout": 10000
+            "timeout": 60000
           }
         ]
       }

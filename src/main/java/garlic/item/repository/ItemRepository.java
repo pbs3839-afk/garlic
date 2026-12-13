@@ -15,11 +15,14 @@ import jakarta.persistence.EntityManager;
 import jakarta.persistence.TypedQuery;
 
 import garlic.common.SqlText;
+import garlic.item.dto.GuardDto;
 import garlic.item.dto.ItemChangeDto;
 import garlic.item.dto.ItemDto;
 import garlic.item.dto.ItemLineDto;
 import garlic.item.dto.ItemPageDto;
+import garlic.item.dto.ItemRowDto;
 import garlic.item.dto.ItemSearchDto;
+import garlic.item.dto.ItemTextDto;
 import garlic.item.dto.NewItemDto;
 import garlic.item.dto.SettingItemDto;
 import garlic.item.entity.ItemEntity;
@@ -40,7 +43,7 @@ public class ItemRepository {
 	public static final String HISTORY = "INSERT INTO item_history(item_id, `change`, changed_by, via, snapshot, changed_at) "
 			+ "SELECT id, ?, updated_by, updated_via, JSON_OBJECT('title', title, 'kind', kind, 'status', status, "
 			+ "'summary', summary, 'body', body, 'reason', reason, 'approved_by', approved_by, 'replaces', replaces, "
-			+ "'replaced_by', replaced_by), updated_at FROM items WHERE id = ?";
+			+ "'replaced_by', replaced_by, 'guard_kind', guard_kind, 'guard_check', guard_check), updated_at FROM items WHERE id = ?";
 
 	private static final String APPROVED_SETTING = "i.status = '" + ItemStatus.VALID + "' AND i.approved_by IS NOT NULL";
 
@@ -99,6 +102,12 @@ public class ItemRepository {
 		return this.items.findValidIdWithTitle(project, title);
 	}
 
+	/** 이 항목을 대신하는 유효 항목의 번호. 유효 항목 가운데 한 항목을 대신하는 것은 하나뿐이다(uq_items_valid_replaces). */
+	@Transactional(readOnly = true)
+	public Optional<Long> validReplacing(String project, long replaces) {
+		return this.items.findValidIdReplacing(project, replaces);
+	}
+
 	@Transactional
 	public long insert(NewItemDto item) {
 		return insert(item, AGENT);
@@ -150,6 +159,15 @@ public class ItemRepository {
 			return "retire";
 		}
 		return "edit";
+	}
+
+	/** 사람이 승인해서 따르는 중인 항목(지켜야 할 것)인지. */
+	@Transactional(readOnly = true)
+	public boolean isBinding(String project, long id) {
+		return this.items.findByIdAndProject(id, project)
+			.map(item -> item.toItem(List.of()))
+			.filter(item -> ItemStatus.VALID.equals(item.status()) && item.approvedBy() != null)
+			.isPresent();
 	}
 
 	@Transactional(readOnly = true)
@@ -219,6 +237,47 @@ public class ItemRepository {
 		return found.setMaxResults(limit).getResultList().stream().map(ItemEntity::toLine).toList();
 	}
 
+	/**
+	 * 검색 서버에 보낼 후보. 상태, 종류, 역할로만 거르고 최근에 바뀐 것부터 limit개다. 낱말로는 거르지 않는다(검색 서버가 순서를 정한다).
+	 */
+	@Transactional(readOnly = true)
+	public List<ItemTextDto> searchCandidates(String project, String kind, String role, String status, int limit) {
+		StringBuilder jpql = new StringBuilder("select i from ItemEntity i where i.project = :project and i.status = :status");
+		if (kind != null) {
+			jpql.append(" and i.kind = :kind");
+		}
+		if (role != null) {
+			jpql.append(" and exists (select 1 from ItemRoleEntity r where r.itemId = i.id and r.role = :role)");
+		}
+		jpql.append(" order by i.updatedAt desc, i.id desc");
+		TypedQuery<ItemEntity> found = this.entities.createQuery(jpql.toString(), ItemEntity.class)
+			.setParameter("project", project)
+			.setParameter("status", status);
+		if (kind != null) {
+			found.setParameter("kind", kind);
+		}
+		if (role != null) {
+			found.setParameter("role", role);
+		}
+		return found.setMaxResults(limit).getResultList().stream().map(ItemEntity::toText).toList();
+	}
+
+	/** 비슷한 유효 항목을 검색 서버로 찾을 때의 후보. 같은 종류의 유효 항목 가운데 최근에 바뀐 것부터 limit개다. */
+	@Transactional(readOnly = true)
+	public List<ItemTextDto> similarCandidates(String project, String kind, long exceptId, int limit) {
+		return this.entities
+			.createQuery("select i from ItemEntity i where i.project = :project and i.kind = :kind and i.status = '"
+					+ ItemStatus.VALID + "' and i.id <> :except order by i.updatedAt desc, i.id desc", ItemEntity.class)
+			.setParameter("project", project)
+			.setParameter("kind", kind)
+			.setParameter("except", exceptId)
+			.setMaxResults(limit)
+			.getResultList()
+			.stream()
+			.map(ItemEntity::toText)
+			.toList();
+	}
+
 	@Transactional(readOnly = true)
 	public List<Long> waitingIds(String project) {
 		return this.entities
@@ -227,6 +286,30 @@ public class ItemRepository {
 					+ "order by i.createdAt, i.id", Long.class)
 			.setParameter("project", project)
 			.getResultList();
+	}
+
+	@Transactional(readOnly = true)
+	public int countWaiting(String project) {
+		return this.entities
+			.createQuery("select count(i) from ItemEntity i where i.project = :project and i.status = '" + ItemStatus.REVIEW
+					+ "'", Long.class)
+			.setParameter("project", project)
+			.getSingleResult()
+			.intValue();
+	}
+
+	/** 승인 대기 항목 가운데 오래된 것부터 limit개. 첫 화면 요약용이라 역할은 싣지 않는다. */
+	@Transactional(readOnly = true)
+	public List<ItemRowDto> oldestWaiting(String project, int limit) {
+		return this.entities
+			.createQuery("select i from ItemEntity i where i.project = :project and i.status = '" + ItemStatus.REVIEW
+					+ "' order by i.createdAt, i.id", ItemEntity.class)
+			.setParameter("project", project)
+			.setMaxResults(limit)
+			.getResultList()
+			.stream()
+			.map(row -> row.toRow(List.of()))
+			.toList();
 	}
 
 	@Transactional
@@ -247,6 +330,14 @@ public class ItemRepository {
 	@Transactional
 	public int edit(String project, long id, long readAt, String title, String summary, String by, long now) {
 		return written(this.items.edit(project, id, readAt, title, summary, by, now), id, "edit");
+	}
+
+	/** 사람이 유효한 지켜야 할 것의 지키는 수단을 바꾼다. guard가 null이면 기계 검사 없음(글 규칙)으로 돌린다. */
+	@Transactional
+	public int setGuard(String project, long id, long readAt, GuardDto guard, String by, long now) {
+		String kind = (guard == null) ? null : guard.kind();
+		String check = (guard == null) ? null : guard.check();
+		return written(this.items.setGuard(project, id, readAt, kind, check, by, now), id, "guard");
 	}
 
 	@Transactional

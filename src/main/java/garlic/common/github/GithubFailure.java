@@ -1,4 +1,4 @@
-package garlic.settingwatch.service;
+package garlic.common.github;
 
 /** 한 저장소를 읽지 못함. 상태 코드만 적고 응답 본문은 넣지 않는다. */
 public class GithubFailure extends RuntimeException {

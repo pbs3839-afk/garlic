@@ -15,7 +15,7 @@
 // 입력과 출력의 모양은 openai/codex 저장소의 codex-rs/hooks/schema/generated/*.schema.json,
 // 패치의 줄 머리는 codex-rs/apply-patch/src/parser.rs 에서 읽었다.
 // 셸 명령(Bash)으로 파일을 고치는 것은 Claude Code 훅과 같이 막지 않는다.
-// 자격은 claim-check.mjs와 같다. GARLIC_TOKEN이 있으면 그것을, 없으면 훅 전용 로그인(login.mjs)의 ~/.garlic/credentials.json을 쓴다.
+// 자격은 claim-check.mjs와 같다. 훅 전용 로그인(login.mjs)의 ~/.garlic/credentials.json에 이 서버의 항목이 있으면 그것을, 없으면 GARLIC_TOKEN을 쓴다.
 
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';

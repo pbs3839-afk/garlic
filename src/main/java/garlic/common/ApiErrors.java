@@ -11,6 +11,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.ErrorResponse;
 import org.springframework.web.bind.ServletRequestBindingException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -55,6 +56,13 @@ public class ApiErrors {
 
 	@ExceptionHandler(Exception.class)
 	ResponseEntity<Map<String, String>> unexpected(Exception e) {
+		// 지원하지 않는 Content-Type(415)이나 메서드(405)처럼 Spring이 상태를 정해 둔 요청 오류는 그 상태로 돌려준다.
+		if (e instanceof ErrorResponse spring && spring.getStatusCode().is4xxClientError()) {
+			log.warn("계정 API에서 받지 않은 요청: {} {}", spring.getStatusCode().value(), e.getClass().getSimpleName());
+			return ResponseEntity.status(spring.getStatusCode())
+				.headers(spring.getHeaders())
+				.body(Map.of("error", "invalid", "message", "요청을 받지 못했어요. 화면을 새로 고쳐 다시 해 주세요."));
+		}
 		log.error("계정 API에서 예상하지 못한 오류", e);
 		return ResponseEntity.internalServerError()
 			.body(Map.of("error", "server_error", "message", "서버에서 문제가 생겼어요. 서버 로그를 확인해 주세요."));

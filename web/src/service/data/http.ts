@@ -236,7 +236,13 @@ export function createHttpServiceApi(): ServiceApi {
     retireItem: async (key, id, updatedAt) => {
       await send('POST', `${project(key)}/items/${id}/retire`, { updatedAt });
     },
+    setGuard: (key, id, guard, updatedAt) =>
+      send('POST', `${project(key)}/items/${id}/guard`, { kind: guard?.kind ?? null, check: guard?.check ?? null, updatedAt }),
+    slippedRules: (key) => send('GET', `${project(key)}/items/slipped`),
     projectHistory: (key) => send('GET', `${project(key)}/history`),
+    githubWebhook: (key) => send('GET', `${project(key)}/github-webhook`),
+    renewGithubWebhook: (key) => send('POST', `${project(key)}/github-webhook`),
+    offGithubWebhook: (key) => send('POST', `${project(key)}/github-webhook/off`),
     weekly: () => notOnServer('weekly'),
 
     agentLoginRequest: (id) => send('GET', loginRequest(id)),

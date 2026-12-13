@@ -18,7 +18,8 @@ final class SettingsHistory {
 	private static final JsonMapper JSON = JsonMapper.builder().build();
 
 	private static final Map<String, List<String[]>> FLAGS = Map.of(
-			"role", List.of(new String[] { "for_all", "모두에게 보임" }, new String[] { "active", "사용" }),
+			"role", List.of(new String[] { "for_all", "모두에게 보임" }, new String[] { "active", "사용" },
+					new String[] { "suggest_skills", "스킬 추천" }),
 			"kind", List.of(new String[] { "needs_approval", "사람 승인 필요" }, new String[] { "needs_reason", "이유 필요" },
 					new String[] { "is_setting", "AI 세팅" }, new String[] { "active", "사용" }));
 
@@ -48,6 +49,9 @@ final class SettingsHistory {
 		String label = text(now, "label");
 		if ("project".equals(target) && now.has("repos")) {
 			return "저장소와 파트 경로 바꿈";
+		}
+		if ("project".equals(target) && "#webhook".equals(key)) {
+			return on(now, "on") ? "GitHub 웹훅 비밀값 새로 만듦" : "GitHub 웹훅 끔";
 		}
 		if ("project".equals(target) && now.has("closed")) {
 			return on(now, "closed") ? "프로젝트 닫음" : "프로젝트 되살림";

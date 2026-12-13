@@ -31,6 +31,7 @@ const CHANGE_DONE: Record<ItemChange['change'], string> = {
   reject: '반려함',
   retire: '폐기함',
   edit: '고침',
+  guard: '지키는 수단을 바꿈',
 };
 
 export function ItemHistory({ history }: { history: ItemChange[] }) {

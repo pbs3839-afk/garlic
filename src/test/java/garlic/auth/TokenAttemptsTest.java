@@ -137,13 +137,13 @@ class TokenAttemptsTest {
 
 		assertThat(attempts.blockedSeconds("2001:DB8:1:2::99")).isPositive();
 		assertThat(attempts.blockedSeconds("2001:db8:1:3::1")).isZero();
-		assertThat(TokenAttempts.source("2001:db8:1:2::1")).isEqualTo("2001:db8:1:2::/64");
-		assertThat(TokenAttempts.source("fe80::1%eth0")).isEqualTo("fe80:0:0:0::/64");
-		assertThat(TokenAttempts.source("::ffff:203.0.113.7")).isEqualTo(A);
-		assertThat(TokenAttempts.source(A)).isEqualTo(A);
+		assertThat(SourceKey.of("2001:db8:1:2::1")).isEqualTo("2001:db8:1:2::/64");
+		assertThat(SourceKey.of("fe80::1%eth0")).isEqualTo("fe80:0:0:0::/64");
+		assertThat(SourceKey.of("::ffff:203.0.113.7")).isEqualTo(A);
+		assertThat(SourceKey.of(A)).isEqualTo(A);
 		// 주소가 아닌 글자는 이름을 찾으러 나가지 않고 그대로 쓴다.
-		assertThat(TokenAttempts.source("not-an-address:1")).isEqualTo("not-an-address:1");
-		assertThat(TokenAttempts.source(null)).isEqualTo("unknown");
+		assertThat(SourceKey.of("not-an-address:1")).isEqualTo("not-an-address:1");
+		assertThat(SourceKey.of(null)).isEqualTo("unknown");
 	}
 
 	@Test

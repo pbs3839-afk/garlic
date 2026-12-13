@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-export const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
+export const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 const VERB = /@(Get|Post|Put|Delete|Patch)Mapping(?:\s*\(([^)]*)\))?/g;
 const BANNED_TOOL_PARAMS = new Set(['member', 'project', 'user', 'user_id', 'userId', 'author', 'email']);

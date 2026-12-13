@@ -13,7 +13,7 @@ public final class ProjectSql {
 			+ "SELECT ?, `key`, label, needs_approval, needs_reason, is_setting, active, ?, ? FROM kinds WHERE project = ?";
 
 	public static final String ROLES_HISTORY = "INSERT INTO project_history(project, target, `key`, changed_by, snapshot, changed_at) "
-			+ "SELECT project, 'role', `key`, updated_by, JSON_OBJECT('label', label, 'active', active, 'for_all', for_all), updated_at "
+			+ "SELECT project, 'role', `key`, updated_by, JSON_OBJECT('label', label, 'active', active, 'for_all', for_all, 'suggest_skills', suggest_skills), updated_at "
 			+ "FROM roles WHERE project = ?";
 
 	public static final String KINDS_HISTORY = "INSERT INTO project_history(project, target, `key`, changed_by, snapshot, changed_at) "
@@ -30,6 +30,9 @@ public final class ProjectSql {
 
 	public static final String PATHS_HISTORY = "INSERT INTO project_history(project, target, `key`, changed_by, snapshot, changed_at) "
 			+ "VALUES (?, 'project', '#paths', ?, JSON_OBJECT('repos', ?, 'part_paths', ?), ?)";
+
+	public static final String WEBHOOK_HISTORY = "INSERT INTO project_history(project, target, `key`, changed_by, snapshot, changed_at) "
+			+ "VALUES (?, 'project', '#webhook', ?, JSON_OBJECT('on', ?), ?)";
 
 	public static final String CLOSED_HISTORY = "INSERT INTO project_history(project, target, `key`, changed_by, snapshot, changed_at) "
 			+ "VALUES (?, 'project', ?, ?, JSON_OBJECT('label', ?, 'closed', ?), ?)";

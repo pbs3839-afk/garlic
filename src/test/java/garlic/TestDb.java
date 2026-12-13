@@ -160,6 +160,12 @@ public final class TestDb {
 		TestTokens.seed(dataSource, key);
 	}
 
+	/** 시험용 MySQL에 관리자 계정으로 붙는다. 서버 전체의 설정(일반 기록 같은 것)을 바꿀 때 쓴다. */
+	public static Connection admin() throws SQLException {
+		Server mysql = server();
+		return DriverManager.getConnection(mysql.url(""), mysql.user(), mysql.password());
+	}
+
 	private static Server server() {
 		if (server == null) {
 			String address = System.getenv("GARLIC_TEST_MYSQL");

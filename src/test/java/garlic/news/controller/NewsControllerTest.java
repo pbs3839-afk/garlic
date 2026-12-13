@@ -26,10 +26,12 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT,
-		properties = "garlic.tokens=kim:test-token-kim:news|news2,lee:test-token-lee:news2")
+		properties = "garlic.tokens=kim:test-token-kim:news|news2|news3,lee:test-token-lee:news2")
 class NewsControllerTest {
 
 	private static final String KIM = "test-token-kim";
+
+	private static final long DAY = 24 * 3600 * 1000L;
 
 	@DynamicPropertySource
 	static void database(DynamicPropertyRegistry registry) {
@@ -57,7 +59,7 @@ class NewsControllerTest {
 
 	@BeforeEach
 	void 프로젝트를_만든다() {
-		for (String key : List.of("news", "news2")) {
+		for (String key : List.of("news", "news2", "news3")) {
 			if (this.jdbc.queryForObject("SELECT count(*) FROM projects WHERE `key` = ?", Long.class, key) == 0) {
 				TestDb.newProject(this.dataSource, key, key + " 프로젝트");
 			}
@@ -121,8 +123,38 @@ class NewsControllerTest {
 		}
 		Thread.sleep(30);
 		JsonNode news = news("news2", KIM, since);
-		assertThat(lines(news)).hasSize(NewsService.MAX).first().asString().endsWith("할 일 0");
+		assertThat(lines(news)).hasSize(NewsService.MAX);
+		assertThat(lines(news).get(0)).endsWith("할 일 3");
+		assertThat(lines(news).get(NewsService.MAX - 1)).endsWith("할 일 " + (NewsService.MAX + 2));
 		assertThat(news.get("more").asInt()).isEqualTo(3);
+	}
+
+	@Test
+	void 적은_사람이_스스로_거둔_항목은_반려가_아니라_거둠으로_알린다() throws Exception {
+		long since = news("news", KIM, null).get("now").asLong();
+		Thread.sleep(5);
+		long now = System.currentTimeMillis();
+		long withdrawn = this.items.insert(new NewItemDto("news", "거둘 제안", "contract", "review", "요약", "", null,
+				"kim", null, List.of("backend"), now));
+		long rejected = this.items.insert(new NewItemDto("news", "반려될 제안", "contract", "review", "요약", "", null,
+				"kim", null, List.of("backend"), now + 1));
+		assertThat(this.items.retireByHuman("news", withdrawn, now, "kim", now + 2)).isEqualTo(1);
+		assertThat(this.items.retireByHuman("news", rejected, now + 1, "boss", now + 3)).isEqualTo(1);
+		Thread.sleep(10);
+
+		assertThat(lines(news("news", KIM, since))).containsExactly("항목(#" + withdrawn + ") 거둠(kim): 거둘 제안",
+				"항목(#" + rejected + ") 반려됨(boss): 반려될 제안");
+	}
+
+	@Test
+	void 아주_옛_since를_보내도_지난_7일_것만_본다() throws Exception {
+		long now = System.currentTimeMillis();
+		this.tasks.insert("news3", "여드레 전 할 일", "", null, null, null, "kim", "human", null, now - 8 * DAY);
+		this.tasks.insert("news3", "엿새 전 할 일", "", null, null, null, "kim", "human", null, now - 6 * DAY);
+
+		JsonNode news = news("news3", KIM, now - 30 * DAY);
+		assertThat(lines(news)).hasSize(1).first().asString().endsWith("엿새 전 할 일");
+		assertThat(news.get("more").asInt()).isZero();
 	}
 
 	@Test

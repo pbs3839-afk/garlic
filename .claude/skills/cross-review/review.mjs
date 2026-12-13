@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 export const MARKER = 'garlic-cross-review';
 export const DIFF_LIMIT = 300_000;
@@ -17,6 +17,7 @@ export const CLAUDE_READ_TOOLS = 'Read,Grep,Glob';
 export const CLAUDE_NO_MCP = '{"mcpServers":{}}';
 export const CLAUDE_NO_HOOKS = '{"disableAllHooks":true}';
 const TIMEOUT_MS = 15 * 60 * 1000;
+export const GROK_TIMEOUT_MS = 40 * 60 * 1000;
 
 export const NO_FINDINGS = '지적 없음';
 
@@ -26,6 +27,7 @@ export const PROMPT = [
   '필요하면 저장소 파일을 읽어 확인한다. 파일을 고치지 않는다.',
   'migrations/는 번호 순으로 모두 적용한 결과가 지금 DB다. 앞 파일의 트리거와 CHECK는 뒤 파일이 지웠을 수 있으니, DB 규칙을 근거로 삼기 전에 마지막 파일까지 확인한다. 앱 계정의 권한은 번호 파일 뒤에 적용되는 R_app_grants.sql에 있다.',
   '찾을 것: 잘못 동작하는 코드(버그, 경계 조건, 동시에 들어오는 요청), 보안 문제(비밀 값, 권한, 입력 검사), 빠진 시험, 저장소 규칙 위반.',
+  'PR 하나는 한 가지 일만 한다(AGENTS.md). 서로 떼어 낼 수 있는 일이 둘 이상 섞였으면 [보통]으로 지적하고, 어떻게 나눌지를 근거에 적는다.',
   '찾지 않을 것: 취향, 이름 바꾸기 제안, 칭찬, 요약.',
   '답은 두 모양 가운데 하나다. 다른 글(머리말, 요약, 질문, 코드 블록)을 붙이면 리뷰로 세지 않는다.',
   '- 지적이 있으면 지적마다 한 줄: [높음|보통|낮음] 파일:줄 - 무엇이 문제인지와 근거. 코드를 읽어 확인하지 않은 지적은 끝에 (추측)을 붙인다.',
@@ -69,6 +71,7 @@ export function trimDiff(diff, limit = DIFF_LIMIT) {
 }
 
 export const AGY_NOTE = '터미널 명령은 쓰지 않는다. 파일은 파일 읽기 도구로만 읽는다.';
+export const AGY_MODE_IGNORED = /--mode plan has no effect/;
 export const GROK_MODEL = 'grok-4.7';
 export const GROK_READ_TOOLS = 'read_file,grep,glob,list_dir';
 export const GROK_READ_ONLY = ['--tools', GROK_READ_TOOLS, '--disallowed-tools', 'search_tool,use_tool', '--sandbox', 'read-only', '--deny', 'Edit', '--deny', 'Bash', '--deny', 'MCPTool', '--deny', 'WebFetch', '--deny', 'WebSearch', '--disable-web-search', '--no-subagents', '--no-memory', '--no-auto-update', '--reasoning-effort', 'medium', '--output-format', 'streaming-json'];
@@ -120,7 +123,8 @@ export function reviewers(diff, outFile, grokCwd) {
       name: 'Gemini (Antigravity)',
       vendor: 'google',
       command: 'agy',
-      args: ['-p', agyPrompt, '--mode', 'plan', '--sandbox', '--disable-slash-commands'],
+      args: ['-p', agyPrompt, '--mode', 'plan', '--sandbox'],
+      unsafe: AGY_MODE_IGNORED,
       input: '',
       skip: tooLong ? `질문과 diff가 ${AGY_ARG_LIMIT}바이트를 넘어 명령 인자로 넘기지 않았다. agy는 프롬프트를 인자로 받고 macOS 인자 한도가 약 1MB다.` : undefined,
     },
@@ -143,6 +147,7 @@ export function reviewers(diff, outFile, grokCwd) {
       args: ['-p', agyPrompt, '--model', GROK_MODEL, ...GROK_READ_ONLY],
       env: { ...process.env, ...GROK_NO_EXTRAS },
       cwd: grokCwd,
+      timeoutMs: GROK_TIMEOUT_MS,
       finalText: grokFinalText,
       input: '',
       skip: tooLong ? `질문과 diff가 ${AGY_ARG_LIMIT}바이트를 넘어 명령 인자로 넘기지 않았다. grok은 프롬프트를 인자로 받고 macOS 인자 한도가 약 1MB다.` : undefined,
@@ -163,6 +168,8 @@ export function reviewers(diff, outFile, grokCwd) {
 }
 
 export function failureReason(output, vendor) {
+  const quota = quotaLine(output, vendor);
+  if (quota) return `사용량 한도에 걸렸다. 한도가 풀린 뒤 다시 돌린다: ${quota}`;
   if (vendor === 'google' && /authentication required/i.test(output)) return '로그인이 안 돼 있다. 터미널에서 Garlic 폴더로 가서 agy를 한 번 실행해 로그인한다.';
   if (vendor === 'google' && /trust/i.test(output)) return '믿는 폴더가 아니다. Garlic 폴더에서 agy를 한 번 실행해 이 폴더를 믿는다고 고른다.';
   if (vendor === 'openai' && /not supported when using Codex/.test(output)) return '이 계정에서 쓸 수 없는 모델이다. review.mjs의 CODEX_MODEL을 codex debug models 목록에 있는 것으로 바꾼다.';
@@ -183,11 +190,15 @@ const QUOTA_LINE = {
 const QUOTA_TAIL = 5;
 const OPTIONAL_VENDORS = new Set(['xai']);
 
+function quotaLine(output, vendor) {
+  const pattern = QUOTA_LINE[vendor];
+  if (!pattern) return null;
+  const tail = output.split('\n').map((line) => line.trim()).filter(Boolean).slice(-QUOTA_TAIL);
+  return tail.find((line) => pattern.test(line)) ?? null;
+}
+
 export function quotaHit(result) {
-  const pattern = QUOTA_LINE[result.vendor];
-  if (result.ok || !pattern) return false;
-  const tail = result.output.split('\n').map((line) => line.trim()).filter(Boolean).slice(-QUOTA_TAIL);
-  return tail.some((line) => pattern.test(line));
+  return !result.ok && quotaLine(result.output, result.vendor) !== null;
 }
 
 export function notInstalled(result) {
@@ -232,7 +243,7 @@ function readIfExists(file) {
   }
 }
 
-export function run(reviewer, timeoutMs = TIMEOUT_MS) {
+export function run(reviewer, timeoutMs = reviewer.timeoutMs ?? TIMEOUT_MS) {
   if (reviewer.skip) return Promise.resolve({ name: reviewer.name, vendor: reviewer.vendor, ok: false, output: reviewer.skip });
   return new Promise((resolve) => {
     let stdout = '';
@@ -259,6 +270,7 @@ export function run(reviewer, timeoutMs = TIMEOUT_MS) {
     child.on('error', (error) => finish({ ok: false, output: error.message }));
     child.on('close', (code) => {
       if (timedOut) return finish({ ok: false, output: `${Math.round(timeoutMs / 60000)}분 안에 끝나지 않아 멈췄다.` });
+      if (reviewer.unsafe?.test(stderr)) return finish({ ok: false, output: `읽기 전용 모드가 듣지 않았다는 경고가 나와 리뷰로 세지 않았다. 리뷰어에 주는 플래그를 고친다: ${stderr.trim()}` });
       if (code !== 0) return finish({ ok: false, output: `${stderr}\n${reviewer.finalText ? reviewer.finalText(stdout, true) : stdout}` });
       const text = reviewer.outFile ? readIfExists(reviewer.outFile) : reviewer.finalText ? reviewer.finalText(stdout) : stdout;
       finish({ ok: text.trim().length > 0, output: text.trim() ? text : stderr });
@@ -271,6 +283,18 @@ function git(...args) {
   const result = spawnSync('git', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (result.status !== 0) throw new Error(`git ${args.join(' ')} 실패: ${result.stderr.trim()}`);
   return result.stdout;
+}
+
+/**
+ * origin/<브랜치>를 기준으로 쓰기 전에 받아 온다. 이 컴퓨터의 origin/<브랜치>가 오래됐으면 그 뒤에 머지된 남의 변경까지
+ * 이 PR의 diff로 리뷰하게 된다. 받지 못하면 있는 것으로 견주고 경고 문장을 돌려준다. 받았거나 origin/ 기준이 아니면 null.
+ */
+export function refreshBase(base, run = spawnSync) {
+  const found = /^origin\/(.+)$/.exec(base);
+  if (!found) return null;
+  const result = run('git', ['fetch', '--quiet', 'origin', found[1]], { encoding: 'utf8' });
+  if (result.status === 0) return null;
+  return `${base}를 받아 오지 못해 이 컴퓨터에 있는 ${base}와 견준다. 오래된 판이면 남의 변경이 diff에 섞인다: ${(result.stderr ?? '').trim()}`;
 }
 
 export const GROK_SWITCH = 'GARLIC_REVIEW_GROK';
@@ -307,6 +331,8 @@ async function main() {
     }
   }
   const base = options.base ?? (pr ? `origin/${pr.baseRefName}` : 'origin/main');
+  const stale = refreshBase(base);
+  if (stale) process.stderr.write(`${stale}\n`);
   const range = `${base}...HEAD`;
   const { text, cut } = trimDiff(withDeletedFiles(git('diff', '--diff-filter=d', range), git('diff', '--name-only', '--diff-filter=D', range)));
   if (!text.trim()) {
@@ -342,6 +368,7 @@ async function main() {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+// 저장소 경로가 심볼릭 링크여도 직접 실행을 알아보도록 실제 경로끼리 견준다.
+if (process.argv[1] && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
   main().then((code) => process.exit(code), (error) => { process.stderr.write(`${error.message}\n`); process.exit(1); });
 }

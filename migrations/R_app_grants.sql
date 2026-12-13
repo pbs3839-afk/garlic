@@ -32,7 +32,7 @@ GRANT SELECT, INSERT, DELETE ON item_roles TO 'garlic_app_role';
 
 REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON items FROM 'garlic_app_role';
 GRANT SELECT, INSERT, UPDATE (title, summary, body, reason, status, approved_by, approved_at, replaced_by,
-  updated_at, updated_by, updated_via) ON items TO 'garlic_app_role';
+  updated_at, updated_by, updated_via, guard_kind, guard_check) ON items TO 'garlic_app_role';
 
 REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON kinds FROM 'garlic_app_role';
 GRANT SELECT, INSERT, UPDATE (label, needs_approval, needs_reason, is_setting, active, updated_by, updated_at)
@@ -51,10 +51,14 @@ REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON project_people FROM 'garlic_a
 GRANT SELECT, INSERT, UPDATE (role, status, updated_by, updated_at) ON project_people TO 'garlic_app_role';
 
 REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON projects FROM 'garlic_app_role';
-GRANT SELECT, INSERT, UPDATE (label, space_id, updated_by, updated_at, closed_by, closed_at, repos, part_paths) ON projects TO 'garlic_app_role';
+GRANT SELECT, INSERT, UPDATE (label, space_id, updated_by, updated_at, closed_by, closed_at, repos, part_paths, github_webhook_secret) ON projects TO 'garlic_app_role';
 
 REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON roles FROM 'garlic_app_role';
-GRANT SELECT, INSERT, UPDATE (label, active, for_all, updated_by, updated_at) ON roles TO 'garlic_app_role';
+GRANT SELECT, INSERT, UPDATE (label, active, for_all, suggest_skills, updated_by, updated_at) ON roles TO 'garlic_app_role';
+
+-- 스킬 추천 기록과 바깥으로 보낸 검색어는 쓰고 끝난다(0033).
+REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON setting_recommendations FROM 'garlic_app_role';
+GRANT SELECT, INSERT ON setting_recommendations TO 'garlic_app_role';
 
 REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON setting_groups FROM 'garlic_app_role';
 GRANT SELECT, INSERT, UPDATE (label, pick, updated_by, updated_at) ON setting_groups TO 'garlic_app_role';
@@ -69,6 +73,9 @@ GRANT SELECT, INSERT, UPDATE (picked, updated_via, updated_at) ON setting_picks 
 REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON setting_watches FROM 'garlic_app_role';
 GRANT SELECT, INSERT, UPDATE (owner, repo, pinned, latest, notes_url, outcome, checked_at, detail)
   ON setting_watches TO 'garlic_app_role';
+
+REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON skill_searches FROM 'garlic_app_role';
+GRANT SELECT, INSERT ON skill_searches TO 'garlic_app_role';
 
 REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON spaces FROM 'garlic_app_role';
 GRANT SELECT, INSERT, UPDATE (name) ON spaces TO 'garlic_app_role';

@@ -10,6 +10,8 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import garlic.common.github.GithubFailure;
+import garlic.common.github.GithubRateLimit;
 import garlic.login.dto.SignedIn;
 import garlic.member.repository.SeatRepository;
 import garlic.settingwatch.dto.SettingVersionDto;

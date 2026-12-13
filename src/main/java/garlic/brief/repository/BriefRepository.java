@@ -4,10 +4,13 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
 
+import garlic.brief.dto.BriefGuardDto;
 import garlic.brief.dto.BriefHandoffDto;
 import garlic.brief.dto.BriefLogDto;
 import garlic.brief.dto.BriefWaitingDto;
@@ -20,11 +23,13 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 public class BriefRepository {
 
-	private static final String BINDING = "i.status = '" + ItemStatus.VALID
-			+ "' AND k.needs_approval = 1 AND i.approved_by IS NOT NULL";
+	/**
+	 * 지켜야 할 것은 사람이 승인한 유효 항목이다. 종류의 "사람 승인 필요"를 나중에 꺼도 이미 승인한 항목은 그대로 지켜야 할
+	 * 것으로 남는다. 그래서 종류의 지금 설정이 아니라 항목에 남은 승인으로 가른다.
+	 */
+	private static final String BINDING = "i.status = '" + ItemStatus.VALID + "' AND i.approved_by IS NOT NULL";
 
-	private static final String REFERENCE = "i.status = '" + ItemStatus.VALID
-			+ "' AND NOT (k.needs_approval = 1 AND i.approved_by IS NOT NULL)";
+	private static final String REFERENCE = "i.status = '" + ItemStatus.VALID + "' AND i.approved_by IS NULL";
 
 	private static final String PENDING = "i.status = '" + ItemStatus.REVIEW + "'";
 
@@ -99,6 +104,23 @@ public class BriefRepository {
 	@Transactional(readOnly = true)
 	public List<ItemLineDto> binding(String project, String role) {
 		return lines(project, role, BINDING, null);
+	}
+
+	/** 지켜야 할 것 가운데 지키는 수단(린트, 시험, 훅)이 정해진 항목. 번호 순이다. */
+	@Transactional(readOnly = true)
+	public List<BriefGuardDto> bindingGuards(String project, String role) {
+		return rows("SELECT i.id, i.guard_kind, i.guard_check" + from(BINDING) + " AND i.guard_kind IS NOT NULL ORDER BY i.id",
+				project, role)
+			.stream()
+			.map(r -> new BriefGuardDto(number(r[0]), (String) r[1], (String) r[2]))
+			.toList();
+	}
+
+	/** 지켜야 할 것 가운데 since 뒤에 승인되거나 바뀐 항목의 번호. brief는 이 항목만 요약까지 싣는다. */
+	@Transactional(readOnly = true)
+	public Set<Long> bindingChangedSince(String project, String role, long since) {
+		List<?> ids = query("SELECT i.id" + from(BINDING) + " AND i.updated_at >= ?", project, role, since).getResultList();
+		return ids.stream().map(BriefRepository::number).collect(Collectors.toSet());
 	}
 
 	@Transactional(readOnly = true)

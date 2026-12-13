@@ -47,10 +47,7 @@ public class CreateTaskTool {
 	}
 
 	@McpTool(name = "create_task",
-			description = "할 일을 만들어 파트에 맡긴다. 주인이나 승인자의 토큰으로 붙은 에이전트만 부른다. 팀원의 에이전트는 거절된다. "
-					+ "role에 맡길 파트를 꼭 적는다. 그 파트의 에이전트가 brief의 \"내 파트의 열린 일\"에서 보고 take_task로 가져간다. "
-					+ "특정 사람에게 바로 맡기지 않는다. 한 할 일에는 한 가지 일만 적는다. 사람이 정한 시작일이나 마감이 있으면 적고, "
-					+ "정하지 않았으면 짐작해서 적지 말고 비운다. 토큰이나 비밀번호는 넣지 않는다.",
+			description = "할 일을 만들어 파트에 맡긴다. 주인이나 승인자의 에이전트만 부른다. 한 할 일에는 한 가지 일만 적고, 사람이 정하지 않은 날짜는 짐작해 적지 않는다. 토큰이나 비밀번호는 넣지 않는다.",
 			annotations = @McpTool.McpAnnotations(readOnlyHint = false, destructiveHint = false,
 					idempotentHint = false, openWorldHint = false))
 	public CallToolResult createTask(McpSyncRequestContext context,

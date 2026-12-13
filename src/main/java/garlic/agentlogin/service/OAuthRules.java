@@ -167,26 +167,6 @@ public final class OAuthRules {
 		return out.toString();
 	}
 
-	public static String sourceKey(String address) {
-		if (address == null || !address.contains(":")) {
-			return (address == null) ? "" : address;
-		}
-		try {
-			byte[] bytes = java.net.InetAddress.getByName(address).getAddress();
-			if (bytes.length != 16) {
-				return address;
-			}
-			StringBuilder out = new StringBuilder();
-			for (int i = 0; i < 8; i += 2) {
-				out.append(Integer.toHexString(((bytes[i] & 0xff) << 8) | (bytes[i + 1] & 0xff))).append(':');
-			}
-			return out.append(":/64").toString();
-		}
-		catch (java.net.UnknownHostException e) {
-			return address;
-		}
-	}
-
 	public static String cleanName(String name) {
 		if (name == null) {
 			return null;

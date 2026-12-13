@@ -24,6 +24,10 @@ interface ItemJpaRepository extends JpaRepository<ItemEntity, Long> {
 			+ ItemStatus.VALID + "'")
 	Optional<Long> findValidIdWithTitle(@Param("project") String project, @Param("title") String title);
 
+	@Query("select i.id from ItemEntity i where i.project = :project and i.replaces = :replaces and i.status = '"
+			+ ItemStatus.VALID + "'")
+	Optional<Long> findValidIdReplacing(@Param("project") String project, @Param("replaces") long replaces);
+
 	@Query("select i.id from ItemEntity i where i.id in :ids and i.project = :project")
 	List<Long> findExistingIds(@Param("project") String project, @Param("ids") List<Long> ids);
 
@@ -95,6 +99,13 @@ interface ItemJpaRepository extends JpaRepository<ItemEntity, Long> {
 	int edit(@Param("project") String project, @Param("id") long id, @Param("readAt") long readAt,
 			@Param("title") String title, @Param("summary") String summary, @Param("by") String by,
 			@Param("now") long now);
+
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("update ItemEntity i set i.guardKind = :kind, i.guardCheck = :check, i.updatedAt = greatest(:now, i.updatedAt + 1), "
+			+ "i.updatedBy = :by, i.updatedVia = 'human' where i.id = :id and i.project = :project "
+			+ "and i.status = '" + ItemStatus.VALID + "' and i.approvedBy is not null and i.updatedAt = :readAt")
+	int setGuard(@Param("project") String project, @Param("id") long id, @Param("readAt") long readAt,
+			@Param("kind") String kind, @Param("check") String check, @Param("by") String by, @Param("now") long now);
 
 	long countByProjectAndCreatedAtGreaterThanEqual(String project, long since);
 

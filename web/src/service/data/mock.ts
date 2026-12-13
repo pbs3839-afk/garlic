@@ -15,6 +15,7 @@ import {
   HOSTED_PLACE,
   type HostedService,
   type Connection,
+  type Guard,
   type Invitation,
   type Invited,
   type KindDef,
@@ -75,7 +76,7 @@ const DAY = 86_400_000;
 const HOUR = 3_600_000;
 const MIN = 60_000;
 
-const role = (key: string, label: string, forAll = false): RoleDef => ({ key, label, forAll, active: true });
+const role = (key: string, label: string, forAll = false): RoleDef => ({ key, label, forAll, active: true, suggestSkills: false });
 const kind = (key: string, label: string, needsApproval: boolean, needsReason = false): KindDef => ({
   key,
   label,
@@ -170,6 +171,7 @@ interface StoredProject {
   updatedAt: number;
   repos?: string[];
   partPaths?: PartPath[];
+  webhookSecret?: string | null;
   people: Person[];
   invites: StoredInvite[];
 }
@@ -991,8 +993,10 @@ export function createServiceMock(options: {
     async connection(key: string, tokenId: number): Promise<Connection> {
       await wait();
       const project = find(key);
-      const token = tokens.find((t) => t.id === tokenId && t.project === key && !t.revoked);
+      const token = tokens.find((t) => t.id === tokenId && t.project === key);
       if (!token) throw new ApiError(404, 'not_found', '이 프로젝트에 없는 토큰이에요.');
+      // 서버(AgentTokenService.connection)처럼 폐기한 토큰은 409 revoked다.
+      if (token.revoked) throw new ApiError(409, 'revoked', '폐기한 토큰이에요. 새 토큰을 발급해 연결해 주세요.');
       token.checks += 1;
       if (token.checks >= 2 && token.lastUsedAt === null) token.lastUsedAt = Date.now();
       if (token.lastUsedAt !== null) workOf(project).addExamples(Date.now());
@@ -1536,6 +1540,17 @@ export function createServiceMock(options: {
       workOf(project).retire(me().name, id, updatedAt, myRole(project) !== 'member');
     },
 
+    async setGuard(key: string, id: number, guard: Guard | null, updatedAt: number) {
+      await wait();
+      const project = find(key);
+      return workOf(project).setGuard(me().name, id, guard, updatedAt, myRole(project) !== 'member');
+    },
+
+    async slippedRules(key: string) {
+      await wait();
+      return workOf(find(key)).slipped();
+    },
+
     async projectHistory(key: string) {
       await wait();
       const project = find(key);
@@ -1567,6 +1582,33 @@ export function createServiceMock(options: {
             ? [{ itemId: rule.id, itemTitle: rule.title, logSummary: recentLogs[0].summary, note: '예시예요. 어긋남 검사는 아직 후보 기능이에요' }]
             : [],
       };
+    },
+
+    async githubWebhook(key: string) {
+      await wait();
+      const project = find(key);
+      ownerOnly(project);
+      return { url: `${location.origin}/hooks/github/${key}`, secret: project.webhookSecret ?? null };
+    },
+
+    async renewGithubWebhook(key: string) {
+      await wait();
+      const project = find(key);
+      ownerOnly(project);
+      project.webhookSecret = Array.from({ length: 64 }, () => '0123456789abcdef'[Math.floor(Math.random() * 16)]).join('');
+      note(project, 'GitHub 웹훅 비밀값 새로 만듦');
+      project.updatedAt = Math.max(Date.now(), project.updatedAt + 1);
+      return { url: `${location.origin}/hooks/github/${key}`, secret: project.webhookSecret };
+    },
+
+    async offGithubWebhook(key: string) {
+      await wait();
+      const project = find(key);
+      ownerOnly(project);
+      project.webhookSecret = null;
+      note(project, 'GitHub 웹훅 끔');
+      project.updatedAt = Math.max(Date.now(), project.updatedAt + 1);
+      return { url: `${location.origin}/hooks/github/${key}`, secret: null };
     },
 
     async closeProject(key: string, typedKey: string) {

@@ -17,6 +17,7 @@ import garlic.member.repository.SeatRepository;
 import garlic.project.dto.ProjectDto;
 import garlic.project.dto.ProjectSummaryResponse;
 import garlic.project.repository.ProjectRepository;
+import garlic.project.service.NewProjectService;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -111,6 +112,12 @@ public class InviteService {
 				}
 				Optional<SeatDto> mine = this.people.seat(project, me.userId());
 				String role = invite.role();
+				boolean ownsAlready = mine.map(SeatDto::owner).orElse(false);
+				if (SeatRole.OWNER.equals(role) && !ownsAlready
+						&& this.people.ownedCount(me.userId()) >= NewProjectService.OWNED_MAX) {
+					throw ApiError.conflict("too_many_projects", "주인인 프로젝트가 " + NewProjectService.OWNED_MAX
+							+ "개라서 주인 초대를 받을 수 없어요. 다른 프로젝트를 닫거나 주인을 넘긴 뒤 다시 열어 주세요.");
+				}
 				if (SeatRole.OWNER.equals(role)) {
 					this.people.owner(project)
 						.filter(owner -> owner.userId() != me.userId())

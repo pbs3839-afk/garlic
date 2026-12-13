@@ -21,6 +21,10 @@ cp deploy/compose.yaml deploy/Dockerfile deploy/.dockerignore deploy/mysql-init.
 	deploy/backup.sh deploy/status.sh deploy/restore.sh deploy/env.example scripts/db_accounts.sql "$out"/
 cp "$jar" "$out/garlic.jar"
 cp -R deploy/nginx "$out/nginx"
+cp -R deploy/monitoring "$out/monitoring"
+# 검색 서버(--profile search 로만 뜬다). 시험 파일은 빼고 넣는다.
+mkdir -p "$out/search"
+cp -R search/garlic_search search/Dockerfile search/.dockerignore search/requirements.txt search/requirements-embed.txt "$out/search/"
 mkdir -p "$out/web"
 cp -R web/dist/. "$out/web/"
 mkdir -p "$out/preview"

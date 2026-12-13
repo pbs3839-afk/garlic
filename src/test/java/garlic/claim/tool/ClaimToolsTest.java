@@ -3,6 +3,7 @@ package garlic.claim.tool;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.net.http.HttpResponse;
+import java.text.Normalizer;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -103,7 +104,7 @@ class ClaimToolsTest {
 			.containsEntry("branch", "feat/t1")
 			.containsEntry("status", "active");
 		long life = (Long) row.get("expires_at") - (Long) row.get("created_at");
-		assertThat(life).isEqualTo(4 * HOUR);
+		assertThat(life).isEqualTo(1 * HOUR);
 		assertThat((Long) row.get("created_at")).isBetween(before, System.currentTimeMillis());
 		assertThat(areas(id)).containsExactly("t1/server/auth", "t1/web/login");
 	}
@@ -269,6 +270,8 @@ class ClaimToolsTest {
 	@Test
 	void 경로_확인_주소는_비어_있음과_내_표시와_남의_표시와_만료된_내_표시를_가린다() throws Exception {
 		long id = claimed(claim(KIM, this.kim, "feat/t8", "프로필 고치기", 1, "t8/server/profile"));
+		// 기본 유지 시간과 같은 1시간짜리라 확인이 늘릴 것이 없다. 만료가 5분 남은 것으로 당겨 둔다.
+		this.jdbc.update("UPDATE work_claims SET expires_at = ? WHERE id = ?", System.currentTimeMillis() + 5 * 60_000L, id);
 		long before = this.jdbc.queryForObject("SELECT expires_at FROM work_claims WHERE id = ?", Long.class, id);
 
 		JsonNode free = check(KIM, "t8/server/other/a.ts", "feat/t8", 200);
@@ -279,7 +282,7 @@ class ClaimToolsTest {
 		assertThat(mine.get("result").asString()).isEqualTo("mine");
 		assertThat(mine.get("claim").get("id").asLong()).isEqualTo(id);
 		long after = this.jdbc.queryForObject("SELECT expires_at FROM work_claims WHERE id = ?", Long.class, id);
-		assertThat(after).isGreaterThan(before + 2 * HOUR);
+		assertThat(after).isGreaterThan(before + HOUR / 2);
 		assertThat(mine.get("claim").get("expiresAt").asLong()).isEqualTo(after);
 
 		JsonNode taken = check(LEE, "T8/server/profile/avatar.ts", "feat/t8-lee", 200);
@@ -299,6 +302,19 @@ class ClaimToolsTest {
 		assertThat(expired.get("message").asString()).contains("내 표시(#" + id + ")가 만료됐다").contains("claim_area");
 		assertThat(check(LEE, "t8/server/profile/avatar.ts", "feat/t8-lee", 200).get("result").asString())
 			.isEqualTo("free");
+	}
+
+	@Test
+	void 한글_경로는_풀어_쓴_꼴로_와도_같은_경로로_본다() throws Exception {
+		String composed = "t11/문서/설계";
+		String decomposed = Normalizer.normalize(composed, Normalizer.Form.NFD);
+		assertThat(decomposed).isNotEqualTo(composed);
+		long id = claimed(claim(KIM, this.kim, "feat/t11", "한글 폴더", 1, decomposed));
+
+		assertThat(this.jdbc.queryForObject("SELECT path FROM work_claim_areas WHERE claim_id = ?", String.class, id))
+			.isEqualTo(composed);
+		assertThat(check(LEE, composed + "/a.md", "feat/t11-lee", 200).get("result").asString()).isEqualTo("taken");
+		assertThat(check(LEE, decomposed + "/a.md", "feat/t11-lee", 200).get("result").asString()).isEqualTo("taken");
 	}
 
 	@Test

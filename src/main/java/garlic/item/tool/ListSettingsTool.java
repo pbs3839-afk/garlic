@@ -48,13 +48,7 @@ public class ListSettingsTool {
 	}
 
 	@McpTool(name = "list_settings",
-			description = "내 역할이 쓰기로 한 AI 세팅(스킬, 플러그인, MCP 서버 같은 것)의 목록을 돌려준다. 내 컴퓨터의 세팅이 팀과 같은지 볼 때 부른다. "
-					+ "사람이 승인한 세팅은 필수와 선택으로 나뉜다. 필수 세팅은 그 역할의 모두가 쓰고, 선택 세팅은 팀원이 각자 골라 쓴다. "
-					+ "필수 세팅과 내 주인(토큰의 주인)이 고른 선택 세팅은 번호, 이름, 쓰는 역할, 요약, 본문까지 준다. 출처와 고정한 버전은 본문에 있다. "
-					+ "더 새 버전이 있으면 본문 아래에 새 버전 있음과 릴리스 노트를 적는다. "
-					+ "아직 고르지 않은 선택 세팅은 묶음별로 제목과 요약만 주고, 쓰지 않는다. 사람이 고르라고 할 때만 pick_setting으로 고른다. "
-					+ "승인 전의 세팅은 제목과 요약만 따로 주고, 아직 쓰지 않는다. "
-					+ "새 세팅은 add_item으로 제안하고 사람이 승인한다. 본문에 출처와 고정한 버전을 적는다.",
+			description = "내 역할이 쓰는 AI 세팅(스킬, 플러그인, MCP 서버)의 목록을 돌려준다. 내 컴퓨터의 세팅이 팀과 같은지 볼 때 부른다.",
 			annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false,
 					idempotentHint = true, openWorldHint = false))
 	public CallToolResult listSettings(McpSyncRequestContext context,

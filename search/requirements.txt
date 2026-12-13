@@ -1,0 +1,4 @@
+# 검색 서버가 늘 쓰는 것.
+fastapi==0.168.0
+uvicorn==0.56.0
+kiwipiepy==0.25.1

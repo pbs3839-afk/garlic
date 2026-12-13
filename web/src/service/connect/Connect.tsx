@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { clock } from '../../common/format';
-import { AGENT_LABEL_MAX, AGENT_TOKENS_MAX, messageOf, type Connection, type IssuedAgentToken, type ProjectDetail } from '../data/api';
+import { AGENT_LABEL_MAX, AGENT_TOKENS_MAX, ApiError, messageOf, type Connection, type IssuedAgentToken, type ProjectDetail } from '../data/api';
 import { useService } from '../data/context';
 import { useLoad } from '../data/useLoad';
 import { CodeBlock } from '../parts/Copy';
@@ -25,6 +25,8 @@ export function Connect({ project }: { project: ProjectDetail }) {
   const [checking, setChecking] = useState(false);
   const [connection, setConnection] = useState<Connection | null>(null);
   const [checkError, setCheckError] = useState('');
+  // 토큰을 폐기하면 서버는 이 토큰의 연결 확인에 늘 409 revoked를 준다. 그 뒤로는 저절로 다시 묻지 않는다.
+  const [revoked, setRevoked] = useState(false);
   const labelRef = useRef<HTMLInputElement>(null);
   const [joined] = useState(() => new URLSearchParams(window.location.search).has('joined'));
   useDocumentTitle(`에이전트 연결 · ${project.label}`);
@@ -53,6 +55,8 @@ export function Connect({ project }: { project: ProjectDetail }) {
     try {
       setIssued(await api.issueAgentToken(project.key, label));
       setConnection(null);
+      setRevoked(false);
+      setCheckError('');
     } catch (problem) {
       setIssueError(messageOf(problem));
     } finally {
@@ -69,6 +73,7 @@ export function Connect({ project }: { project: ProjectDetail }) {
       setConnection(await api.connection(project.key, issued.id));
     } catch (problem) {
       setCheckError(messageOf(problem));
+      if (isRevoked(problem)) setRevoked(true);
     } finally {
       setChecking(false);
     }
@@ -80,12 +85,17 @@ export function Connect({ project }: { project: ProjectDetail }) {
   }, [connection?.state, reloadPeople]);
 
   useEffect(() => {
-    if (!issued || connection?.state === 'connected') return;
+    if (!issued || revoked || connection?.state === 'connected') return;
     const timer = setInterval(() => {
-      api.connection(project.key, issued.id).then(setConnection, () => {});
+      // 잠깐의 실패는 다음 확인에서 풀리므로 넘긴다. 폐기(409)는 풀리지 않으니 알리고 멈춘다.
+      api.connection(project.key, issued.id).then(setConnection, (problem: unknown) => {
+        if (!isRevoked(problem)) return;
+        setCheckError(messageOf(problem));
+        setRevoked(true);
+      });
     }, 10_000);
     return () => clearInterval(timer);
-  }, [api, project.key, issued, connection?.state]);
+  }, [api, project.key, issued, revoked, connection?.state]);
 
   return (
     <main className="page connect">
@@ -232,4 +242,8 @@ export function Connect({ project }: { project: ProjectDetail }) {
       </div>
     </main>
   );
+}
+
+function isRevoked(problem: unknown): boolean {
+  return problem instanceof ApiError && problem.status === 409;
 }

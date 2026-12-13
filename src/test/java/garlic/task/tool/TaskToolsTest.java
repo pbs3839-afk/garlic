@@ -1,6 +1,10 @@
 package garlic.task.tool;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 
 import java.util.HashMap;
 import java.util.List;
@@ -14,6 +18,7 @@ import garlic.McpTestClient.ToolResult;
 import garlic.McpTestClient;
 import garlic.TestDb;
 import garlic.TestItems;
+import garlic.task.repository.TaskRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -24,6 +29,7 @@ import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT,
 		properties = "garlic.tokens=kim:test-token-kim:game|demo,lee:test-token-lee:game")
@@ -48,6 +54,9 @@ class TaskToolsTest {
 
 	@Autowired
 	private JdbcTemplate jdbc;
+
+	@MockitoSpyBean
+	private TaskRepository tasks;
 
 	private McpTestClient mcp;
 
@@ -182,6 +191,21 @@ class TaskToolsTest {
 	}
 
 	@Test
+	void 만료로_풀린_일에_기록하면_다시_가져오라고_알린다() throws Exception {
+		long released = task("game", "풀린 일", "lee");
+		this.jdbc.update("UPDATE tasks SET status='open', assignee=NULL, taken_at=NULL, taken_tool=NULL, updated_by='만료', "
+				+ "updated_at=updated_at+1 WHERE id=?", released);
+		Map<String, Object> arguments = new HashMap<>();
+		arguments.put("agent_role", "backend");
+		arguments.put("summary", "이어서 했다");
+		arguments.put("changed", "검색 주소");
+		arguments.put("task_id", released);
+		assertThat(this.mcp.callTool("game", LEE, this.lee, "log_work", arguments).text())
+			.startsWith("거절: 맡은 뒤 24시간 동안 작업 기록도 작업 중 표시도 없어서 서버가 맡음을 풀었다(#" + released + ").")
+			.contains("take_task로 다시 가져온 뒤");
+	}
+
+	@Test
 	void brief_맨_앞에_내가_맡은_일만_나온다() throws Exception {
 		long mine = task("game", "내 일", "lee");
 		this.jdbc.update("UPDATE tasks SET start_on = '2026-11-28' WHERE id = ?", mine);
@@ -271,6 +295,27 @@ class TaskToolsTest {
 		assertThat(this.jdbc.queryForList("SELECT status FROM tasks WHERE id IN (?, ?, ?)", String.class, frontend, noRole,
 				closed)).containsExactlyInAnyOrder("open", "open", "dropped");
 		assertThat(claim(LEE, this.lee, "feat/k6", "k6/a/b", backend).text()).contains("- 할 일: #" + backend);
+	}
+
+	@Test
+	void 같은_주인의_에이전트가_동시에_가져가면_늦은_쪽도_성공으로_답한다() throws Exception {
+		long backend = task("game", "동시에 가져갈 일", null);
+		// 이 도구가 읽은 뒤 쓰기 전에 같은 주인의 다른 호출이 먼저 가져간 것처럼 만든다.
+		doAnswer(call -> {
+			call.callRealMethod();
+			return call.callRealMethod();
+		}).when(this.tasks).take(eq("game"), eq(backend), eq("lee"), anyString(), anyLong(), anyLong());
+
+		ToolResult taken = take(LEE, this.lee, "backend", backend);
+
+		assertThat(taken.isError()).as(taken.text()).isFalse();
+		assertThat(taken.text()).startsWith("이미 내 주인(lee)이 맡은 일이다: 할 일(#" + backend + ")");
+		assertThat(this.jdbc.queryForMap("SELECT status, assignee FROM tasks WHERE id = ?", backend))
+			.containsEntry("status", "taken").containsEntry("assignee", "lee");
+		// 다른 시험의 "내가 맡은 일" 수에 끼지 않게 끝내 둔다.
+		long later = System.currentTimeMillis() + 10;
+		this.jdbc.update("UPDATE tasks SET status='done', closed_by='lee', closed_at=?, updated_by='lee', updated_at=? "
+				+ "WHERE id=?", later, later, backend);
 	}
 
 	@Test

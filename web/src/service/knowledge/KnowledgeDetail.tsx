@@ -1,10 +1,11 @@
 import { dateTime } from '../../common/format';
 import { Skeleton, type Labels } from '../../common/labels';
-import type { ItemDetail, ItemStatus, ProjectDetail } from '../data/api';
+import type { GuardKind, ItemDetail, ItemStatus, ProjectDetail } from '../data/api';
 import { Chip, Kind, Status } from '../parts/Chips';
 import { Callout, LoadError } from '../parts/Feedback';
 import { ItemHistory } from '../parts/History';
 import { Link, projectPath } from '../app/router';
+import { GuardField } from './GuardField';
 
 const STATUS_LABEL: Record<ItemStatus, string> = { valid: '따르는 중', review: '검토 중', retired: '폐기' };
 
@@ -17,9 +18,10 @@ interface KnowledgeDetailProps {
   canWrite: boolean;
   onBack: () => void;
   onRetire: (item: ItemDetail) => void;
+  onGuard: (item: ItemDetail, kind: GuardKind | null, check: string) => Promise<void>;
 }
 
-export function KnowledgeDetail({ project, labels, selected, detail, error, canWrite, onBack, onRetire }: KnowledgeDetailProps) {
+export function KnowledgeDetail({ project, labels, selected, detail, error, canWrite, onBack, onRetire, onGuard }: KnowledgeDetailProps) {
   return (
     <section className="sheet item-detail" aria-label="고른 항목">
       <button type="button" className="back-link narrow-only" onClick={onBack}>
@@ -73,6 +75,9 @@ export function KnowledgeDetail({ project, labels, selected, detail, error, canW
                   {detail.approvedBy} · {dateTime(detail.approvedAt)}
                 </dd>
               </>
+            )}
+            {detail.status === 'valid' && detail.approvedBy && (
+              <GuardField detail={detail} canChange={canWrite} onSave={(kind, check) => onGuard(detail, kind, check)} />
             )}
             {detail.replaces && (
               <>

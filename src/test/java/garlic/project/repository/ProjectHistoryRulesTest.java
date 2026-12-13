@@ -46,6 +46,24 @@ class ProjectHistoryRulesTest {
 	}
 
 	@Test
+	void 웹훅_비밀값은_앱_계정으로_바꾸고_이력에는_켬과_끔만_남는다() {
+		long now = System.currentTimeMillis();
+		newProject("hook", now);
+		String secret = "s".repeat(40);
+
+		this.edits.setWebhookSecret("hook", secret, "lead", now + 1);
+		assertThat(this.edits.webhookSecret("hook")).contains(secret);
+		this.edits.setWebhookSecret("hook", null, "lead", now + 2);
+		assertThat(this.edits.webhookSecret("hook")).isEmpty();
+
+		List<String> snapshots = this.jdbc.queryForList("SELECT CAST(snapshot AS CHAR) FROM project_history "
+				+ "WHERE project = 'hook' AND `key` = '#webhook' ORDER BY id", String.class);
+		assertThat(snapshots).hasSize(2).noneMatch(s -> s.contains(secret));
+		assertThatThrownBy(() -> this.edits.setWebhookSecret("hook", "짧다", "lead", now + 3))
+			.isInstanceOf(DataAccessException.class);
+	}
+
+	@Test
 	void 이름을_바꾸면_앞뒤_이름과_바꾼_사람이_기록에_남는다() {
 		newProject("ren1", 1000);
 		this.edits.rename("ren1", "새 이름", "boss", 2000);
@@ -79,14 +97,16 @@ class ProjectHistoryRulesTest {
 	@Test
 	void 역할과_종류를_넣거나_바꾸면_바뀐_뒤의_값이_기록에_남는다() {
 		newProject("set1", 1000);
-		this.edits.addRole("set1", new RoleDto("devops", "배포", false, true), "boss", 2000);
-		this.edits.changeRole("set1", new RoleDto("devops", "배포와 운영", false, false), "boss", 3000);
+		this.edits.addRole("set1", new RoleDto("devops", "배포", false, true, false), "boss", 2000);
+		this.edits.changeRole("set1", new RoleDto("devops", "배포와 운영", false, false, true), "boss", 3000);
 		this.edits.changeKind("set1", new KindDto("contract", "파트 간 약속", false, false, true), "boss", 4000);
 
 		assertThat(rows("set1", "role")).filteredOn(row -> "devops".equals(row.get("key")))
 			.extracting(row -> (String) row.get("snapshot"))
-			.satisfiesExactly(first -> assertThat(first).contains("\"label\": \"배포\"").contains("\"active\": 1"),
-					second -> assertThat(second).contains("\"label\": \"배포와 운영\"").contains("\"active\": 0"));
+			.satisfiesExactly(first -> assertThat(first).contains("\"label\": \"배포\"").contains("\"active\": 1")
+						.contains("\"suggest_skills\": 0"),
+					second -> assertThat(second).contains("\"label\": \"배포와 운영\"").contains("\"active\": 0")
+						.contains("\"suggest_skills\": 1"));
 		assertThat(rows("set1", "kind")).filteredOn(row -> "contract".equals(row.get("key")))
 			.extracting(row -> (String) row.get("snapshot"))
 			.satisfiesExactly(copied -> assertThat(copied).contains("\"needs_approval\": 1"),
@@ -97,7 +117,7 @@ class ProjectHistoryRulesTest {
 	void 없는_역할을_바꾸면_기록을_남기지_않는다() {
 		newProject("set2", 1000);
 		int before = rows("set2", "role").size();
-		this.edits.changeRole("set2", new RoleDto("ghost", "없음", false, true), "boss", 2000);
+		this.edits.changeRole("set2", new RoleDto("ghost", "없음", false, true, false), "boss", 2000);
 		assertThat(rows("set2", "role")).hasSize(before);
 	}
 

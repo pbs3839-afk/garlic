@@ -6,6 +6,7 @@
 //  2. 서버의 경로 확인 주소(POST /p/프로젝트 키/claims/check)에 경로와 브랜치를 보낸다.
 //  3. 남의 표시 안(taken)이면 수정을 막고 서버가 준 문장을 에이전트에게 전한다.
 //  4. 내 표시 안(mine)이면 통과한다. 만료 시각은 서버가 민다.
+//     서버가 더 밀 수 없어(만든 뒤 24시간 상한) 만료가 15분도 안 남았으면, 곧 끝난다고 세션마다 표시마다 한 번 알린다.
 //  5. 내 표시가 만료된 곳(mine_expired)이면 통과시키고 다시 등록하라고 알린다.
 //  6. 아무 표시도 없는 곳(free)이면 통과시키고, claim_area로 고칠 영역을 먼저 등록하라고 에이전트에게 알린다.
 //     등록을 건너뛴 작업은 팀 대시보드의 "지금 고치는 곳"에 나오지 않기 때문이다. 알림의 영역은 고친 파일이 든 폴더다.
@@ -23,7 +24,7 @@
 //
 // 자격은 좁은 것부터 쓴다.
 //  - 훅 전용 로그인(garlic:login 스킬, login.mjs)이 ~/.garlic/credentials.json에 둔 이 저장소의 항목이 있으면 그것을 쓴다.
-//    경로 확인만 되는 토큰(scope=claims)이다. 항목은 .mcp.json 주소의 받는 곳({origin}/p/{키}/mcp)으로 찾고, 그 origin으로만
+//    경로 확인과 바뀐 소식만 되는 토큰(scope=claims)이다. 항목은 .mcp.json 주소의 받는 곳({origin}/p/{키}/mcp)으로 찾고, 그 origin으로만
 //    보낸다. .mcp.json이 다른 서버로 바뀌면 그 서버의 항목이 없어서 아무것도 보내지 않는다. 로그인할 서버는 로그인 스크립트가
 //    GARLIC_SERVER나 사람이 넘긴 --server로 확인했다. 접근 토큰이 끝났거나 서버가 401을 주면 한 번 갱신하고 다시 보낸다.
 //    갱신이 거절되면(invalid_grant) 그 항목을 지우고 다시 로그인하라고 알린다. 자세한 것은 credentials.mjs에 있다.
@@ -60,6 +61,12 @@ const NOTICE_KEEP_MS = 24 * 60 * 60 * 1000;
 /** 서버가 free라고 답했다는 표시. decide가 알림으로 바꾼다. */
 const FREE = Symbol('free');
 
+/** 서버가 mine이라고 답했지만 표시가 곧 끝난다는 표시. decide가 알림으로 바꾼다. */
+const ENDING = Symbol('ending');
+
+/** 내 표시의 만료가 이만큼도 안 남았으면 곧 끝난다고 알린다. 훅이 수정마다 1시간씩 미니, 이보다 짧으면 더 밀 수 없는 때다. */
+export const ENDING_MS = 15 * 60 * 1000;
+
 /** 훅이 받은 값으로 무엇을 할지 정한다. 돌려주는 것은 Claude Code에 그대로 출력할 JSON이고, 통과면 null이다. */
 export async function decide(input, env = process.env, fetchFn = fetch) {
   const param = FILE_TOOLS[input?.tool_name];
@@ -82,7 +89,23 @@ export async function decide(input, env = process.env, fetchFn = fetch) {
     return warn(`작업 중 표시를 확인하지 못했다. ${missingLogin(url, env)}`);
   }
   const output = entry ? await byLogin(where, entry, body, env, fetchFn) : await byToken(url, env.GARLIC_TOKEN, body, env, fetchFn);
+  if (output?.[ENDING]) {
+    return endingClaim(output[ENDING], repo, input.session_id, env);
+  }
   return output === FREE ? outsideClaims(repo, input.session_id, env) : output;
+}
+
+/** 내 표시가 곧 끝날 때의 알림. 이 세션에서 이 표시를 이미 알렸으면 null. */
+function endingClaim({ id, minutes }, repo, session, env) {
+  if (!firstNotice(env, session, repo.root, `#ending/${id}`)) {
+    return null;
+  }
+  return {
+    hookSpecificOutput: {
+      hookEventName: 'PreToolUse',
+      additionalContext: `내 작업 중 표시(#${id})가 약 ${minutes}분 뒤 끝난다. 표시는 만든 뒤 24시간을 넘겨 늘어나지 않는다. 이 일을 마무리해 log_work로 남기거나, 끝난 뒤 claim_area로 다시 등록하고 이어서 한다. 수정은 막지 않았다.`,
+    },
+  };
 }
 
 /** 표시 밖(free)을 고칠 때의 알림. 이 세션에서 이 영역을 이미 알렸거나 최상위 파일이면 null. */
@@ -262,6 +285,13 @@ function verdict({ ok, status, answer: raw }) {
   if (answer.result === 'free') {
     return FREE;
   }
+  if (answer.result === 'mine') {
+    const left = Number(answer.claim?.expiresAt) - Date.now();
+    const id = Number(answer.claim?.id);
+    if (Number.isSafeInteger(id) && Number.isFinite(left) && left < ENDING_MS) {
+      return { [ENDING]: { id, minutes: Math.max(0, Math.ceil(left / 60_000)) } };
+    }
+  }
   return null;
 }
 
@@ -347,8 +377,10 @@ export function locate(file, cwd) {
     return null;
   }
   // 심볼릭 링크로 들어온 경로도 루트와 같은 모양이 되게 실제 경로로 바꾼 뒤 비교한다.
-  const real = path.join(fs.realpathSync(dir), path.relative(dir, absolute));
-  const relative = path.relative(fs.realpathSync(root), real);
+  // native는 대소문자를 가리지 않는 파일 시스템(macOS, 윈도우)에서 디스크에 적힌 대소문자로 돌려준다.
+  // JS 판은 받은 대소문자를 그대로 둬서 Src/a.ts가 src/a.ts의 표시를 비껴갈 수 있다.
+  const real = path.join(fs.realpathSync.native(dir), path.relative(dir, absolute));
+  const relative = path.relative(fs.realpathSync.native(root), real);
   if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) {
     return null;
   }

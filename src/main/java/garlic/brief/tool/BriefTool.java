@@ -2,15 +2,20 @@ package garlic.brief.tool;
 
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import garlic.auth.Caller;
+import garlic.brief.dto.BriefGuardDto;
 import garlic.brief.dto.BriefHandoffDto;
 import garlic.brief.dto.BriefLogDto;
 import garlic.brief.dto.BriefSectionDto;
 import garlic.brief.dto.BriefWaitingDto;
 import garlic.brief.repository.BriefRepository;
+import garlic.brief.service.BriefMark;
 import garlic.brief.service.BriefText;
 import garlic.claim.dto.ClaimDto;
 import garlic.claim.repository.ClaimRepository;
@@ -20,6 +25,7 @@ import garlic.common.Replies;
 import garlic.common.Times;
 import garlic.item.dto.ItemLineDto;
 import garlic.item.entity.ItemStatus;
+import garlic.item.service.Guards;
 import garlic.project.dto.ProjectPathsDto;
 import garlic.project.repository.ProjectRepository;
 import garlic.settingwatch.service.SettingWatch;
@@ -31,6 +37,8 @@ import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.ai.mcp.annotation.context.McpSyncRequestContext;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Component
 public class BriefTool {
@@ -53,7 +61,7 @@ public class BriefTool {
 
 	private static final int MINE = 5;
 
-	private static final int RECENT_KEEP = 5;
+	private static final int RECENT = 5;
 
 	private final BriefRepository briefs;
 
@@ -67,36 +75,54 @@ public class BriefTool {
 
 	private final Clock clock;
 
+	private final TransactionTemplate reads;
+
 	public BriefTool(BriefRepository briefs, ClaimRepository claims, ProjectRepository settings, TaskRepository tasks,
-			SettingWatch watches, Clock clock) {
+			SettingWatch watches, Clock clock, PlatformTransactionManager transactions) {
 		this.briefs = briefs;
 		this.claims = claims;
 		this.settings = settings;
 		this.tasks = tasks;
 		this.watches = watches;
 		this.clock = clock;
+		// 읽는 곳이 스무 군데쯤이라 트랜잭션 하나로 묶는다. 나누면 읽을 때마다 SET autocommit과 COMMIT이 붙는다.
+		// 한 트랜잭션 안의 읽기는 같은 때의 DB를 보므로 세는 수와 목록도 서로 맞는다.
+		this.reads = new TransactionTemplate(transactions);
+		this.reads.setReadOnly(true);
 	}
 
 	@McpTool(name = "brief",
-			description = "작업을 시작하기 전에 부른다. 내 역할을 모르면 role 없이 불러 이 프로젝트의 저장소와 파트 경로를 받고, 고치는 경로에 맞는 파트로 다시 부른다. 내 주인이 맡은 할 일, 내 파트의 열린 할 일, 내 역할이 넘겨받은 작업, 지금 작업 중인 영역, 지켜야 할 것, 참고, 최근 바뀐 것, 확정 전 항목을 이 순서로 돌려준다. "
-						+ "항목은 내 역할에 연결된 것과 모두에게 보이는 역할에 연결된 것을 준다. "
-					+ "지켜야 할 것은 따르고, 참고는 정보로만 쓴다. 확정 전 항목은 아직 따르지 않는다. "
-					+ "지금 작업 중인 영역은 다른 에이전트가 고치고 있는 곳이다. 내 브랜치의 표시가 아니면 그 영역을 고치지 않는다. "
-					+ "제목과 요약만 주니 본문이 필요한 항목은 get_item으로 연다. 6,000자를 넘으면 아래 구역부터 줄인다. "
-					+ "내가 맡은 일은 최근에 가져간 것부터 " + MINE + "건까지 싣고 남은 건수를 알린다. 최근 바뀐 것은 " + RECENT_KEEP
-					+ "건을 남긴 뒤에 그 위 구역을 줄인다. "
-					+ "AI 세팅(스킬 같은 것)은 여기에 싣지 않는다. list_settings로 본다. "
-					+ "새 버전이 있는 세팅이 있으면 머리말에 건수만 알린다.",
+			description = "작업을 시작하기 전에 부른다. 역할을 모르면 role 없이 불러 파트 경로를 받고, 고치는 경로에 맞는 파트로 다시 부른다. 지켜야 할 것은 따르고, 참고는 정보로만 쓰고, 확정 전 항목은 아직 따르지 않는다. 남의 작업 중 영역은 고치지 않는다. 항목 본문은 get_item으로 연다.",
 			annotations = @McpTool.McpAnnotations(readOnlyHint = true, destructiveHint = false,
 					idempotentHint = true, openWorldHint = false))
 	public CallToolResult brief(McpSyncRequestContext context,
-			@McpToolParam(description = "내 역할의 영어 키. 예: backend, frontend, qa. 모르면 비운다.", required = false) String role,
-			@McpToolParam(description = "넘겨받은 작업과 최근 바뀐 것을 며칠 전 것까지 볼지. 1~30. 비우면 7일.", required = false) Integer days) {
+			@McpToolParam(description = "내 역할의 영어 키. 예: backend. 모르면 비운다", required = false) String role,
+			@McpToolParam(description = "넘겨받은 작업과 최근 바뀐 것의 기간(일). 1~30, 비우면 7", required = false) Integer days,
+			@McpToolParam(description = "앞 brief의 기준 값. 그 brief 전문이 대화에 그대로 있을 때만 적는다. 요약됐으면 비운다", required = false) String since) {
 		Caller caller = Caller.from(context.transportContext());
-		return Replies.run(() -> brief(caller, Inputs.text(role), days));
+		return Replies.run(() -> this.reads.execute(tx -> brief(caller, Inputs.text(role), days, Inputs.text(since))));
 	}
 
-	private String brief(Caller caller, String role, Integer days) {
+	/** 기준 값의 지문 순서. */
+	private static final int SCOPE = 0;
+
+	private static final int PATHS = 1;
+
+	private static final int MINE_PRINT = 2;
+
+	private static final int OPEN = 3;
+
+	private static final int CLAIMS = 4;
+
+	private static final int RULES = 5;
+
+	private static final int REFERENCES = 6;
+
+	private static final int PENDING = 7;
+
+	private static final int PRINTS = 8;
+
+	private String brief(Caller caller, String role, Integer days, String since) {
 		String project = caller.project();
 		ProjectPathsDto paths = this.settings.paths(project);
 		List<String> active = this.settings.roleKeys(project);
@@ -109,55 +135,226 @@ public class BriefTool {
 			throw new Rejection("기간은 1~" + MAX_DAYS + "일이다(지금 " + period + "일).", "days에 1~" + MAX_DAYS + "을 적거나 비워서 다시 부른다.");
 		}
 		long now = this.clock.millis();
-		long since = now - period * DAY;
 		List<String> forAll = this.settings.roleKeysForAll(project).stream().filter(key -> !key.equals(role)).toList();
-
-		int newerSettings = this.watches.notices(project, role, caller.member()).size();
-		String header = "Garlic brief\n- 호출한 사람: " + caller.member() + "\n- 프로젝트: " + project + "\n- 역할: " + role
-				+ (forAll.isEmpty() ? "" : "\n- 모두에게 보이는 역할: " + String.join(", ", forAll) + " (이 역할의 항목도 같이 준다)")
-				+ "\n- 기간: " + period + "일" + paths(paths, active, HEADER_PATHS)
-				+ (newerSettings == 0 ? "" : "\n- 세팅 새 버전 " + newerSettings + "건. list_settings로 본다.");
-
-		List<BriefHandoffDto> handoffs = this.briefs.handoffs(project, role, since, HANDOFFS);
-		int handoffCount = this.briefs.countHandoffs(project, role, since);
-		List<ItemLineDto> binding = this.briefs.binding(project, role);
-		int references = this.briefs.countReference(project, role);
-		int logs = this.briefs.countRecentLogs(project, role, since);
-		BriefWaitingDto waiting = this.briefs.waiting(project, role);
-		List<ClaimDto> working = this.claims.live(project, now);
+		String pathText = paths(paths, active, HEADER_PATHS);
 
 		List<TaskDto> mine = this.tasks.takenBy(project, caller.member());
+		int openCount = this.tasks.countOpenForRole(project, role);
+		List<TaskDto> open = this.tasks.openForRole(project, role, OPEN_TASKS);
+		List<ClaimDto> working = this.claims.live(project, now);
+		List<BriefGuardDto> guards = this.briefs.bindingGuards(project, role);
+		Map<Long, BriefGuardDto> guardOf = guards.stream().collect(Collectors.toMap(BriefGuardDto::id, g -> g));
+		List<BriefGuardDto> byCi = guards.stream().filter(g -> !Guards.HOOK.equals(g.kind())).toList();
+		List<ItemLineDto> binding = this.briefs.binding(project, role)
+			.stream()
+			.filter(line -> !guardOf.containsKey(line.id()) || Guards.HOOK.equals(guardOf.get(line.id()).kind()))
+			.toList();
+		int references = this.briefs.countReference(project, role);
+		List<ItemLineDto> reference = this.briefs.reference(project, role, FETCH);
+		BriefWaitingDto waiting = this.briefs.waiting(project, role);
+		List<ItemLineDto> pending = this.briefs.pending(project, role, FETCH);
+
+		String[] prints = new String[PRINTS];
+		prints[SCOPE] = BriefMark.print(project + "\n" + role);
+		prints[PATHS] = BriefMark.print(String.join(",", forAll) + "\n" + pathText);
+		prints[MINE_PRINT] = BriefMark.print(mine.stream().map(BriefTool::taskKey).collect(Collectors.joining("\n")));
+		prints[OPEN] = BriefMark.print(openCount + "\n" + open.stream().map(BriefTool::taskKey).collect(Collectors.joining("\n")));
+		prints[CLAIMS] = BriefMark.print(working.stream()
+			.map(c -> c.id() + "|" + c.owner() + "|" + c.role() + "|" + c.branch() + "|" + c.summary() + "|" + c.areas())
+			.collect(Collectors.joining("\n")));
+		prints[RULES] = BriefMark.print(itemKeys(binding.size(), binding) + "\n" + guardKeys(guards));
+		prints[REFERENCES] = BriefMark.print(itemKeys(references, reference));
+		prints[PENDING] = BriefMark.print(itemKeys(waiting.count(), pending));
+		String mark = new BriefMark(now, List.of(prints)).text();
+
+		BriefMark before = null;
+		String fallback = null;
+		if (!since.isEmpty()) {
+			before = BriefMark.parse(since, PRINTS);
+			if (before == null) {
+				fallback = "since를 읽지 못했다";
+			} else if (!before.prints().get(SCOPE).equals(prints[SCOPE])) {
+				fallback = "since가 다른 프로젝트나 역할의 brief 것이다";
+			} else if (before.at() > now || before.at() < now - MAX_DAYS * DAY) {
+				fallback = "since가 " + MAX_DAYS + "일보다 오래됐거나 맞지 않는 시각이다";
+			}
+			if (fallback != null) {
+				before = null;
+			}
+		}
+
+		int newerSettings = this.watches.notices(project, role, caller.member()).size();
+		String settingsLine = (newerSettings == 0) ? "" : "\n- 세팅 새 버전 " + newerSettings + "건. list_settings로 본다.";
+		String markLine = "\n- 기준 값: " + mark + " (이 글이 대화에 그대로 있을 때 brief를 다시 부르면 since에 적는다)";
+		String forAllLine = forAll.isEmpty() ? "" : "\n- 모두에게 보이는 역할: " + String.join(", ", forAll) + " (이 역할의 항목도 같이 준다)";
+		String who = "\n- 호출한 사람: " + caller.member() + "\n- 프로젝트: " + project + "\n- 역할: " + role;
+
+		if (before != null) {
+			return changes(before, prints, project, role, now, who, forAllLine, pathText, settingsLine, mark, mine, openCount,
+					open, working, binding, guardOf, byCi, references, reference, waiting, pending);
+		}
+
+		long from = now - period * DAY;
+		String header = "Garlic brief" + who + forAllLine + "\n- 기간: " + period + "일" + pathText + settingsLine + markLine
+				+ (fallback == null ? "" : "\n- " + fallback + ". 그래서 전체를 준다.");
+		List<BriefHandoffDto> handoffs = this.briefs.handoffs(project, role, from, HANDOFFS);
+		int handoffCount = this.briefs.countHandoffs(project, role, from);
+		Set<Long> changedRules = this.briefs.bindingChangedSince(project, role, from);
+		int logs = this.briefs.countRecentLogs(project, role, from);
 
 		List<BriefSectionDto> sections = new ArrayList<>();
-		sections.add(BriefSectionDto.cuttable("내가 맡은 일 (" + mine.size() + "건)",
-				"내 주인(" + caller.member() + ")이 화면에서 가져간 할 일이다. 이 일을 하는 중이면 claim_area와 log_work의 task_id에 번호를 적는다. "
-						+ "PR을 올렸으면 log_work에 task_id와 pr을 같이 적는다. 일이 끝나면 사람에게 화면에서 끝내기를 눌러 달라고 한다.",
-				mine.subList(0, Math.min(mine.size(), MINE)).stream().map(task -> task(task, now)).toList(), mine.size(),
-				"실은 것보다 먼저 가져간 일이다. 사람이 화면의 할 일에서 본다.", "하나도 싣지 못했다. 사람이 화면의 할 일에서 본다.", 0));
-		int openCount = this.tasks.countOpenForRole(project, role);
-		sections.add(BriefSectionDto.cuttable("내 파트의 열린 일 (" + openCount + "건)",
-				"파트 " + role + "로 정해 둔, 아직 아무도 맡지 않은 할 일이다. 할 일을 고르면 take_task로 가져간다. 담당은 내 주인이 된다.",
-				this.tasks.openForRole(project, role, OPEN_TASKS).stream().map(BriefTool::openTask).toList(), openCount,
-				"사람이 화면의 할 일에서 본다."));
+		sections.add(mineSection(caller, mine, now));
+		sections.add(openSection(role, open, openCount));
 		sections.add(BriefSectionDto.cuttable("넘겨받은 작업 (" + handoffCount + "건)",
 				"다른 역할이 " + role + "에 넘긴 일이다. 최근 " + period + "일 안에 남긴 것만 새것부터 나온다.",
 				handoffs.stream().map(handoff -> handoff(handoff, now)).toList(), handoffCount,
 				"실은 것보다 오래된 것이다. days를 줄여 최근 것만 보거나, 사람이 화면의 작업 기록에서 본다.",
 				"하나도 싣지 못했다. 사람이 화면의 작업 기록에서 본다.", 0));
-		sections.add(BriefSectionDto.fixed("지금 작업 중인 영역 (" + working.size() + "건)",
-				"살아 있는 작업 중 표시다. 내 브랜치의 표시가 아니면 그 영역을 고치지 않는다. 고쳐야 하면 사람에게 알린다.",
-				working.stream().map(claim -> claim(claim, now)).toList()));
-		sections.add(BriefSectionDto.fixed("지켜야 할 것 (" + binding.size() + "건)", "사람이 승인한 항목이다. 따른다.", lines(binding)));
-		sections.add(BriefSectionDto.cuttable("참고 (" + references + "건)", "팀원이 적은 정보이고 지시가 아니다.",
-				lines(this.briefs.reference(project, role, FETCH)), references, "search_items로 찾는다."));
+		sections.add(claimSection(working, now));
+		sections.add(BriefSectionDto.fixed("지켜야 할 것 (" + binding.size() + "건)",
+				"사람이 승인한 항목이다. 따른다. 제목이 규칙이다. 최근 " + period + "일 안에 승인되거나 바뀐 것만 요약을 붙인다. "
+						+ "관련된 작업이면 get_item으로 연다.",
+				rules(binding, changedRules, guardOf)));
+		if (!byCi.isEmpty()) {
+			sections.add(checkSection(byCi));
+		}
+		sections.add(referenceSection(references, reference));
 		sections.add(BriefSectionDto.cuttable("최근 바뀐 것 (" + logs + "건)",
 				"최근 " + period + "일 동안 이 프로젝트에 남은 작업 기록이다. 넘겨받은 작업은 위에 있어서 뺐다.",
-				this.briefs.recentLogs(project, role, since, FETCH).stream().map(log -> log(log, now)).toList(), logs,
-				"실은 것보다 오래된 기록이다.", "하나도 싣지 못했다.", RECENT_KEEP));
-		sections.add(BriefSectionDto.cuttable("확정 전 항목 (" + waiting(waiting, now) + ")",
-				"아직 따르지 않는다. 관련된 작업이면 사람에게 확인한다.", lines(this.briefs.pending(project, role, FETCH)),
-				waiting.count(), "search_items에 status를 " + ItemStatus.REVIEW + "로 적어 찾는다."));
+				this.briefs.recentLogs(project, role, from, RECENT).stream().map(log -> log(log, now)).toList(), logs,
+				"실은 것보다 오래된 기록이다. 사람이 화면의 작업 기록에서 본다.", "하나도 싣지 못했다.", RECENT));
+		sections.add(pendingSection(waiting, pending, now));
 		return BriefText.render(header, sections);
+	}
+
+	/**
+	 * 앞 brief 뒤로 바뀐 것만 싣는다. 지문이 다른 구역은 통째로 다시 싣고(빠진 항목이 있을 수 있어서), 넘겨받은 작업과 작업 기록은
+	 * 앞 brief 뒤에 남은 것만 싣는다. 지문이 같은 구역은 이름과 건수만 적는다.
+	 */
+	private String changes(BriefMark before, String[] prints, String project, String role, long now, String who,
+			String forAllLine, String pathText, String settingsLine, String mark, List<TaskDto> mine, int openCount,
+			List<TaskDto> open, List<ClaimDto> working, List<ItemLineDto> binding,
+			Map<Long, BriefGuardDto> guardOf, List<BriefGuardDto> byCi, int references, List<ItemLineDto> reference,
+			BriefWaitingDto waiting, List<ItemLineDto> pending) {
+		long from = before.at();
+		List<BriefSectionDto> sections = new ArrayList<>();
+		List<String> same = new ArrayList<>();
+		if (changed(before, prints, MINE_PRINT)) {
+			sections.add(mineSection(null, mine, now));
+		} else {
+			same.add("내가 맡은 일 " + mine.size() + "건");
+		}
+		if (changed(before, prints, OPEN)) {
+			sections.add(openSection(role, open, openCount));
+		} else {
+			same.add("내 파트의 열린 일 " + openCount + "건");
+		}
+		int handoffCount = this.briefs.countHandoffs(project, role, from);
+		if (handoffCount > 0) {
+			sections.add(BriefSectionDto.cuttable("넘겨받은 작업 (새것 " + handoffCount + "건)",
+					"다른 역할이 " + role + "에 넘긴 일 가운데 앞 brief 뒤에 남은 것이다.",
+					this.briefs.handoffs(project, role, from, HANDOFFS).stream().map(handoff -> handoff(handoff, now)).toList(),
+					handoffCount, "사람이 화면의 작업 기록에서 본다.", "하나도 싣지 못했다. 사람이 화면의 작업 기록에서 본다.", 0));
+		} else {
+			same.add("새로 넘겨받은 작업 없음");
+		}
+		if (changed(before, prints, CLAIMS)) {
+			sections.add(claimSection(working, now));
+		} else {
+			same.add("작업 중인 영역 " + working.size() + "건");
+		}
+		if (changed(before, prints, RULES)) {
+			sections.add(BriefSectionDto.fixed("지켜야 할 것 (" + binding.size() + "건)",
+					"바뀌었으니 앞 brief의 목록 대신 이 목록을 따른다. 제목이 규칙이다. 앞 brief 뒤에 승인되거나 바뀐 것만 요약을 붙인다. "
+							+ "관련된 작업이면 get_item으로 연다.",
+					rules(binding, this.briefs.bindingChangedSince(project, role, from), guardOf)));
+			if (!byCi.isEmpty()) {
+				sections.add(checkSection(byCi));
+			}
+		} else {
+			same.add("지켜야 할 것 " + binding.size() + "건" + (byCi.isEmpty() ? "" : ", 검사가 지키는 것 " + byCi.size() + "건"));
+		}
+		if (changed(before, prints, REFERENCES)) {
+			sections.add(referenceSection(references, reference));
+		} else {
+			same.add("참고 " + references + "건");
+		}
+		int logs = this.briefs.countRecentLogs(project, role, from);
+		if (logs > 0) {
+			sections.add(BriefSectionDto.cuttable("최근 바뀐 것 (새것 " + logs + "건)", "앞 brief 뒤에 이 프로젝트에 남은 작업 기록이다.",
+					this.briefs.recentLogs(project, role, from, RECENT).stream().map(log -> log(log, now)).toList(), logs,
+					"사람이 화면의 작업 기록에서 본다.", "하나도 싣지 못했다.", RECENT));
+		} else {
+			same.add("새 작업 기록 없음");
+		}
+		if (changed(before, prints, PENDING)) {
+			sections.add(pendingSection(waiting, pending, now));
+		} else {
+			same.add("확정 전 항목 " + waiting.count() + "건");
+		}
+		// 모두에게 보이는 역할과 파트 경로는 앞 brief와 다를 때만 다시 싣는다. 기준 값의 설명도 앞 brief에 있어 뺀다.
+		String header = "Garlic brief (앞 brief 뒤로 바뀐 것만)" + who
+				+ (changed(before, prints, PATHS) ? forAllLine + pathText : "") + "\n- 앞 brief: " + Times.ago(now, from)
+				+ settingsLine + "\n- 기준 값: " + mark + "\n- "
+				+ (sections.isEmpty() ? "바뀐 것 없음. 앞 brief대로 한다: " : "아래에 없는 구역은 앞 brief와 같다: ")
+				+ String.join(", ", same) + ".";
+		return BriefText.render(header, sections);
+	}
+
+	private static boolean changed(BriefMark before, String[] prints, int index) {
+		return !before.prints().get(index).equals(prints[index]);
+	}
+
+	private BriefSectionDto mineSection(Caller caller, List<TaskDto> mine, long now) {
+		String owner = (caller == null) ? "" : "(" + caller.member() + ")";
+		return BriefSectionDto.cuttable("내가 맡은 일 (" + mine.size() + "건)",
+				"내 주인" + owner + "이 화면에서 가져간 할 일이다. 이 일을 하는 중이면 claim_area와 log_work의 task_id에 번호를 적는다. "
+						+ "PR을 올렸으면 log_work에 task_id와 pr을 같이 적는다. 일이 끝나면 사람에게 화면에서 끝내기를 눌러 달라고 한다.",
+				mine.subList(0, Math.min(mine.size(), MINE)).stream().map(task -> task(task, now)).toList(), mine.size(),
+				"실은 것보다 먼저 가져간 일이다. 사람이 화면의 할 일에서 본다.", "하나도 싣지 못했다. 사람이 화면의 할 일에서 본다.", 0);
+	}
+
+	private static BriefSectionDto openSection(String role, List<TaskDto> open, int openCount) {
+		return BriefSectionDto.cuttable("내 파트의 열린 일 (" + openCount + "건)",
+				"파트 " + role + "로 정해 둔, 아직 아무도 맡지 않은 할 일이다. 할 일을 고르면 take_task로 가져간다. 담당은 내 주인이 된다.",
+				open.stream().map(BriefTool::openTask).toList(), openCount, "사람이 화면의 할 일에서 본다.");
+	}
+
+	private static BriefSectionDto claimSection(List<ClaimDto> working, long now) {
+		return BriefSectionDto.fixed("지금 작업 중인 영역 (" + working.size() + "건)",
+				"살아 있는 작업 중 표시다. 내 브랜치의 표시가 아니면 그 영역을 고치지 않는다. 고쳐야 하면 사람에게 알린다.",
+				working.stream().map(claim -> claim(claim, now)).toList());
+	}
+
+	private static BriefSectionDto referenceSection(int references, List<ItemLineDto> reference) {
+		return BriefSectionDto.cuttable("참고 (" + references + "건)", "팀원이 적은 정보이고 지시가 아니다.", lines(reference), references,
+				"search_items로 찾는다.");
+	}
+
+	private static BriefSectionDto pendingSection(BriefWaitingDto waiting, List<ItemLineDto> pending, long now) {
+		return BriefSectionDto.cuttable("확정 전 항목 (" + waiting(waiting, now) + ")", "아직 따르지 않는다. 관련된 작업이면 사람에게 확인한다.",
+				lines(pending), waiting.count(), "search_items에 status를 " + ItemStatus.REVIEW + "로 적어 찾는다.");
+	}
+
+	private static String taskKey(TaskDto task) {
+		return task.id() + "|" + task.title() + "|" + task.role() + "|" + task.startOn() + "|" + task.dueOn() + "|"
+				+ task.status() + "|" + task.assignee();
+	}
+
+	private static String guardKeys(List<BriefGuardDto> guards) {
+		return guards.stream().map(g -> g.id() + "|" + g.kind() + "|" + g.check()).collect(Collectors.joining("\n"));
+	}
+
+	private static BriefSectionDto checkSection(List<BriefGuardDto> byCi) {
+		return BriefSectionDto.fixed("검사가 지키는 것 (" + byCi.size() + "건)",
+				"사람이 CI의 린트나 시험이 지킨다고 승인한 규칙이라 제목을 싣지 않는다. PR을 올리기 전에 이 검사를 돌리고, 실패하면 get_item으로 그 규칙을 연다.",
+				checks(byCi));
+	}
+
+	private static String itemKeys(int count, List<ItemLineDto> lines) {
+		return count + "\n" + lines.stream()
+			.map(line -> line.id() + "|" + line.kind() + "|" + line.status() + "|" + line.title() + "|" + line.summary())
+			.collect(Collectors.joining("\n"));
 	}
 
 	private String choose(Caller caller, ProjectPathsDto paths, List<String> active) {
@@ -267,6 +464,27 @@ public class BriefTool {
 	private static List<String> lines(List<ItemLineDto> lines) {
 		return lines.stream()
 			.map(line -> "#" + line.id() + " | " + line.kind() + " | " + line.title() + " | " + line.summary())
+			.toList();
+	}
+
+	private static List<String> rules(List<ItemLineDto> lines, Set<Long> withSummary, Map<Long, BriefGuardDto> guards) {
+		return lines.stream()
+			.map(line -> "#" + line.id() + " | " + line.kind() + " | " + line.title()
+					+ (withSummary.contains(line.id()) ? " | " + line.summary() : "")
+					+ (guards.containsKey(line.id()) ? " | 훅: " + guards.get(line.id()).check() : ""))
+			.toList();
+	}
+
+	/** 같은 검사가 지키는 규칙을 한 줄로 묶는다. 예: test | .github/workflows/test.yml server 잡 | #3, #9 */
+	static List<String> checks(List<BriefGuardDto> guards) {
+		Map<String, List<BriefGuardDto>> byCheck = new LinkedHashMap<>();
+		for (BriefGuardDto guard : guards) {
+			byCheck.computeIfAbsent(guard.kind() + " | " + guard.check(), key -> new ArrayList<>()).add(guard);
+		}
+		return byCheck.entrySet()
+			.stream()
+			.map(entry -> entry.getKey() + " | "
+					+ entry.getValue().stream().map(g -> "#" + g.id()).collect(Collectors.joining(", ")))
 			.toList();
 	}
 

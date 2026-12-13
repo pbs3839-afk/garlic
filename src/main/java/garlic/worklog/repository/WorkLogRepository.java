@@ -38,7 +38,7 @@ public class WorkLogRepository {
 	public long insert(NewLogDto log) {
 		long id = this.logs.saveAndFlush(new WorkLogEntity(log)).id();
 		for (Long itemId : log.itemIds()) {
-			this.entities.persist(new WorkLogItemEntity(id, itemId, log.project()));
+			this.entities.persist(new WorkLogItemEntity(id, itemId, log.project(), log.slipIds().contains(itemId)));
 		}
 		this.entities.flush();
 		return id;
@@ -89,6 +89,49 @@ public class WorkLogRepository {
 	@Transactional(readOnly = true)
 	public long countCreatedSince(String project, long since) {
 		return this.logs.countByProjectAndCreatedAtGreaterThanEqual(project, since);
+	}
+
+	/** 규칙마다 since 뒤에 지적받은 작업 기록의 수. */
+	@Transactional(readOnly = true)
+	public java.util.Map<Long, Integer> slipCounts(String project, List<Long> itemIds, long since) {
+		java.util.Map<Long, Integer> counts = new java.util.LinkedHashMap<>();
+		if (itemIds.isEmpty()) {
+			return counts;
+		}
+		List<?> rows = this.entities
+			.createNativeQuery("SELECT w.item_id, count(*) FROM work_log_items w JOIN work_logs l ON l.id = w.log_id "
+					+ "WHERE w.project = :project AND w.slip = 1 AND w.item_id IN (:ids) AND l.created_at >= :since "
+					+ "GROUP BY w.item_id ORDER BY w.item_id")
+			.setParameter("project", project)
+			.setParameter("ids", itemIds)
+			.setParameter("since", since)
+			.getResultList();
+		for (Object one : rows) {
+			Object[] row = (Object[]) one;
+			counts.put(((Number) row[0]).longValue(), ((Number) row[1]).intValue());
+		}
+		return counts;
+	}
+
+	/** since 뒤에 least번 넘게 지적받은, 지금 따르는 중인 지켜야 할 것. 많이 지적된 것부터. */
+	@Transactional(readOnly = true)
+	public List<garlic.worklog.dto.SlippedRuleDto> slippedRules(String project, long since, int least) {
+		List<?> rows = this.entities
+			.createNativeQuery("SELECT i.id, i.title, i.guard_kind, i.guard_check, count(*) AS slips FROM work_log_items w "
+					+ "JOIN work_logs l ON l.id = w.log_id JOIN items i ON i.id = w.item_id AND i.project = w.project "
+					+ "WHERE w.project = :project AND w.slip = 1 AND l.created_at >= :since AND i.status = '" + garlic.item.entity.ItemStatus.VALID + "' "
+					+ "AND i.approved_by IS NOT NULL GROUP BY i.id, i.title, i.guard_kind, i.guard_check "
+					+ "HAVING count(*) >= :least ORDER BY slips DESC, i.id")
+			.setParameter("project", project)
+			.setParameter("since", since)
+			.setParameter("least", least)
+			.getResultList();
+		return rows.stream().map(one -> {
+			Object[] r = (Object[]) one;
+			garlic.item.dto.GuardDto guard = (r[2] == null) ? null : new garlic.item.dto.GuardDto((String) r[2], (String) r[3]);
+			return new garlic.worklog.dto.SlippedRuleDto(((Number) r[0]).longValue(), (String) r[1], guard,
+					((Number) r[4]).intValue());
+		}).toList();
 	}
 
 }

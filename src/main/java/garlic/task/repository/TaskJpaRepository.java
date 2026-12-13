@@ -75,6 +75,20 @@ interface TaskJpaRepository extends JpaRepository<TaskEntity, Long> {
 			""")
 	List<Object[]> findTakenWithPrs(@Param("project") String project);
 
+	// 신호가 끊긴 맡은 일: cutoff 전에 가져갔고, 그 뒤로 그 일에 남은 기록도 살아 있던 작업 중 표시도 없다.
+	// 담당자가 PR을 적은 일은 리뷰와 머지를 기다리는 중이라 넣지 않는다. 표시가 살아 있던 끝은 만료 시각과 푼 시각 가운데
+	// 이른 쪽이다(만료된 표시는 나중에 쓸어 갈 때 released_at이 찍혀서 그 값만 보면 늦게 잡힌다).
+	@Query(nativeQuery = true, value = """
+			SELECT t.project, t.id, t.updated_at FROM tasks t
+			WHERE t.status = 'taken' AND t.taken_at < :cutoff
+			AND NOT EXISTS (SELECT 1 FROM work_logs l WHERE l.project = t.project AND l.task_id = t.id
+				AND (l.created_at >= :cutoff OR (l.pr IS NOT NULL AND l.author = t.assignee)))
+			AND NOT EXISTS (SELECT 1 FROM work_claims c WHERE c.project = t.project AND c.task_id = t.id
+				AND LEAST(c.expires_at, COALESCE(c.released_at, c.expires_at)) >= :cutoff)
+			ORDER BY t.project, t.id
+			""")
+	List<Object[]> findStaleTaken(@Param("cutoff") long cutoff);
+
 	@Query(nativeQuery = true, value = """
 			SELECT c.id, c.task_id, c.author, c.agent_role, c.tool, c.branch, c.expires_at FROM work_claims c
 			WHERE c.project = :project AND c.task_id IS NOT NULL AND c.status = 'active' AND c.expires_at > :now
