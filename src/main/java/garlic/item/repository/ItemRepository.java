@@ -2,6 +2,7 @@ package garlic.item.repository;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -278,14 +279,42 @@ public class ItemRepository {
 			.toList();
 	}
 
+	/** 승인 대기 항목 전부, 오래된 것부터. 역할도 한 번에 읽는다(항목마다 읽지 않는다). */
 	@Transactional(readOnly = true)
-	public List<Long> waitingIds(String project) {
-		return this.entities
-			.createQuery("select i.id from ItemEntity i where i.project = :project and i.status = '" + ItemStatus.REVIEW
-					+ "' "
-					+ "order by i.createdAt, i.id", Long.class)
+	public List<ItemDto> waiting(String project) {
+		List<ItemEntity> rows = this.entities
+			.createQuery("select i from ItemEntity i where i.project = :project and i.status = '" + ItemStatus.REVIEW
+					+ "' order by i.createdAt, i.id", ItemEntity.class)
 			.setParameter("project", project)
 			.getResultList();
+		Map<Long, List<String>> roles = rolesOf(rows);
+		return rows.stream().map(row -> row.toItem(roles.getOrDefault(row.id(), List.of()))).toList();
+	}
+
+	/** 번호로 여러 항목을 한 번에 읽는다. 역할은 싣지 않는다. 이 프로젝트에 없는 번호는 빠진다. */
+	@Transactional(readOnly = true)
+	public Map<Long, ItemDto> withoutRoles(String project, Collection<Long> ids) {
+		if (ids.isEmpty()) {
+			return Map.of();
+		}
+		Map<Long, ItemDto> found = new HashMap<>();
+		this.entities
+			.createQuery("select i from ItemEntity i where i.project = :project and i.id in :ids", ItemEntity.class)
+			.setParameter("project", project)
+			.setParameter("ids", ids)
+			.getResultList()
+			.forEach(row -> found.put(row.id(), row.toItem(List.of())));
+		return found;
+	}
+
+	private Map<Long, List<String>> rolesOf(List<ItemEntity> rows) {
+		Map<Long, List<String>> roles = new HashMap<>();
+		if (!rows.isEmpty()) {
+			for (ItemRoleEntity link : this.items.findRolesOf(rows.stream().map(ItemEntity::id).toList())) {
+				roles.computeIfAbsent(link.itemId(), id -> new ArrayList<>()).add(link.role());
+			}
+		}
+		return roles;
 	}
 
 	@Transactional(readOnly = true)
@@ -391,12 +420,7 @@ public class ItemRepository {
 		}
 		int total = count.getSingleResult().intValue();
 		List<ItemEntity> rows = page.setFirstResult(offset).setMaxResults(limit).getResultList();
-		Map<Long, List<String>> roles = new HashMap<>();
-		if (!rows.isEmpty()) {
-			for (ItemRoleEntity link : this.items.findRolesOf(rows.stream().map(ItemEntity::id).toList())) {
-				roles.computeIfAbsent(link.itemId(), id -> new ArrayList<>()).add(link.role());
-			}
-		}
+		Map<Long, List<String>> roles = rolesOf(rows);
 		return new ItemPageDto(total, rows.stream().map(row -> row.toRow(roles.getOrDefault(row.id(), List.of()))).toList());
 	}
 

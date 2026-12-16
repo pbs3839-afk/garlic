@@ -3,6 +3,9 @@ package garlic.item.service;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 import garlic.common.ApiError;
 import garlic.common.Inputs;
@@ -25,6 +28,7 @@ import garlic.project.repository.ProjectRepository;
 import garlic.settingchoice.dto.SettingRules;
 import garlic.settingchoice.dto.SettingUseRequest;
 import garlic.settingchoice.service.SettingChoiceService;
+import garlic.skillsuggest.dto.RecommendationView;
 import garlic.skillsuggest.repository.SkillSuggestRepository;
 
 import org.springframework.dao.DuplicateKeyException;
@@ -62,11 +66,19 @@ public class ApprovalService {
 		this.clock = clock;
 	}
 
+	/** 승인 대기 목록. 항목 수와 상관없이 같은 수의 쿼리로 읽는다(항목, 역할, 바꾸려는 항목, 세팅 여부, 추천 출처). */
 	public ReviewListResponse reviews(SignedIn me, String project) {
 		this.people.requireSeat(project, me);
+		List<ItemDto> rows = this.items.waiting(project);
+		List<Long> ids = rows.stream().map(ItemDto::id).toList();
+		Map<Long, ItemDto> replaced = this.items.withoutRoles(project,
+				rows.stream().map(ItemDto::replaces).filter(Objects::nonNull).distinct().toList());
+		Set<Long> settings = this.choices.settingIds(project, ids);
+		Map<Long, RecommendationView> recommended = this.recommendations.recommendations(project, ids);
 		List<ReviewItemResponse> waiting = new ArrayList<>();
-		for (long id : this.items.waitingIds(project)) {
-			this.items.find(project, id).map(item -> view(project, item)).ifPresent(waiting::add);
+		for (ItemDto item : rows) {
+			ItemDto old = (item.replaces() == null) ? null : replaced.get(item.replaces());
+			waiting.add(view(item, old, settings.contains(item.id()), recommended.get(item.id())));
 		}
 		Long oldest = waiting.isEmpty() ? null : waiting.get(0).createdAt();
 		return new ReviewListResponse(new ReviewWaitingResponse(waiting.size(), oldest), waiting);
@@ -165,16 +177,17 @@ public class ApprovalService {
 	}
 
 	private ReviewItemResponse view(String project, ItemDto item) {
-		ReviewReplacesResponse replaces = null;
-		if (item.replaces() != null) {
-			replaces = this.items.find(project, item.replaces())
-				.map(old -> new ReviewReplacesResponse(old.id(), old.title(), old.summary(), old.status(), old.approvedBy()))
-				.orElse(null);
-		}
+		ItemDto old = (item.replaces() == null) ? null : this.items.find(project, item.replaces()).orElse(null);
+		return view(item, old, this.choices.isSetting(project, item.id()),
+				this.recommendations.recommendation(project, item.id()).orElse(null));
+	}
+
+	private static ReviewItemResponse view(ItemDto item, ItemDto old, boolean setting, RecommendationView recommendation) {
+		ReviewReplacesResponse replaces = (old == null) ? null
+				: new ReviewReplacesResponse(old.id(), old.title(), old.summary(), old.status(), old.approvedBy());
 		return new ReviewItemResponse(item.id(), item.kind(), item.title(), item.summary(), item.body(), item.reason(),
-				item.roles(), item.author(), item.via(), item.createdAt(), item.updatedAt(), replaces,
-				this.choices.isSetting(project, item.id()), this.recommendations.recommendation(project, item.id()).orElse(null),
-				item.guard());
+				item.roles(), item.author(), item.via(), item.createdAt(), item.updatedAt(), replaces, setting,
+				recommendation, item.guard());
 	}
 
 	/** 추천으로 올라온 세팅은 사람이 쓰임을 고르지 않았으면 선택 세팅으로 둔다(설계 결정 4). */

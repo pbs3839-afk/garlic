@@ -1,7 +1,10 @@
 package garlic.skillsuggest.repository;
 
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -97,6 +100,23 @@ public class SkillSuggestRepository {
 	public void saveRecommendation(SettingRecommendationEntity recommendation) {
 		this.entities.persist(recommendation);
 		this.entities.flush();
+	}
+
+	/** 주어진 항목 번호마다 추천 출처. 추천으로 올라오지 않은 항목은 빠진다. */
+	@Transactional(readOnly = true)
+	public Map<Long, RecommendationView> recommendations(String project, Collection<Long> itemIds) {
+		if (itemIds.isEmpty()) {
+			return Map.of();
+		}
+		Map<Long, RecommendationView> found = new HashMap<>();
+		this.entities
+			.createQuery("select r from SettingRecommendationEntity r where r.project = :project and r.itemId in :ids",
+					SettingRecommendationEntity.class)
+			.setParameter("project", project)
+			.setParameter("ids", itemIds)
+			.getResultList()
+			.forEach(row -> found.put(row.itemId(), row.toView()));
+		return found;
 	}
 
 	@Transactional(readOnly = true)

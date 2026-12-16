@@ -74,6 +74,10 @@ public class SettingRecommendationEntity {
 		this.createdAt = createdAt;
 	}
 
+	public long itemId() {
+		return this.itemId;
+	}
+
 	public String project() {
 		return this.project;
 	}
