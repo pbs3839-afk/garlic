@@ -22,12 +22,13 @@ public class TaskEntity {
 	@Column(nullable = false, updatable = false)
 	private String project;
 
-	@Column(nullable = false)
+	@Column(nullable = false, updatable = false)
 	private String title;
 
-	@Column(nullable = false)
+	@Column(nullable = false, updatable = false)
 	private String body;
 
+	@Column(updatable = false)
 	private String role;
 
 	@Column(name = "start_on")

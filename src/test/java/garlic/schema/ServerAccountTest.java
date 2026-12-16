@@ -157,6 +157,12 @@ class ServerAccountTest {
 		assertThat(errorCode("UPDATE members SET token_hash = REPEAT('a', 64) WHERE project = 'rules'")).isEqualTo(1143);
 		assertThat(errorCode("UPDATE user_google_accounts SET google_sub = 'test-sub-moved'")).isEqualTo(1142);
 		assertThat(errorCode("UPDATE users SET google_sub = 'test-sub-moved'")).isEqualTo(1054);
+		assertThat(errorCode("UPDATE tasks SET title = 'x' WHERE project = 'rules'")).isEqualTo(1143);
+		assertThat(errorCode("UPDATE tasks SET body = 'x' WHERE project = 'rules'")).isEqualTo(1143);
+		assertThat(errorCode("UPDATE tasks SET role = 'x' WHERE project = 'rules'")).isEqualTo(1143);
+		assertThat(errorCode("UPDATE work_claims SET summary = 'x' WHERE project = 'rules'")).isEqualTo(1143);
+		assertThat(errorCode("UPDATE work_claims SET agent_role = 'x' WHERE project = 'rules'")).isEqualTo(1143);
+		assertThat(errorCode("UPDATE work_claims SET tool = 'x' WHERE project = 'rules'")).isEqualTo(1143);
 		assertThat(errorCode("UPDATE items SET summary = '고친 요약', updated_at = updated_at + 1, updated_by = 'lee', "
 				+ "updated_via = 'human' WHERE id = " + item)).isNull();
 		assertThat(errorCode("INSERT INTO item_history(item_id, `change`, changed_by, via, snapshot, changed_at) "

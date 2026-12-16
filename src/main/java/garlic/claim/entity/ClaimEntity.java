@@ -21,15 +21,16 @@ public class ClaimEntity {
 	@Column(nullable = false, updatable = false)
 	private String author;
 
-	@Column(name = "agent_role", nullable = false)
+	@Column(name = "agent_role", nullable = false, updatable = false)
 	private String agentRole;
 
+	@Column(updatable = false)
 	private String tool;
 
 	@Column(nullable = false, updatable = false)
 	private String branch;
 
-	@Column(nullable = false)
+	@Column(nullable = false, updatable = false)
 	private String summary;
 
 	@Column(name = "task_id")
