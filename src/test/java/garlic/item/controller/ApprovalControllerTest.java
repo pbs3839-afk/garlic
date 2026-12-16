@@ -151,6 +151,28 @@ class ApprovalControllerTest {
 	}
 
 	@Test
+	void 같은_항목을_이미_대신하는_유효_항목이_있으면_제목_충돌이_아니라_그_번호를_알린다() throws Exception {
+		TestTeam team = TestTeam.make(this.port, "review12");
+		long old = add(team.han(), "review12", "term", "쿠폰은 주문당 한 장");
+		long now = System.currentTimeMillis();
+		// 승인이 필요 없는 종류로 에이전트가 바로 넣은 유효 항목이 옛 항목을 대신한다. 옛 항목은 아직 유효하다.
+		this.jdbc.update("INSERT INTO items(project,title,kind,status,summary,body,reason,author,via,created_at,"
+				+ "updated_at,updated_by,updated_via,replaces) VALUES ('review12','쿠폰은 주문당 세 장까지','term','valid',"
+				+ "'요약','','이유','kim','agent',?,?,'kim','agent',?)", now, now, old);
+		long existing = this.jdbc.queryForObject(
+				"SELECT id FROM items WHERE project = 'review12' AND title = '쿠폰은 주문당 세 장까지'", Long.class);
+		long proposal = proposal("review12", "쿠폰은 주문당 두 장까지", old);
+
+		HttpResponse<String> response = team.han().post(item("review12", proposal) + "/approve",
+				at(read(team.han(), "review12", proposal)));
+		assertThat(error(response, 409)).isEqualTo("replaced_already");
+		assertThat(new Browser(this.port).json(response).get("message").asString()).contains("#" + existing);
+		assertThat(this.jdbc.queryForObject("SELECT status FROM items WHERE id = ?", String.class, proposal))
+			.isEqualTo("review");
+		assertThat(this.jdbc.queryForObject("SELECT status FROM items WHERE id = ?", String.class, old)).isEqualTo("valid");
+	}
+
+	@Test
 	void 제목이_같은_유효_항목이_있으면_승인하지_못한다() throws Exception {
 		TestTeam team = TestTeam.make(this.port, "review9");
 		long now = System.currentTimeMillis();
