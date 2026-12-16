@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -76,7 +77,7 @@ class ServerDatabaseTest {
 					"0029 0029_setting_watches.sql", "0030 0030_task_start_on.sql", "0031 0031_project_paths.sql",
 					"0032 0032_setting_choices.sql", "0033 0033_skill_suggest.sql", "0034 0034_item_guards.sql",
 					"0035 0035_rule_slips.sql", "0036 0036_github_webhook.sql",
-					"R R_app_grants.sql");
+					"0037 0037_daily_limit_indexes.sql", "R R_app_grants.sql");
 		assertThat(this.jdbc.queryForObject("SELECT count(*) FROM information_schema.tables "
 				+ "WHERE table_schema = database() AND table_name <> 'flyway_schema_history'", Long.class))
 			.isEqualTo(28);
@@ -193,6 +194,20 @@ class ServerDatabaseTest {
 				title, status, author, via, approvedBy, (approvedBy != null) ? now : null, now, now, author, via,
 				replaces);
 		return this.jdbc.queryForObject("SELECT id FROM items WHERE title=?", Long.class, title);
+	}
+
+	@Test
+	void 하루_한도를_세는_쿼리는_프로젝트와_만든_때_인덱스를_쓸_수_있다() {
+		Map<String, String> counts = Map.of(
+				"SELECT count(*) FROM items WHERE project = 'game' AND created_at >= 1", "idx_items_created",
+				"SELECT count(*) FROM tasks WHERE project = 'game' AND created_at >= 1", "idx_tasks_created",
+				"SELECT count(*) FROM work_claims WHERE project = 'game' AND created_at >= 1", "idx_claims_created",
+				"SELECT count(*) FROM work_logs WHERE project = 'game' AND created_at >= 1", "idx_logs_created",
+				"SELECT count(*) FROM users WHERE created_at >= 1", "idx_users_created");
+		counts.forEach((sql, index) -> assertThat(
+				String.valueOf(this.jdbc.queryForMap("EXPLAIN " + sql).get("possible_keys")))
+			.as(sql)
+			.contains(index));
 	}
 
 	@Test
