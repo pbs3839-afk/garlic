@@ -31,7 +31,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = { "garlic.login.fake=true",
-		"garlic.auth.limit.max-failures=0", "garlic.tokens=kim:test-token-kim:w1|w2|w3|w4|w5|w6|w7|w8|w9" })
+		"garlic.auth.limit.max-failures=0", "garlic.tokens=kim:test-token-kim:w1|w2|w3|w4|w5|w6|w7|w8|w9|w10" })
 class SettingWatchTest {
 
 	private static final String KIM = "test-token-kim";
@@ -134,6 +134,34 @@ class SettingWatchTest {
 		assertThat(this.jdbc.queryForObject("SELECT outcome FROM setting_watches WHERE item_id=?", String.class, second))
 			.isEqualTo(WatchOutcome.PENDING);
 		assertThat(list("w4", session, "backend")).doesNotContain("새 버전 있음");
+	}
+
+	@Test
+	void 토큰이_거절되면_실패로_적지_않고_나머지는_묻지_않으며_토큰을_고치면_바로_다시_묻는다() throws Exception {
+		String session = project("w10");
+		long first = setting("w10", session, "앞 스킬", "출처: https://github.com/acme/auth-one\n버전: 0.1.0");
+		long second = setting("w10", session, "뒤 스킬", "출처: https://github.com/acme/auth-two\n버전: 0.1.0");
+		TestItems.approve(this.jdbc, first, "lead");
+		TestItems.approve(this.jdbc, second, "lead");
+		AtomicInteger calls = new AtomicInteger();
+
+		this.watch.refresh((owner, repo) -> {
+			calls.incrementAndGet();
+			throw new GithubFailure(401);
+		});
+
+		assertThat(calls.get()).isEqualTo(1);
+		for (long id : new long[] { first, second }) {
+			assertThat(this.jdbc.queryForObject("SELECT outcome FROM setting_watches WHERE item_id=?", String.class, id))
+				.isEqualTo(WatchOutcome.PENDING);
+		}
+
+		CountingLookup fixed = newer("acme", "auth-one");
+		fixed.releases.put("acme\nauth-two", new RemoteRelease("v0.7.0", NOTES));
+		this.watch.refresh(fixed);
+		assertThat(fixed.askedFor("acme", "auth-one")).isEqualTo(1);
+		assertThat(this.jdbc.queryForObject("SELECT outcome FROM setting_watches WHERE item_id=?", String.class, first))
+			.isEqualTo(WatchOutcome.NEWER);
 	}
 
 	@Test
