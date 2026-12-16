@@ -5,7 +5,6 @@ import java.util.Optional;
 
 import garlic.agentlogin.dto.AgentLoginRowDto;
 import garlic.agentlogin.dto.HeldAgentLoginDto;
-import garlic.agentlogin.dto.LiveAgentLoginDto;
 import garlic.agentlogin.dto.RotatedAgentLoginDto;
 import garlic.agentlogin.entity.AgentLoginEntity;
 
@@ -27,13 +26,6 @@ public class AgentLoginRepository {
 
 	private static long number(Object value) {
 		return ((Number) value).longValue();
-	}
-
-	@Transactional(readOnly = true)
-	public Optional<LiveAgentLoginDto> findByAccess(String accessHash, long now) {
-		return this.logins.findLiveByAccess(accessHash, now).stream().findFirst()
-			.map(r -> new LiveAgentLoginDto(number(r[0]), (String) r[1], number(r[2]), (String) r[3], (String) r[4], (String) r[5],
-					longOrNull(r[6])));
 	}
 
 	@Transactional

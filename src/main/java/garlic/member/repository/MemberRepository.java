@@ -4,7 +4,6 @@ import java.util.List;
 import java.util.Optional;
 
 import garlic.member.dto.AgentTokenDto;
-import garlic.member.dto.TokenHolderDto;
 import garlic.member.entity.MemberEntity;
 
 import org.springframework.stereotype.Repository;
@@ -17,11 +16,6 @@ public class MemberRepository {
 
 	MemberRepository(MemberJpaRepository members) {
 		this.members = members;
-	}
-
-	@Transactional(readOnly = true)
-	public Optional<TokenHolderDto> findLiveAgent(String project, String tokenHash) {
-		return this.members.findLiveAgent(project, tokenHash).map(MemberEntity::toHolder);
 	}
 
 	@Transactional(readOnly = true)

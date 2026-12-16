@@ -83,16 +83,16 @@ k6가 있어야 한다(https://grafana.com/docs/k6/latest/set-up/install-k6/). �
 - 400명에서는 처리량이 오히려 줄고(초당 134요청) 모든 호출의 p95가 3~9초다. `claims/check`의 p95가 훅의 3초 기다림을 넘어서, 파일을 고칠 때 확인하지 못했다는 경고가 자주 나온다.
 - 무너지는 곳은 CPU다. 200명부터 서버와 MySQL이 CPU 두 개를 다 썼다(5초마다 잰 값에서 서버 70~110%, MySQL 100~120%, 합쳐 200%). 서버의 일하는 스레드는 400명에서 Tomcat 한도인 200개에 닿았다. 서버 메모리(RSS)는 400명 뒤 680MB까지 올랐고, MySQL은 256MB 안팎이었다. 메모리가 2GB인 t3.small에서는 둘을 더해 1GB에 가깝다.
 - 0.05초를 넘는 SQL은 없었다(MySQL 느린 쿼리 기록). 쿼리 하나가 느린 것이 아니라 수가 많다. 세션 하나가 SQL 문장을 481개 보낸다. `brief` 한 번이 127개, `claims/check` 한 번이 31개, `search_items` 한 번이 25개다. `claims/check`의 31개 가운데 실제 조회와 갱신은 5개이고, 나머지는 작은 트랜잭션마다 붙는 `SET SESSION TRANSACTION READ ONLY/READ WRITE`, `SET autocommit`, `COMMIT`이다. 요청 하나를 트랜잭션 여러 개로 나누어 처리하기 때문이다. JDBC 주소에 `useLocalSessionState=true`를 붙여 봤지만 문장 수는 그대로였다.
-  - 고친 뒤(이 결과 다음): 토큰 확인은 토큰 찾기와 프로젝트 열림 확인을 트랜잭션 하나로 하고, 쓴 때(`last_used_at`)는 1분이 지났을 때만 적는다. `claims/check`, `brief`, `search_items`는 각각 트랜잭션 하나로 돈다. 읽기 전용을 DB에 알리지 않게 했다(`application.properties`의 `readOnlyPropagatesToServer=false`). 격리 수준(REPEATABLE READ)과 잠금은 그대로다. `RequestStatementsTest`가 MySQL 일반 기록으로 센 문장 수는 아래와 같다. 시험 DB는 항목이 거의 없어서 `brief`는 위의 127개와 바로 견줄 수 없다. 남은 것은 트랜잭션마다 붙는 `SET autocommit=0`, `COMMIT`, `SET autocommit=1`이다.
+  - 고친 뒤(이 결과 다음): 토큰 확인은 토큰 찾기와 프로젝트 열림 확인을 트랜잭션 하나로 하고, 쓴 때(`last_used_at`)는 1분이 지났을 때만 적는다. `claims/check`, `brief`, `search_items`는 각각 트랜잭션 하나로 돈다. 읽기 전용을 DB에 알리지 않게 했다(`application.properties`의 `readOnlyPropagatesToServer=false`). 격리 수준(REPEATABLE READ)과 잠금은 그대로다. `RequestStatementsTest`가 MySQL 일반 기록으로 센 문장 수는 아래와 같다. 시험 DB는 항목이 거의 없어서 `brief`는 위의 127개와 바로 견줄 수 없다. 토큰 확인은 그 뒤 한 번 더 줄였다. 트랜잭션을 열지 않고 토큰과 프로젝트 열림을 SQL 문장 하나로 읽는다(`TokenRegistry`). 남은 것은 요청 본체의 트랜잭션에 붙는 `SET autocommit=0`, `COMMIT`, `SET autocommit=1`이다.
 
-    | 요청 | 고치기 전 | 고친 뒤 |
-    | --- | --- | --- |
-    | `claims/check`(남의 표시 없음) | 28 | 10 |
-    | `claims/check`(남의 표시 안) | 23 | 10 |
-    | `claims/check`(내 표시 안) | 23 | 10 |
-    | `claims/check`(내 표시를 늘림) | 27 | 12 |
-    | `brief` | 132 | 29 |
-    | `search_items` | 22 | 9 |
+    | 요청 | 고치기 전 | 고친 뒤 | 토큰 확인을 문장 하나로 |
+    | --- | --- | --- | --- |
+    | `claims/check`(남의 표시 없음) | 28 | 10 | 6 |
+    | `claims/check`(남의 표시 안) | 23 | 10 | 6 |
+    | `claims/check`(내 표시 안) | 23 | 10 | 6 |
+    | `claims/check`(내 표시를 늘림) | 27 | 12 | 8 |
+    | `brief` | 132 | 29 | 26 |
+    | `search_items` | 22 | 9 | 5 |
 
 `load` 프로필(10 → 30 → 50명, 5분)은 모든 선을 넘지 않았다. 요청 8,144개 가운데 실패 0, `brief` p95 73ms, `claims/check` p95 17ms였다. `spike`(10초 만에 5 → 150명)도 `brief` p95 0.76초, `claims/check` p95 0.11초로 선 안이었고, 요청 11,360개 가운데 6개가 실패했다(아래 교착).
 
