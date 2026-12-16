@@ -61,11 +61,14 @@ public class TokenFilter extends OncePerRequestFilter {
 
 	private final Clock clock;
 
+	private final RequestLimit limit;
+
 	private final TransactionTemplate reads;
 
 	public TokenFilter(TokenRegistry tokens, TokenAttempts attempts, SharedSources shared, MemberRepository members,
 			AgentLoginRepository agentLogins, ProjectRepository projects, LoginSettings settings, Clock clock,
-			PlatformTransactionManager transactions) {
+			PlatformTransactionManager transactions, RequestLimit limit) {
+		this.limit = limit;
 		this.tokens = tokens;
 		this.attempts = attempts;
 		this.shared = shared;
@@ -165,6 +168,9 @@ public class TokenFilter extends OncePerRequestFilter {
 		if (closed(request, response, project, lookup.open())) {
 			return;
 		}
+		if (tooMany(request, response, "member:" + member.get().id())) {
+			return;
+		}
 		request.setAttribute(Caller.KEY, new Caller(member.get().name(), project));
 		touch(member.get());
 		chain.doFilter(request, response);
@@ -178,6 +184,19 @@ public class TokenFilter extends OncePerRequestFilter {
 		refused(request, "project_closed");
 		reject(response, HttpServletResponse.SC_NOT_FOUND, "not_found", "프로젝트 '" + project
 				+ "'를 찾지 못했어요. 닫혔거나 없는 프로젝트예요. 주소의 키를 확인하거나 프로젝트 주인에게 물어 주세요.");
+		return true;
+	}
+
+	/** 토큰 하나의 분당 요청 수 한도(RequestLimit)를 넘었으면 429로 거절한다. */
+	private boolean tooMany(HttpServletRequest request, HttpServletResponse response, String token) throws IOException {
+		long wait = this.limit.take(token);
+		if (wait == 0) {
+			return false;
+		}
+		// 거절마다 로그를 남기지 않는다. 폭주하는 에이전트 하나가 로그를 채울 수 있다.
+		response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(wait));
+		reject(response, 429, "too_many_requests", "이 토큰으로 1분에 보낼 수 있는 요청 수(" + this.limit.perMinute() + "번)를 넘었어요. "
+				+ wait + "초 뒤에 다시 보내 주세요. 같은 호출을 되풀이하고 있지 않은지 봐 주세요.");
 		return true;
 	}
 
@@ -218,6 +237,9 @@ public class TokenFilter extends OncePerRequestFilter {
 			return;
 		}
 		if (closed(request, response, project, lookup.open())) {
+			return;
+		}
+		if (tooMany(request, response, "login:" + live.get().id())) {
 			return;
 		}
 		request.setAttribute(Caller.KEY, new Caller(live.get().name(), project));
