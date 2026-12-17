@@ -11,7 +11,8 @@
     "dev:mock": "vite --mode mock",
     "build": "tsc --noEmit && vite build",
     "build:preview": "tsc --noEmit && vite build --mode site",
-    "test": "vitest run"
+    "test": "vitest run",
+    "lint": "oxlint --deny-warnings src vite.config.ts"
   },
   "dependencies": {
     "motion": "14.14.0",
@@ -28,6 +29,7 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
     "jsdom": "31.0.1",
+    "oxlint": "1.98.0",
     "typescript": "7.0.2",
     "vite": "8.3.8",
     "vitest": "5.1.2"

@@ -156,18 +156,18 @@ function SettingList({ project }: { project: ProjectDetail }) {
   const forAll = new Set(project.roles.filter((r) => r.forAll).map((r) => r.key));
   const shown = valid.filter((x) => role === '' || x.roles.includes(role) || x.roles.some((r) => forAll.has(r)));
   const optionOf = new Map((choices?.options ?? []).map((o) => [o.itemId, o]));
-  const useOf = (x: ItemRow): SettingUse => {
+  const settingUseOf = (x: ItemRow): SettingUse => {
     const option = optionOf.get(x.id);
     return option ? { mode: option.mode, groupId: option.groupId } : { mode: 'required', groupId: null };
   };
-  const required = shown.filter((x) => useOf(x).mode === 'required');
-  const optional = shown.filter((x) => useOf(x).mode === 'optional');
+  const required = shown.filter((x) => settingUseOf(x).mode === 'required');
+  const optional = shown.filter((x) => settingUseOf(x).mode === 'optional');
   const mine = new Set(choices?.mine ?? []);
   const canManage = choices?.canManage ?? false;
   const groups = choices?.groups ?? [];
   const sections = [
-    ...groups.map((g) => ({ group: g as SettingGroup | null, items: optional.filter((x) => useOf(x).groupId === g.id) })),
-    { group: null, items: optional.filter((x) => useOf(x).groupId === null) },
+    ...groups.map((g) => ({ group: g as SettingGroup | null, items: optional.filter((x) => settingUseOf(x).groupId === g.id) })),
+    { group: null, items: optional.filter((x) => settingUseOf(x).groupId === null) },
   ].filter((section) => section.items.length > 0);
 
   function card(x: ItemRow, extra: ReactNode) {
@@ -206,7 +206,7 @@ function SettingList({ project }: { project: ProjectDetail }) {
             <summary>필수·선택 바꾸기</summary>
             <SettingUseField
               groups={groups}
-              value={useOf(x)}
+              value={settingUseOf(x)}
               busy={busy === x.id}
               onChange={(use) => void change(x.id, () => api.setSettingUse(project.key, x.id, use))}
             />
