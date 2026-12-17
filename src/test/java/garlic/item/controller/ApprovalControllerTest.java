@@ -7,6 +7,11 @@ import java.net.http.HttpResponse;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import garlic.TestDb;
 import garlic.TestTeam;
@@ -27,6 +32,7 @@ import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT,
 		properties = { "garlic.login.fake=true", "garlic.auth.limit.max-failures=0" })
@@ -48,6 +54,9 @@ class ApprovalControllerTest {
 
 	@Autowired
 	private ApprovalService approvals;
+
+	@Autowired
+	private TransactionTemplate transaction;
 
 	@Test
 	void 팀원도_검토_대기를_읽고_대체_제안은_옛_항목을_같이_받으며_답은_승인자와_같다() throws Exception {
@@ -148,6 +157,47 @@ class ApprovalControllerTest {
 			.isEqualTo("replaced_already");
 		assertThat(this.jdbc.queryForObject("SELECT status FROM items WHERE id = ?", String.class, second))
 			.isEqualTo("review");
+	}
+
+	@Test
+	void 프로젝트_잠금을_기다리는_동안_승인자에서_빠지면_승인도_반려도_고치기도_못_한다() throws Exception {
+		TestTeam team = TestTeam.make(this.port, "review11");
+		long id = add(team.kim(), "review11", "rule", "배포는 화요일에 한다");
+		Map<String, Object> stamp = at(read(team.han(), "review11", id));
+		for (String action : List.of("approve", "reject", "edit")) {
+			this.jdbc.update("UPDATE project_people SET role = 'approver' WHERE project = 'review11' AND name = 'han'");
+			CountDownLatch locked = new CountDownLatch(1);
+			CountDownLatch go = new CountDownLatch(1);
+			ExecutorService pool = Executors.newFixedThreadPool(2);
+			try {
+				// 주인이 역할을 바꿀 때처럼 프로젝트 줄을 잡고, 한이 요청을 보낸 뒤에 한을 팀원으로 바꾼다.
+				Future<?> demoting = pool.submit(() -> this.transaction.executeWithoutResult(tx -> {
+					this.people.lockProject("review11");
+					locked.countDown();
+					await(go);
+					this.jdbc.update("UPDATE project_people SET role = 'member' WHERE project = 'review11' AND name = 'han'");
+				}));
+				assertThat(locked.await(30, TimeUnit.SECONDS)).isTrue();
+				Future<HttpResponse<String>> acting = pool.submit(() -> switch (action) {
+					case "approve" -> team.han().post(item("review11", id) + "/approve", stamp);
+					case "reject" -> team.han().post(item("review11", id) + "/reject", stamp);
+					default -> team.han().patch(item("review11", id),
+							edit("배포는 수요일에 한다", "s", List.of("common"), (long) stamp.get("updatedAt")));
+				});
+
+				Thread.sleep(500);
+				assertThat(acting.isDone()).as(action + "은 잠금을 기다린다").isFalse();
+				go.countDown();
+				demoting.get(30, TimeUnit.SECONDS);
+				assertThat(error(acting.get(30, TimeUnit.SECONDS), 403)).as(action).isEqualTo("approver_only");
+			}
+			finally {
+				go.countDown();
+				pool.shutdownNow();
+			}
+		}
+		assertThat(this.jdbc.queryForObject("SELECT status FROM items WHERE id = ?", String.class, id)).isEqualTo("review");
+		assertThat(history(id)).containsExactly("create");
 	}
 
 	@Test
@@ -257,6 +307,15 @@ class ApprovalControllerTest {
 		assertThat(this.jdbc.queryForObject("SELECT status FROM items WHERE id = ?", String.class, id)).isEqualTo("review");
 		assertThat(this.jdbc.queryForObject("SELECT status FROM items WHERE id = ?", String.class, elsewhere))
 			.isEqualTo("review");
+	}
+
+	private static void await(CountDownLatch latch) {
+		try {
+			latch.await(30, TimeUnit.SECONDS);
+		}
+		catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		}
 	}
 
 	private long add(Browser author, String key, String kind, String title) throws Exception {
