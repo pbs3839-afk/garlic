@@ -1,5 +1,5 @@
 import { useService } from '../../data/context';
-import { Link, projectPath } from '../router';
+import { Link, PATH, projectPath } from '../router';
 import { Menu } from './Menu';
 
 export function ProjectSwitcher({ current }: { current?: string }) {
@@ -48,10 +48,10 @@ export function ProjectSwitcher({ current }: { current?: string }) {
             );
           })}
           <div className="menu-foot">
-            <Link to="/projects" onClick={close}>
+            <Link to={PATH.PROJECTS} onClick={close}>
               모든 프로젝트
             </Link>
-            <Link to="/new" onClick={close}>
+            <Link to={PATH.NEW} onClick={close}>
               새 프로젝트
             </Link>
           </div>

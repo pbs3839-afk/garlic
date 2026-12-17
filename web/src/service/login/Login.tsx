@@ -8,7 +8,7 @@ import { Callout, ErrorText } from '../parts/Feedback';
 import { Icon } from '../parts/Icon';
 import { PageTitle, useDocumentTitle } from '../parts/Page';
 import { Notes, Undecided } from '../parts/Undecided';
-import { landingFor, Link, navigate, withNext } from '../app/router';
+import { landingFor, Link, navigate, PATH, withNext } from '../app/router';
 
 export function Login({ next, refused = false }: { next: string | null; refused?: boolean }) {
   const { api, setAccount } = useService();
@@ -25,10 +25,10 @@ export function Login({ next, refused = false }: { next: string | null; refused?
         if (found) setRefusal(found.message);
       })
       .catch((problem: unknown) => setError(messageOf(problem)));
-    navigate(withNext('/login', next), { replace: true });
+    navigate(withNext(PATH.LOGIN, next), { replace: true });
   }, [api, refused, next]);
 
-  const back = next ?? '/login';
+  const back = next ?? PATH.LOGIN;
   const fakeSignIn = (api as Partial<ServiceMock>).fakeSignIn;
 
   async function click(event: MouseEvent<HTMLAnchorElement>) {
@@ -49,7 +49,7 @@ export function Login({ next, refused = false }: { next: string | null; refused?
   return (
     <AuthLayout step={2}>
       <div className="auth-card">
-        <Link to={withNext('/start', next)} className="back-link">
+        <Link to={withNext(PATH.START, next)} className="back-link">
           ← 다시 고르기
         </Link>
         <PageTitle sub="구글 계정으로 들어가요.">로그인</PageTitle>
@@ -58,7 +58,7 @@ export function Login({ next, refused = false }: { next: string | null; refused?
             <b>들어올 수 없어요.</b> {refusal}
           </Callout>
         )}
-        {next === '/invite' && (
+        {next === PATH.INVITE && (
           <Callout tone="warn" role="note">
             초대를 받으려면 초대받은 메일의 구글 계정으로 로그인해 주세요.
           </Callout>
@@ -87,7 +87,7 @@ export function Login({ next, refused = false }: { next: string | null; refused?
           <li>구글 계정이 있으면 누구나 들어와요. 처음 들어오면 계정과 개인 공간이 생겨요.</li>
           <li>사람은 토큰을 붙여 넣지 않아요. 토큰은 에이전트에게만 줘요.</li>
           <li>
-            무엇을 어떻게 두는지는 <Link to="/privacy">개인정보처리방침</Link>에 있어요.
+            무엇을 어떻게 두는지는 <Link to={PATH.PRIVACY}>개인정보처리방침</Link>에 있어요.
           </li>
         </ul>
         <Notes>

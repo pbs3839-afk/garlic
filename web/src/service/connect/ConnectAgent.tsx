@@ -9,7 +9,7 @@ import { AuthLayout } from '../app/layout/AuthLayout';
 import { Callout, ErrorText, LoadError } from '../parts/Feedback';
 import { PageTitle, useDocumentTitle } from '../parts/Page';
 import { useArmed } from '../parts/useArmed';
-import { Link, projectPath } from '../app/router';
+import { Link, PATH, projectPath } from '../app/router';
 
 // 에이전트 로그인의 동의 화면(/connect-agent?request=값). 설계는 docs/agent-login.md의 "흐름"과 "동의 화면".
 // 에이전트가 /oauth/authorize를 열면 서버가 요청을 10분 두고 이 화면으로 보낸다. 로그인하지 않았으면 ServiceApp이 로그인으로 먼저 보낸다.
@@ -25,7 +25,7 @@ function Closed({ title, message, home }: { title: string; message: string; home
       <LoadError message={message} />
       {home && (
         <p>
-          <Link to="/projects">내 프로젝트로</Link>
+          <Link to={PATH.PROJECTS}>내 프로젝트로</Link>
         </p>
       )}
     </>

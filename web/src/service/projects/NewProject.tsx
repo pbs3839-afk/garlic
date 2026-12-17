@@ -9,7 +9,7 @@ import { ErrorText, LoadError } from '../parts/Feedback';
 import { PageTitle, useDocumentTitle } from '../parts/Page';
 import { useMissing } from '../parts/NotOnServer';
 import { Notes, Undecided } from '../parts/Undecided';
-import { Link, navigate, projectPath } from '../app/router';
+import { Link, navigate, PATH, projectPath } from '../app/router';
 
 export function keyFromName(name: string): string {
   return name
@@ -100,7 +100,7 @@ export function NewProject({ space }: { space: string | null }) {
     >
       <form className="auth-card" onSubmit={submit} noValidate>
         {hasProjects && (
-          <Link to="/projects" className="back-link">
+          <Link to={PATH.PROJECTS} className="back-link">
             ← 프로젝트 고르기
           </Link>
         )}

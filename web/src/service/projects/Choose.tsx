@@ -2,7 +2,7 @@ import { AuthLayout } from '../app/layout/AuthLayout';
 import { Icon } from '../parts/Icon';
 import { PageTitle, useDocumentTitle } from '../parts/Page';
 import { Notes, Undecided } from '../parts/Undecided';
-import { Link, withNext } from '../app/router';
+import { Link, PATH, withNext } from '../app/router';
 
 /** 개인과 회사 고르기. 이 화면의 일은 둘 가운데 하나를 누르는 것이다. 회사는 준비 중이라 누를 수 없다. */
 export function Choose({ next }: { next: string | null }) {
@@ -13,7 +13,7 @@ export function Choose({ next }: { next: string | null }) {
         <PageTitle sub="고르면 그 방식으로 로그인해요. 처음이면 계정이 만들어져요.">어떻게 쓰나요?</PageTitle>
         <ul className="who">
           <li>
-            <Link className="who-choice" to={withNext('/login', next)}>
+            <Link className="who-choice" to={withNext(PATH.LOGIN, next)}>
               <span className="who-icon" aria-hidden="true">
                 <Icon name="users" size={24} />
               </span>
