@@ -10,6 +10,7 @@ import garlic.item.dto.ItemCreateResponse;
 import garlic.item.dto.ItemDetailResponse;
 import garlic.item.dto.ItemListResponse;
 import garlic.item.dto.ItemRetireRequest;
+import garlic.item.dto.UnusedRuleDto;
 import garlic.item.service.ItemService;
 import garlic.login.dto.SignedIn;
 import garlic.worklog.dto.SlippedRuleDto;
@@ -47,6 +48,12 @@ public class ItemController {
 	@GetMapping("/slipped")
 	public List<SlippedRuleDto> slipped(@RequestAttribute(SignedIn.KEY) SignedIn me, @PathVariable String key) {
 		return this.service.slipped(me, key);
+	}
+
+	// 검사가 지키지 않는 글 규칙 가운데 60일 동안 작업 기록에 한 번도 적히지 않은 것을 준다. 지울지 묻는 데 쓴다.
+	@GetMapping("/unused")
+	public List<UnusedRuleDto> unused(@RequestAttribute(SignedIn.KEY) SignedIn me, @PathVariable String key) {
+		return this.service.unused(me, key);
 	}
 
 	// 항목 하나를 본문까지 준다.
