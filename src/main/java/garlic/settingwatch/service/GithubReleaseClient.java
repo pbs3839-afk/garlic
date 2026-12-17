@@ -28,13 +28,21 @@ public class GithubReleaseClient implements ReleaseLookup {
 		this.github = new GithubApi(apiBase, token, AGENT);
 	}
 
+	/**
+	 * 저장소의 최신 버전. 정식 릴리스가 있으면 그것을, 없으면 태그 가운데 가장 높은 정식 버전(정식이 없으면 가장 높은 프리릴리스)을 준다.
+	 *
+	 * @throws GithubFailure 저장소나 태그가 없거나 GitHub가 거절했을 때
+	 * @throws garlic.common.github.GithubRateLimit 사용 한도에 걸렸을 때
+	 */
 	@Override
 	public RemoteRelease latest(String owner, String repo) {
+		// 먼저 releases/latest를 묻는다
 		String root = "/repos/" + encode(owner) + "/" + encode(repo);
 		Optional<String> release = this.github.get(root + "/releases/latest");
 		if (release.isPresent()) {
 			return fromRelease(owner, repo, release.get());
 		}
+		// 릴리스가 없는 저장소는 태그에서 고른다
 		String tags = this.github.get(root + "/tags?per_page=100").orElseThrow(() -> new GithubFailure(404));
 		return fromTags(owner, repo, tags);
 	}
