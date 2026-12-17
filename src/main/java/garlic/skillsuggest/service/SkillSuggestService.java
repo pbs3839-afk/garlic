@@ -126,7 +126,18 @@ public class SkillSuggestService {
 		this.fit = fit;
 	}
 
+	/**
+	 * GitHub에서 이 프로젝트에 맞을 만한 스킬 후보를 찾는다. 낱말이 없으면 설정 저장소의 언어와 파트 키로 찾는다.
+	 *
+	 * @param project 프로젝트 키
+	 * @param person 부른 사람
+	 * @param role 파트 키. 그 파트의 스킬 추천이 켜져 있어야 한다
+	 * @param given 에이전트가 준 영어 낱말. 비어도 된다
+	 * @return 맞는 순서로 놓은 후보와 보낸 검색어
+	 * @throws Rejection 추천이 꺼져 있거나, 서버에 GitHub 토큰이 없거나, 하루 검색 한도에 닿았을 때
+	 */
 	public FoundSkills find(String project, String person, String role, List<String> given) {
+		// 켜져 있는지, 토큰과 한도가 있는지 먼저 본다
 		requireSwitch(project, role);
 		requireGithub();
 		List<String> words = words(project, given);
@@ -134,6 +145,7 @@ public class SkillSuggestService {
 			throw searchLimit();
 		}
 		return github(() -> {
+			// 낱말이 없으면 저장소 언어 하나와 파트 키로 검색어를 만든다
 			List<String> languages = words.isEmpty() ? languages(project) : List.of();
 			List<String> terms = new ArrayList<>(words);
 			if (terms.isEmpty()) {
@@ -142,10 +154,12 @@ public class SkillSuggestService {
 			}
 			List<List<String>> sent = new ArrayList<>();
 			Filter filter = new Filter(project);
+			// GitHub에 보내기 전에 검색을 남겨 한도를 센다
 			if (!reserveSearch(project, person, role, terms)) {
 				throw searchLimit();
 			}
 			List<SkillCandidate> found = search(terms, sent, filter);
+			// 후보가 적으면 첫 낱말 하나로 한 번 더 찾아 붙인다
 			if (found.size() < FEW && terms.size() > 1 && !filter.limited
 					&& reserveSearch(project, person, role, List.of(terms.get(0)))) {
 				List<SkillCandidate> more = again(List.of(terms.get(0)), sent, filter);
@@ -155,13 +169,25 @@ public class SkillSuggestService {
 					}
 				}
 			}
+			// 설명을 붙이고 이 프로젝트와 맞는 순서로 다시 놓는다
 			List<SkillCandidate> described = found.stream().map(filter::described).toList();
 			SkillFit.Ordered ordered = this.fit.order(project, role, terms, languages, described);
 			return new FoundSkills(!words.isEmpty(), languages, sent, ordered.candidates(), ordered.byFit());
 		});
 	}
 
+	/**
+	 * 찾은 스킬 하나를 커밋에 고정해 AI 세팅 항목으로 올린다. 항목은 늘 검토 대기로 들어가고 바깥 스킬 본문은 붙이지 않는다.
+	 *
+	 * @param project 프로젝트 키
+	 * @param person 부른 사람
+	 * @param tool 부른 에이전트 도구 이름
+	 * @param request 저장소, 경로, 제목, 요약, 추천 이유, 파트
+	 * @return 만든 항목 번호, 분류, 커밋에 고정한 스킬 주소
+	 * @throws Rejection 입력이 틀렸거나, 이미 추천한 스킬이거나, 저장소가 추천 조건에 맞지 않거나, 한도에 닿았을 때
+	 */
 	public Recommended recommend(String project, String person, String tool, RecommendRequest request) {
+		// 입력을 확인한다
 		String role = Inputs.text(request.role());
 		requireSwitch(project, role);
 		requireGithub();
@@ -178,6 +204,7 @@ public class SkillSuggestService {
 		Secrets.checkNoSecrets(title, summary, reason, source.fullName(), source.path());
 		List<String> roles = Inputs.roles(request.roles() == null || request.roles().isEmpty() ? List.of(role)
 				: request.roles(), this.settings.roleKeys(project), "roles");
+		// 올릴 분류와 중복을 확인한다
 		String kind = this.suggest.settingKind(project)
 			.orElseThrow(() -> new Rejection("이 프로젝트에 켜 둔 AI 세팅 분류가 없다.",
 					"사람에게 알린다. 주인이 설정의 분류에서 AI 세팅 분류를 켠다."));
@@ -186,12 +213,14 @@ public class SkillSuggestService {
 			throw new Rejection("이미 추천했거나 세팅에 적힌 스킬이다(" + source.fullName() + "/" + source.path() + ").",
 					"같은 스킬은 다시 올리지 않는다. 반려된 것도 다시 추천하지 않는다.");
 		}
+		// 하루 추천 한도와 검색 한도를 센다
 		long now = this.clock.millis();
 		requireRecommendations(project, now);
 		if (!reserveSearch(project, person, role, List.of("recommend", source.fullName()))) {
 			throw searchLimit();
 		}
 		return github(() -> {
+			// 공개 저장소이고 별 수와 최근 활동이 조건에 맞는지 본다
 			RepoInfo repo = this.github.repo(source.owner(), source.repo())
 				.filter(info -> !info.isPrivate())
 				.orElseThrow(() -> new Rejection("GitHub에 없는 저장소다(" + source.fullName() + ").",
@@ -201,11 +230,13 @@ public class SkillSuggestService {
 				throw new Rejection("추천 조건에 맞지 않는 저장소다(" + String.join(", ", problems) + ").",
 						"find_skills가 준 후보 가운데서 고른다.");
 			}
+			// 지금 커밋에 고정하고 그 커밋에 파일이 있는지 본다
 			String commit = this.github.head(source.owner(), source.repo(), repo.defaultBranch())
 				.orElseThrow(() -> new Rejection("저장소의 지금 커밋을 읽지 못했다.", "잠시 뒤 다시 부른다."));
 			if (this.github.file(source, commit).isEmpty()) {
 				throw new Rejection("그 커밋에 스킬 파일이 없다(" + source.path() + ").", "find_skills를 다시 불러 경로를 확인한다.");
 			}
+			// 검토 대기 항목으로 저장한다
 			String body = body(source, commit, repo, role, now);
 			long id = save(project, person, tool, role, kind, roles, source, commit, repo, title, summary, body, reason, now);
 			return new Recommended(id, kind, source.url(commit));
