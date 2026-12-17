@@ -164,7 +164,7 @@ describe('항목 목록', () => {
   test('최근에 바뀐 것부터 주고, 본문과 이유는 싣지 않는다', async () => {
     const page = await owner().items('game', {});
 
-    expect(page).toMatchObject({ total: 10, offset: 0, limit: 30 });
+    expect(page).toMatchObject({ total: 11, offset: 0, limit: 30 });
     const stamps = page.items.map((x) => x.updatedAt);
     expect(stamps).toEqual([...stamps].sort((a, b) => b - a));
     expect(page.items[0]).not.toHaveProperty('body');
@@ -175,7 +175,7 @@ describe('항목 목록', () => {
     const api = owner();
     const ids = async (query: Parameters<ServiceMock['items']>[1]) => (await api.items('game', query)).items.map((x) => x.id);
 
-    expect(await ids({ status: 'valid' })).toEqual([10, 9, 8, 2, 3]);
+    expect(await ids({ status: 'valid' })).toEqual([10, 9, 8, 2, 3, 11]);
     expect(await ids({ status: 'retired' })).toEqual([1]);
     expect((await ids({ kind: 'decision' })).sort()).toEqual([12, 8]);
     expect(await ids({ status: 'valid', role: 'frontend' })).toEqual([3]);
@@ -190,8 +190,8 @@ describe('항목 목록', () => {
 
     const first = await api.items('game', { status: 'valid', limit: 2 });
     expect(first.items.map((x) => x.id)).toEqual([10, 9]);
-    expect(first.total).toBe(5);
-    expect((await api.items('game', { status: 'valid', limit: 2, offset: 4 })).items.map((x) => x.id)).toEqual([3]);
+    expect(first.total).toBe(6);
+    expect((await api.items('game', { status: 'valid', limit: 2, offset: 4 })).items.map((x) => x.id)).toEqual([3, 11]);
     expect(await api.items('game', { limit: 1000, offset: -3 })).toMatchObject({ limit: 100, offset: 0 });
   });
 

@@ -3,7 +3,7 @@ import { ConfirmDialog, type Question } from '../../common/ConfirmDialog';
 import { ago } from '../../common/format';
 import { labelsOf, Skeleton } from '../../common/labels';
 import { usePaged } from '../../common/usePaged';
-import { messageOf, type GuardKind, type ItemDetail, type SlippedRule, type ItemRow, type ItemStatus, type ProjectDetail } from '../data/api';
+import { messageOf, type GuardKind, type ItemDetail, type SlippedRule, type UnusedRule, type ItemRow, type ItemStatus, type ProjectDetail } from '../data/api';
 import { useService } from '../data/context';
 import { Kind } from '../parts/Chips';
 import { GuardChip } from '../parts/Guard';
@@ -17,6 +17,7 @@ import { navigate, projectPath, useSearchParam } from '../app/router';
 import { KnowledgeAdd } from './KnowledgeAdd';
 import { KnowledgeDetail } from './KnowledgeDetail';
 import { SlippedRules } from './SlippedRules';
+import { UnusedRules } from './UnusedRules';
 
 const PAGE = 20;
 const SUB = '사람이 승인한 결정과 규칙. 에이전트는 이것을 읽고 일해요.';
@@ -50,12 +51,18 @@ export function Knowledge({ project }: { project: ProjectDetail }) {
   );
   const list = usePaged<ItemRow>(load);
   const [slipped, setSlipped] = useState<SlippedRule[]>([]);
+  const [unused, setUnused] = useState<UnusedRule[]>([]);
 
   useEffect(() => {
     let live = true;
     api.slippedRules(project.key).then(
       (value) => live && setSlipped(value),
       () => live && setSlipped([]),
+    );
+    // 서버에 아직 이 API가 없으면(404) 알림을 띄우지 않는다.
+    api.unusedRules(project.key).then(
+      (value) => live && setUnused(value),
+      () => live && setUnused([]),
     );
     return () => {
       live = false;
@@ -193,6 +200,17 @@ export function Knowledge({ project }: { project: ProjectDetail }) {
       {slipped.length > 0 && (
         <SlippedRules
           rules={slipped}
+          onPick={(id) => {
+            setSelected(id);
+            setOpen(true);
+          }}
+        />
+      )}
+
+      {unused.length > 0 && (
+        <UnusedRules
+          rules={unused}
+          now={Date.now()}
           onPick={(id) => {
             setSelected(id);
             setOpen(true);

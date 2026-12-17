@@ -1551,6 +1551,11 @@ export function createServiceMock(options: {
       return workOf(find(key)).slipped();
     },
 
+    async unusedRules(key: string) {
+      await wait();
+      return workOf(find(key)).unused();
+    },
+
     async projectHistory(key: string) {
       await wait();
       const project = find(key);
