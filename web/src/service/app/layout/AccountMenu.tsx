@@ -4,7 +4,7 @@ import { messageOf } from '../../data/api';
 import { useService } from '../../data/context';
 import { Avatar } from '../../parts/Chips';
 import { ErrorText } from '../../parts/Feedback';
-import { Link, navigate } from '../router';
+import { Link, navigate, PATH } from '../router';
 import { Menu } from './Menu';
 
 export function AccountMenu({ place }: { place?: 'side' } = {}) {
@@ -13,7 +13,7 @@ export function AccountMenu({ place }: { place?: 'side' } = {}) {
   const [leaving, setLeaving] = useState(false);
   if (!account) {
     return (
-      <Link className="top-link" to="/login">
+      <Link className="top-link" to={PATH.LOGIN}>
         로그인
       </Link>
     );
@@ -22,7 +22,7 @@ export function AccountMenu({ place }: { place?: 'side' } = {}) {
     try {
       await api.signOut();
       setAccount(null);
-      navigate('/');
+      navigate(PATH.LANDING);
     } catch (problem) {
       setError(messageOf(problem));
     }
@@ -52,7 +52,7 @@ export function AccountMenu({ place }: { place?: 'side' } = {}) {
               <span>{account.me.email}</span>
             </p>
             <div className="menu-foot">
-              <Link to="/projects" onClick={close}>
+              <Link to={PATH.PROJECTS} onClick={close}>
                 프로젝트 고르기
               </Link>
               <button type="button" className="menu-item" onClick={signOut}>

@@ -11,7 +11,7 @@ import { Feed } from '../parts/History';
 import { PageTitle, useDocumentTitle } from '../parts/Page';
 import { Tabs } from '../parts/Tabs';
 import { Undecided } from '../parts/Undecided';
-import { mcpAddress, navigate } from '../app/router';
+import { closedProjectsPath, mcpAddress, navigate } from '../app/router';
 import { SettingsClose } from './SettingsClose';
 import { draftOf, pathsChanged, pathsOf, SettingsPaths, type PathsDraft } from './SettingsPaths';
 import { keysOf, SettingsTable } from './SettingsTable';
@@ -299,7 +299,7 @@ export function Settings({ project, onSaved }: { project: ProjectDetail; onSaved
         onClosed={async () => {
           await api.closeProject(project.key, project.key);
           await refreshAccount();
-          navigate('/projects?closed=' + encodeURIComponent(project.key));
+          navigate(closedProjectsPath(project.key));
         }}
       />
       <SettingsHistory projectKey={project.key} version={saves} />

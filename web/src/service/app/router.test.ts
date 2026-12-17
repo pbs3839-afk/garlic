@@ -1,6 +1,9 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 import type { Account } from '../data/api';
-import { landingFor, parse, safeNext } from './router';
+import { closedProjectsPath, landingFor, parse, safeNext } from './router';
 
 
 describe('주소 읽기', () => {
@@ -62,5 +65,33 @@ describe('로그인한 뒤 갈 곳', () => {
     expect(landingFor(account([]), null)).toBe('/new');
     expect(landingFor(account(['game']), null)).toBe('/p/game');
     expect(landingFor(account(['game', 'order']), null)).toBe('/projects');
+  });
+});
+
+describe('화면 주소는 PATH로 쓴다', () => {
+  // Link의 to, navigate, withNext에 주소를 글자로 적으면 주소가 바뀔 때 놓친다. 시험·가짜 구현·router.tsx는 뺀다.
+  test('서비스 화면 코드에 화면 주소를 글자로 적지 않는다', () => {
+    const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+    const literal = /(?:to=["']\/|(?:navigate|withNext)\(\s*["'`]\/)/;
+    const found: string[] = [];
+    const walk = (dir: string) => {
+      for (const name of readdirSync(dir)) {
+        const path = join(dir, name);
+        if (statSync(path).isDirectory()) walk(path);
+        else if (/\.tsx?$/.test(name) && !/\.test\.|mock|MockBar|router\.tsx$/i.test(name)) {
+          readFileSync(path, 'utf8')
+            .split('\n')
+            .forEach((line, at) => {
+              if (literal.test(line)) found.push(`${path.slice(root.length + 1)}:${at + 1}`);
+            });
+        }
+      }
+    };
+    walk(root);
+    expect(found).toEqual([]);
+  });
+
+  test('닫은 프로젝트 목록 주소는 키를 감싼다', () => {
+    expect(closedProjectsPath('a b')).toBe('/projects?closed=a%20b');
   });
 });

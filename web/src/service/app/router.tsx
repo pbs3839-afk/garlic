@@ -16,6 +16,18 @@ export type Route =
   | { name: 'project'; key: string; tab: ProjectTab }
   | { name: 'notFound' };
 
+/** 화면 주소. Link, navigate, withNext에는 주소를 글자로 적지 않고 이 값을 쓴다. 값이 들어가는 주소는 아래 함수를 쓴다. */
+export const PATH = {
+  LANDING: '/',
+  LOGIN: '/login',
+  START: '/start',
+  NEW: '/new',
+  PROJECTS: '/projects',
+  INVITE: '/invite',
+  PRIVACY: '/privacy',
+  CONNECT_AGENT: '/connect-agent',
+} as const;
+
 const BASE = (import.meta.env.VITE_ROUTE_BASE ?? '').replace(/\/+$/, '');
 
 export function href(to: string): string {
@@ -74,14 +86,14 @@ export function parse(fullPathname: string, search: string): Route {
   const pathname =
     BASE && (fullPathname === BASE || fullPathname.startsWith(BASE + '/')) ? fullPathname.slice(BASE.length) || '/' : fullPathname;
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
-  if (path === '/' || path === '') return { name: 'landing' };
-  if (path === '/login') return { name: 'login', next: safeNext(query.get('next')), refused: query.has('refused') };
-  if (path === '/start') return { name: 'start', next: safeNext(query.get('next')) };
-  if (path === '/new') return { name: 'new', space: query.get('space') };
-  if (path === '/projects') return { name: 'projects', closed: query.get('closed') };
-  if (path === '/invite') return { name: 'invite' };
-  if (path === '/privacy') return { name: 'privacy' };
-  if (path === '/connect-agent') return { name: 'connectAgent', request: query.get('request') || null };
+  if (path === PATH.LANDING || path === '') return { name: 'landing' };
+  if (path === PATH.LOGIN) return { name: 'login', next: safeNext(query.get('next')), refused: query.has('refused') };
+  if (path === PATH.START) return { name: 'start', next: safeNext(query.get('next')) };
+  if (path === PATH.NEW) return { name: 'new', space: query.get('space') };
+  if (path === PATH.PROJECTS) return { name: 'projects', closed: query.get('closed') };
+  if (path === PATH.INVITE) return { name: 'invite' };
+  if (path === PATH.PRIVACY) return { name: 'privacy' };
+  if (path === PATH.CONNECT_AGENT) return { name: 'connectAgent', request: query.get('request') || null };
   const project = /^\/p\/([^/]+)(?:\/([^/]+))?$/.exec(path);
   if (project) {
     let key: string;
@@ -106,8 +118,13 @@ export function projectPath(key: string, tab: ProjectTab = 'home'): string {
 export function landingFor(account: Account, next: string | null): string {
   if (next) return next;
   const open = account.projects.filter((p) => !p.closed);
-  if (open.length === 0) return '/new';
-  return open.length === 1 ? projectPath(open[0].key) : '/projects';
+  if (open.length === 0) return PATH.NEW;
+  return open.length === 1 ? projectPath(open[0].key) : PATH.PROJECTS;
+}
+
+/** 프로젝트를 닫은 뒤 돌아가는 내 프로젝트 목록. 닫은 프로젝트를 알린다. */
+export function closedProjectsPath(key: string): string {
+  return `${PATH.PROJECTS}?closed=${encodeURIComponent(key)}`;
 }
 
 export function mcpAddress(key: string): string {

@@ -6,7 +6,7 @@ import { RoleChip } from '../parts/Chips';
 import { Callout, ErrorText } from '../parts/Feedback';
 import { Icon } from '../parts/Icon';
 import { PageHead, useDocumentTitle } from '../parts/Page';
-import { Link, navigate, projectPath } from '../app/router';
+import { Link, navigate, PATH, projectPath } from '../app/router';
 
 interface Group {
   id: string;
@@ -53,7 +53,7 @@ export function Projects({ closed }: { closed: string | null }) {
       <TopBar />
       <main className="page solo picker">
         <PageHead title="프로젝트 고르기" sub={`${account.me.name}님이 들어가 있는 프로젝트 ${open.length}개`}>
-          <Link className="button primary large" to="/new">
+          <Link className="button primary large" to={PATH.NEW}>
             <Icon name="plus" size={18} />새 프로젝트
           </Link>
         </PageHead>

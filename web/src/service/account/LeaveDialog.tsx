@@ -3,7 +3,7 @@ import { Modal } from '../../common/Modal';
 import { messageOf } from '../data/api';
 import { useService } from '../data/context';
 import { Callout, ErrorText } from '../parts/Feedback';
-import { navigate } from '../app/router';
+import { navigate, PATH } from '../app/router';
 
 export function LeaveDialog({ open, onCancel }: { open: boolean; onCancel: () => void }) {
   const { account, api, setAccount } = useService();
@@ -19,7 +19,7 @@ export function LeaveDialog({ open, onCancel }: { open: boolean; onCancel: () =>
     try {
       await api.leave();
       setAccount(null);
-      navigate('/');
+      navigate(PATH.LANDING);
     } catch (problem) {
       setError(messageOf(problem));
       setBusy(false);
