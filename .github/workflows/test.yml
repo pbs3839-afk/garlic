@@ -9,8 +9,28 @@ permissions:
   contents: read
 
 jobs:
+  # 바뀐 곳. PR에서는 바꾼 파일에 따라 아래 네 잡(server, search, web, hooks) 가운데 필요한 것만 돌린다.
+  # 건너뛴 잡은 GitHub에서 통과로 친다. main에 푸시하면 모두 돌린다(배포가 hooks, server, web 성공을 본다).
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      server: ${{ steps.areas.outputs.server }}
+      search: ${{ steps.areas.outputs.search }}
+      web: ${{ steps.areas.outputs.web }}
+      hooks: ${{ steps.areas.outputs.hooks }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: areas
+        run: node scripts/changed-areas.mjs "${BASE:---all}"
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
+
   # 서버. 시험이 MySQL 8.4 컨테이너를 스스로 띄운다.
   server:
+    needs: changes
+    if: needs.changes.outputs.server == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -35,6 +55,8 @@ jobs:
 
   # 검색 서버(search/). 임베딩 없이 형태소 분석과 낱말 점수만 시험한다.
   search:
+    needs: changes
+    if: needs.changes.outputs.search == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -51,6 +73,8 @@ jobs:
 
   # 승인 페이지의 화면.
   web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -69,6 +93,8 @@ jobs:
   # 세팅 플러그인의 훅과 스킬. MySQL 없이 돈다.
   # Playwright 1.57은 ubuntu-latest(26.04)용 Chromium 빌드가 없어 drive 시험이 설치에서 죽는다.
   hooks:
+    needs: changes
+    if: needs.changes.outputs.hooks == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -81,4 +107,4 @@ jobs:
         working-directory: .cursor/skills/verify-garlic
       - run: npx playwright install --with-deps chromium
         working-directory: .cursor/skills/verify-garlic
-      - run: node --test plugin/hooks/claim-check.test.mjs plugin/hooks/session-start.test.mjs plugin/hooks/other-tools.test.mjs plugin/hooks/login.test.mjs plugin/hooks/news.test.mjs plugin/plugin.test.mjs .claude/hooks/web-typecheck.test.mjs .claude/hooks/merge-guard.test.mjs .claude/hooks/instruction-paths.test.mjs .claude/hooks/agent-rules.test.mjs .claude/skills/cross-review/review.test.mjs deploy/on-server.test.mjs deploy/ci-gate.test.mjs deploy/uptime.test.mjs deploy/status.test.mjs .cursor/skills/verify-garlic/control-garlic.test.mjs .cursor/skills/verify-garlic/drive-approve-proposal.test.mjs scripts/pr-size.test.mjs
+      - run: node --test plugin/hooks/claim-check.test.mjs plugin/hooks/session-start.test.mjs plugin/hooks/other-tools.test.mjs plugin/hooks/login.test.mjs plugin/hooks/news.test.mjs plugin/plugin.test.mjs .claude/hooks/web-typecheck.test.mjs .claude/hooks/merge-guard.test.mjs .claude/hooks/instruction-paths.test.mjs .claude/hooks/agent-rules.test.mjs .claude/skills/cross-review/review.test.mjs deploy/on-server.test.mjs deploy/ci-gate.test.mjs deploy/uptime.test.mjs deploy/status.test.mjs .cursor/skills/verify-garlic/control-garlic.test.mjs .cursor/skills/verify-garlic/drive-approve-proposal.test.mjs scripts/pr-size.test.mjs scripts/changed-areas.test.mjs
