@@ -243,8 +243,9 @@ public class SettingChoiceService {
 		try {
 			this.transaction.executeWithoutResult(tx -> {
 				this.people.lockProject(project);
-				this.choices.group(project, id)
-					.orElseThrow(() -> ApiError.notFound("이 프로젝트에 없는 묶음이에요(#" + id + ")."));
+				if (this.choices.group(project, id).isEmpty()) {
+					throw ApiError.notFound("이 프로젝트에 없는 묶음이에요(#" + id + ").");
+				}
 				if (this.choices.labelTaken(project, label, id)) {
 					throw labelTaken();
 				}
