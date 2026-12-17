@@ -17,11 +17,17 @@ import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+/**
+ * 에이전트가 파일을 고치기 전에 그 파일이 남의 작업 중 표시 안에 있는지 본다. 훅(claim-check)이 파일마다 부른다.
+ *
+ * <p>내 표시 안이면 만료를 늘려 주고, 남의 표시 안이면 누가 무엇을 하는지 알려 준다.
+ */
 @Service
 public class ClaimCheckService {
 
 	private static final Logger log = LoggerFactory.getLogger(ClaimCheckService.class);
 
+	// 만료가 이만큼(1분) 이상 늘어날 때만 늘린다. 파일을 고칠 때마다 잠그고 쓰지 않으려는 것이다
 	private static final long MIN_GAIN = 60_000L;
 
 	private final ClaimRepository claims;
@@ -39,8 +45,14 @@ public class ClaimCheckService {
 	/**
 	 * 파일을 고칠 때마다 훅이 부른다. 읽기와 만료 늘리기를 트랜잭션 하나로 한다. 교착으로 지거나 잠금을 기다리다 시간이
 	 * 다 되면 트랜잭션을 되돌리고 처음부터 한 번 다시 한다. 그래도 지면 500이 나가고 훅이 확인하지 못했다고 경고한다.
+	 *
+	 * @param caller 토큰으로 확인한 에이전트(프로젝트와 주인)
+	 * @param check 고치려는 파일 경로와 지금 브랜치
+	 * @return free(표시 없음), mine(내 표시 안), mine_expired(내 표시가 만료됨), taken(남의 표시 안) 가운데 하나
+	 * @throws garlic.common.Rejection 경로나 브랜치 이름이 형식에 맞지 않을 때
 	 */
 	public ClaimCheckResponse check(Caller caller, ClaimCheckRequest check) {
+		// 경로는 NFC로 맞춘 뒤 검사한다. 등록한 경로와 글자가 달라 겹침을 놓치지 않게 한다
 		String project = caller.project();
 		String owner = caller.member();
 		String path = ClaimRules.normalize(Inputs.text(check.path()));
@@ -57,11 +69,15 @@ public class ClaimCheckService {
 		}
 	}
 
+	// 트랜잭션 안에서 표시를 읽고, 내 표시면 만료를 늘린다
 	private ClaimCheckResponse check(String project, String owner, String path, String branch) {
 		long now = this.clock.millis();
+
+		// 이 경로를 덮는 살아 있는 표시가 있는지 본다
 		Optional<ClaimDto> covering = this.claims.covering(project, path, now);
 		if (covering.isPresent()) {
 			ClaimDto claim = covering.get();
+			// 주인과 브랜치가 모두 같아야 내 표시다. 같은 주인이라도 다른 브랜치면 남의 표시처럼 막는다
 			if (claim.owner().equals(owner) && claim.branch().equals(branch)) {
 				return mine(project, claim, now);
 			}
@@ -72,6 +88,7 @@ public class ClaimCheckService {
 							+ " 시작, 영역 " + String.join(", ", claim.areas()) + ". 이 파일을 고치지 않고 사람에게 알린다.",
 					claim);
 		}
+		// 살아 있는 표시가 없으면, 이 파일을 잡았다가 만료된 내 표시가 있는지 본다
 		Optional<Long> expired = this.claims.expiredMine(project, owner, branch, path, now);
 		if (expired.isPresent()) {
 			return new ClaimCheckResponse("mine_expired", "이 파일을 잡았던 내 표시(#" + expired.get()
@@ -80,6 +97,7 @@ public class ClaimCheckService {
 		return new ClaimCheckResponse("free", "살아 있는 표시가 없는 곳이다.", null);
 	}
 
+	// 내 표시 안이다. 만료가 1분 이상 늘어날 때만 늘리고, 늘린 만료를 돌려준다
 	private ClaimCheckResponse mine(String project, ClaimDto claim, long now) {
 		long expiresAt = ClaimRules.extended(claim.createdAt(), claim.expiresAt(), now, ClaimRules.DEFAULT_HOURS);
 		if (expiresAt - claim.expiresAt() >= MIN_GAIN) {
