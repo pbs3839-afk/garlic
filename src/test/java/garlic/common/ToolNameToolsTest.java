@@ -93,14 +93,14 @@ class ToolNameToolsTest {
 
 	@Test
 	void 모르는_이름은_다듬어_남기고_빈_이름은_알_수_없음이다() throws Exception {
-		String odd = this.mcp.openSessionAs("game", KIM, "<b>my‮ agent</b>\n" + "x".repeat(60));
+		String odd = this.mcp.openSessionAs("game", KIM, "<b>my\u202E agent</b>\n" + "x".repeat(60));
 		String empty = this.mcp.openSessionAs("game", KIM, "  ");
 
 		ok(claim(odd, "feat/n3", "n3/server/a", Map.of()));
 		ok(claim(empty, "feat/n4", "n4/server/a", Map.of()));
 
 		String tool = this.jdbc.queryForObject("SELECT tool FROM work_claims WHERE branch = 'feat/n3'", String.class);
-		assertThat(tool).startsWith("bmy agentb x").hasSize(30).doesNotContain("<", ">", "‮", "\n");
+		assertThat(tool).startsWith("bmy agentb x").hasSize(30).doesNotContain("<", ">", "\u202E", "\n");
 		assertThat(this.jdbc.queryForObject("SELECT tool FROM work_claims WHERE branch = 'feat/n4'", String.class))
 			.isEqualTo("알 수 없음");
 	}

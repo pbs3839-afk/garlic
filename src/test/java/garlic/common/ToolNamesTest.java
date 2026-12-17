@@ -30,7 +30,7 @@ class ToolNamesTest {
 		assertThat(ToolNames.label("  여러   칸\t띄움 ")).isEqualTo("여러 칸 띄움");
 		// 꺾쇠, 따옴표, 줄바꿈, 제어 글자, 글자 방향을 바꾸는 글자는 빠진다.
 		assertThat(ToolNames.label("<script>alert(1)</script>")).isEqualTo("scriptalert1script");
-		assertThat(ToolNames.label("evil‮exe.txt")).isEqualTo("evilexe.txt");
+		assertThat(ToolNames.label("evil\u202Eexe.txt")).isEqualTo("evilexe.txt");
 		assertThat(ToolNames.label("a\nb\u0000c\"d'e")).isEqualTo("a bcde");
 		assertThat(ToolNames.label("https://evil.example/x")).isEqualTo("httpsevil.examplex");
 	}
