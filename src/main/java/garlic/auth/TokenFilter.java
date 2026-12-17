@@ -18,15 +18,12 @@ import garlic.agentlogin.service.OAuthRules;
 import garlic.login.config.LoginSettings;
 import garlic.member.dto.TokenHolderDto;
 import garlic.member.repository.MemberRepository;
-import garlic.project.repository.ProjectRepository;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.filter.OncePerRequestFilter;
 
 @Component
@@ -55,32 +52,19 @@ public class TokenFilter extends OncePerRequestFilter {
 
 	private final AgentLoginRepository agentLogins;
 
-	private final ProjectRepository projects;
-
 	private final LoginSettings settings;
 
 	private final Clock clock;
 
-	private final TransactionTemplate reads;
-
 	public TokenFilter(TokenRegistry tokens, TokenAttempts attempts, SharedSources shared, MemberRepository members,
-			AgentLoginRepository agentLogins, ProjectRepository projects, LoginSettings settings, Clock clock,
-			PlatformTransactionManager transactions) {
+			AgentLoginRepository agentLogins, LoginSettings settings, Clock clock) {
 		this.tokens = tokens;
 		this.attempts = attempts;
 		this.shared = shared;
 		this.members = members;
 		this.agentLogins = agentLogins;
-		this.projects = projects;
 		this.settings = settings;
 		this.clock = clock;
-		// 토큰 찾기와 프로젝트가 열렸는지 보기를 트랜잭션 하나로 묶는다. 요청마다 부르는 곳이라 트랜잭션을 나누면
-		// 트랜잭션마다 붙는 문장(SET autocommit, COMMIT)이 그만큼 늘어난다(docs/load-test.md).
-		this.reads = new TransactionTemplate(transactions);
-		this.reads.setReadOnly(true);
-	}
-
-	private record Lookup<T>(T found, boolean open) {
 	}
 
 	@Override
@@ -135,13 +119,8 @@ public class TokenFilter extends OncePerRequestFilter {
 			byAgentLogin(request, response, chain, project, rest, token, counted ? source : null);
 			return;
 		}
-		Lookup<TokenRegistry.Found> lookup = (token.length() > TOKEN_MAX)
-				? new Lookup<>(new TokenRegistry.Found(Optional.empty(), false), false)
-				: this.reads.execute(tx -> {
-					TokenRegistry.Found registered = this.tokens.find(project, token);
-					return new Lookup<>(registered, registered.member().isPresent() && this.projects.open(project));
-				});
-		TokenRegistry.Found found = lookup.found();
+		TokenRegistry.Found found = (token.length() > TOKEN_MAX) ? new TokenRegistry.Found(Optional.empty(), false, false)
+				: this.tokens.find(project, token);
 		Optional<TokenHolderDto> member = found.member();
 		if (member.isEmpty() && !found.elsewhere()) {
 			response.setHeader(HttpHeaders.WWW_AUTHENTICATE, challenge(request, project, "invalid_token"));
@@ -162,7 +141,7 @@ public class TokenFilter extends OncePerRequestFilter {
 			return;
 		}
 
-		if (closed(request, response, project, lookup.open())) {
+		if (closed(request, response, project, found.open())) {
 			return;
 		}
 		request.setAttribute(Caller.KEY, new Caller(member.get().name(), project));
@@ -184,13 +163,9 @@ public class TokenFilter extends OncePerRequestFilter {
 	private void byAgentLogin(HttpServletRequest request, HttpServletResponse response, FilterChain chain,
 			String project, String rest, String token, String source) throws IOException, ServletException {
 		long now = this.clock.millis();
-		Lookup<Optional<LiveAgentLoginDto>> lookup = (token.length() > TOKEN_MAX) ? new Lookup<>(Optional.empty(), false)
-				: this.reads.execute(tx -> {
-					Optional<LiveAgentLoginDto> found = this.agentLogins.findByAccess(Tokens.hash(token), now);
-					return new Lookup<>(found,
-							found.filter(login -> login.project().equals(project)).isPresent() && this.projects.open(project));
-				});
-		Optional<LiveAgentLoginDto> live = lookup.found();
+		TokenRegistry.FoundLogin lookup = (token.length() > TOKEN_MAX) ? new TokenRegistry.FoundLogin(Optional.empty(), false)
+				: this.tokens.findLogin(Tokens.hash(token), now);
+		Optional<LiveAgentLoginDto> live = lookup.login();
 		if (live.isEmpty()) {
 			response.setHeader(HttpHeaders.WWW_AUTHENTICATE, challenge(request, project, "invalid_token"));
 			refused(request, "login_token_invalid");

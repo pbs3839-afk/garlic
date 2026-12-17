@@ -14,4 +14,9 @@ public class GithubFailure extends RuntimeException {
 		return this.status == 0 || this.status >= 500;
 	}
 
+	/** 서버의 GitHub 토큰이 거절됐다(401). 저장소 탓이 아니라서 다른 저장소도 똑같이 실패한다. */
+	public boolean unauthorized() {
+		return this.status == 401;
+	}
+
 }

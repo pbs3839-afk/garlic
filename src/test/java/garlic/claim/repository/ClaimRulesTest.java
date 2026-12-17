@@ -152,7 +152,7 @@ class ClaimRulesTest {
 		this.s.reject("살아 있는 표시에 작업 기록만 붙이기 거절", "UPDATE work_claims SET log_id=1 WHERE id=?", this.kim);
 		this.s.reject("소유자 변경 거절", "UPDATE work_claims SET author='lee' WHERE id=?", this.kim);
 		this.s.reject("브랜치 변경 거절", "UPDATE work_claims SET branch='main' WHERE id=?", this.kim);
-		this.s.pass("요약 고치기 허용", "UPDATE work_claims SET summary='로그인 API와 세션 작업' WHERE id=?", this.kim);
+		this.s.reject("요약 고치기 거절(서버 계정에 권한 없음)", "UPDATE work_claims SET summary='로그인 API와 세션 작업' WHERE id=?", this.kim);
 		this.s.pass("작업 기록과 함께 해제",
 				"UPDATE work_claims SET status='released',released_at=?,released_by='kim',release_reason='done',log_id=1 WHERE id=?",
 				this.now, this.kim);

@@ -15,14 +15,6 @@ import org.springframework.data.repository.query.Param;
 
 interface AgentLoginJpaRepository extends JpaRepository<AgentLoginEntity, Long> {
 
-	@Query(nativeQuery = true, value = """
-			SELECT a.id, a.project, a.user_id, p.name, a.client_id, a.scope, a.last_used_at
-			FROM agent_logins a
-			JOIN project_people p ON p.project = a.project AND p.user_id = a.user_id AND p.status = 'active'
-			WHERE a.access_hash = :hash AND a.revoked_at IS NULL AND a.access_expires_at > :now AND a.ends_at > :now
-			""")
-	List<Object[]> findLiveByAccess(@Param("hash") String accessHash, @Param("now") long now);
-
 	@Lock(LockModeType.PESSIMISTIC_WRITE)
 	@Query("select a from AgentLoginEntity a where a.refreshHash = :hash")
 	Optional<AgentLoginEntity> lockByRefresh(@Param("hash") String refreshHash);
