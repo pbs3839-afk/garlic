@@ -6,6 +6,7 @@ import garlic.claim.dto.ClaimListResponse;
 import garlic.claim.dto.ClaimReleaseResponse;
 import garlic.claim.repository.ClaimRepository;
 import garlic.common.ApiError;
+import garlic.common.ErrorCode;
 import garlic.login.dto.SignedIn;
 import garlic.member.repository.SeatRepository;
 
@@ -37,7 +38,7 @@ public class ClaimService {
 			throw ApiError.notFound("이 프로젝트에 없는 표시예요(#" + id + ").");
 		}
 		if (this.claims.forceRelease(project, id, by, this.clock.millis()) == 0) {
-			throw ApiError.conflict("released_already", "이미 풀린 표시예요(#" + id + "). 목록을 다시 불러 주세요.");
+			throw new ApiError(ErrorCode.RELEASED_ALREADY, "이미 풀린 표시예요(#" + id + "). 목록을 다시 불러 주세요.");
 		}
 		return new ClaimReleaseResponse(id, "released");
 	}

@@ -1,6 +1,7 @@
 package garlic.member.dto;
 
 import garlic.common.ApiError;
+import garlic.common.ErrorCode;
 import garlic.member.entity.SeatRole;
 
 public record SeatDto(long id, String project, long userId, String name, String role, String status, long since) {
@@ -19,14 +20,14 @@ public record SeatDto(long id, String project, long userId, String name, String 
 
 	public SeatDto requireOwner() {
 		if (!owner()) {
-			throw ApiError.forbidden("owner_only", "프로젝트 주인만 할 수 있는 일이에요. 주인에게 말해 주세요.");
+			throw new ApiError(ErrorCode.OWNER_ONLY, "프로젝트 주인만 할 수 있는 일이에요. 주인에게 말해 주세요.");
 		}
 		return this;
 	}
 
 	public SeatDto requireApprover() {
 		if (!approves()) {
-			throw ApiError.forbidden("approver_only",
+			throw new ApiError(ErrorCode.APPROVER_ONLY,
 					"팀원은 읽기만 할 수 있어요. 승인, 반려, 고치기, 강제 해제는 승인자나 주인에게 부탁해 주세요.");
 		}
 		return this;

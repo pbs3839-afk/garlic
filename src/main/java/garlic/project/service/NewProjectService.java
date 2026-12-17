@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Set;
 
 import garlic.common.ApiError;
+import garlic.common.ErrorCode;
 import garlic.common.DailyLimits;
 import garlic.common.Inputs;
 import garlic.common.Rejection;
@@ -100,18 +101,18 @@ public class NewProjectService {
 			throw ApiError.invalid("없는 기본 틀이에요. 지금은 기본 틀(_template) 하나뿐이에요.");
 		}
 		SpaceDto space = this.users.personalSpace(me.userId())
-			.orElseThrow(() -> ApiError.conflict("no_space", "개인 공간이 없어요. 로그아웃한 뒤 다시 로그인해 주세요."));
+			.orElseThrow(() -> new ApiError(ErrorCode.NO_SPACE, "개인 공간이 없어요. 로그아웃한 뒤 다시 로그인해 주세요."));
 		if (input.spaceId() != null && !input.spaceId().equals(Long.toString(space.id()))) {
-			throw ApiError.forbidden("not_your_space", "내 공간에만 프로젝트를 만들 수 있어요. 공간을 다시 골라 주세요.");
+			throw new ApiError(ErrorCode.NOT_YOUR_SPACE, "내 공간에만 프로젝트를 만들 수 있어요. 공간을 다시 골라 주세요.");
 		}
 		try {
 			this.transaction.executeWithoutResult(tx -> {
 				long now = this.clock.millis();
 				if (!this.users.lockLive(me.userId())) {
-					throw ApiError.conflict("left_already", "이미 탈퇴한 계정이에요. 다시 로그인해 주세요.");
+					throw new ApiError(ErrorCode.LEFT_ALREADY, "이미 탈퇴한 계정이에요. 다시 로그인해 주세요.");
 				}
 				if (this.people.ownedCount(me.userId()) >= OWNED_MAX) {
-					throw ApiError.conflict("too_many_projects", "주인인 프로젝트가 " + OWNED_MAX + "개예요. 더 만들 수 없어요.");
+					throw new ApiError(ErrorCode.TOO_MANY_PROJECTS, "주인인 프로젝트가 " + OWNED_MAX + "개예요. 더 만들 수 없어요.");
 				}
 				this.limits.forPerson(DailyLimits.Kind.PROJECTS, since -> this.people.ownedSince(me.userId(), since));
 				String name = this.accounts.nameFor(key, me.email());
@@ -121,7 +122,7 @@ public class NewProjectService {
 			});
 		}
 		catch (DuplicateKeyException e) {
-			throw ApiError.conflict("key_taken", "이미 쓰는 키예요(" + key + "). 다른 키를 적어 주세요.");
+			throw new ApiError(ErrorCode.KEY_TAKEN, "이미 쓰는 키예요(" + key + "). 다른 키를 적어 주세요.");
 		}
 		log.info("프로젝트를 만듦: 프로젝트={} 주인={}", key, me.userId());
 		return new ProjectSummaryResponse(key, label, Long.toString(space.id()), SeatRole.OWNER, false);

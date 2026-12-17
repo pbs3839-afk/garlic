@@ -5,6 +5,7 @@ import java.util.Map;
 
 import garlic.auth.Tokens;
 import garlic.common.ApiError;
+import garlic.common.ErrorCode;
 import garlic.common.Inputs;
 import garlic.common.Secrets;
 import garlic.login.dto.SignedIn;
@@ -57,7 +58,7 @@ public class AgentTokenService {
 			this.people.lockProject(key);
 			SeatDto now = this.people.requireSeat(key, me);
 			if (this.members.liveAgentCount(key, me.userId()) >= AGENT_TOKENS_MAX) {
-				throw ApiError.conflict("too_many_tokens",
+				throw new ApiError(ErrorCode.TOO_MANY_TOKENS,
 						"이 프로젝트에서 살아 있는 에이전트용 토큰이 이미 " + AGENT_TOKENS_MAX + "개예요. 안 쓰는 토큰을 폐기한 뒤 다시 발급해 주세요.");
 			}
 			return this.members.insertAgent(key, now.name(), me.userId(), label, Tokens.hash(token), this.clock.millis());
@@ -71,7 +72,7 @@ public class AgentTokenService {
 		AgentTokenDto token = mineOrOwner(key, id, seat);
 		// 폐기한 토큰은 예전에 쓰였어도 연결된 것이 아니다. 화면이 아는 상태는 waiting과 connected뿐이라 409로 알린다.
 		if (!"active".equals(token.status())) {
-			throw ApiError.conflict("revoked", "폐기한 토큰이에요. 새 토큰을 발급해 연결해 주세요.");
+			throw new ApiError(ErrorCode.REVOKED, "폐기한 토큰이에요. 새 토큰을 발급해 연결해 주세요.");
 		}
 		return new ConnectionResponse(token.lastUsedAt() == null ? "waiting" : "connected", token.lastUsedAt(), null);
 	}
@@ -82,7 +83,7 @@ public class AgentTokenService {
 			SeatDto seat = this.people.requireSeat(key, me);
 			AgentTokenDto token = mineOrOwner(key, id, seat);
 			if (this.members.revoke(key, token.id(), seat.name(), this.clock.millis()) == 0) {
-				throw ApiError.conflict("revoked_already", "이미 폐기한 토큰이에요. 목록을 다시 불러 주세요.");
+				throw new ApiError(ErrorCode.REVOKED_ALREADY, "이미 폐기한 토큰이에요. 목록을 다시 불러 주세요.");
 			}
 		});
 		log.info("에이전트용 토큰 폐기: 프로젝트={} 토큰={} 폐기한 사람={}", key, id, me.userId());
@@ -93,7 +94,7 @@ public class AgentTokenService {
 		AgentTokenDto token = this.members.agentToken(key, id)
 			.orElseThrow(() -> ApiError.notFound("이 프로젝트에 없는 토큰이에요."));
 		if (token.userId() != seat.userId() && !seat.owner()) {
-			throw ApiError.forbidden("not_yours", "내 토큰이나 주인만 다룰 수 있어요. 토큰을 만든 사람에게 말해 주세요.");
+			throw new ApiError(ErrorCode.NOT_YOURS, "내 토큰이나 주인만 다룰 수 있어요. 토큰을 만든 사람에게 말해 주세요.");
 		}
 		return token;
 	}
