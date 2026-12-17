@@ -23,6 +23,12 @@ public record SettingPin(String owner, String repo, String pinnedRaw, ReleaseVer
 
 	public static final int MAX_VERSION = 64;
 
+	/**
+	 * 세팅 본문에서 GitHub 저장소 주소와 버전 줄을 찾아 핀 하나로 읽는다.
+	 *
+	 * @param body 승인된 세팅 본문
+	 * @return 저장소와 버전을 모두 찾으면 핀, 아니면 비어 있음
+	 */
 	public static Optional<SettingPin> parse(String body) {
 		if (body == null || body.isBlank()) {
 			return Optional.empty();
