@@ -127,6 +127,11 @@ public class SettingWatch {
 					return;
 				}
 				catch (GithubFailure e) {
+					if (e.unauthorized()) {
+						// 토큰을 고치면 다음 확인에서 바로 다시 묻도록, 실패로 적지 않고 이번 확인을 멈춘다.
+						log.warn("세팅 버전 확인: GitHub가 서버 토큰을 거절했다(401). GARLIC_GITHUB_TOKEN을 확인한다.");
+						return;
+					}
 					if (e.temporary()) {
 						later.add(key);
 						continue;
