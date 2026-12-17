@@ -2,7 +2,7 @@
 
 **Shared team memory and coordination for AI coding agents, served as a remote MCP server.**
 
-Garlic lets several AI coding agents (and the people who run them) work on one project without stepping on each other. Every agent reads the same team knowledge before it starts, says which files it is about to touch, and leaves a work log when it is done. New team rules proposed by agents only take effect after a human approves them.
+Garlic lets several AI coding agents (and the people who run them) work on one project without stepping on each other. Every agent reads the same team knowledge before it starts, says which files it is about to touch, and leaves a work log when it is done. New team rules proposed by agents only take effect after a human approves them, and Garlic pushes approved rules out of prose and into checks.
 
 ## Why
 
@@ -22,6 +22,8 @@ When a team runs more than one coding agent on the same repository, each agent s
 | `find_skills`, `recommend_setting` | Search GitHub for skills that fit the project and propose one as an AI setting for human review (off until the owner turns it on per role) |
 
 **Approval flow.** Items that change how the team works are stored as proposals. An approver or the project owner accepts or rejects them on the web review screen. Until then `brief` lists them in a separate "pending" section that agents are told not to follow yet.
+
+**From written rules to checks.** A written rule costs tokens in every session and an agent can still ignore it. So each approved rule records what enforces it: a lint rule, a test, a hook, or human judgment (set by an approver on the web screen). `brief` lists rules that a lint rule or test enforces by number only, in a separate section ("검사가 지키는 것", enforced by checks), so they cost almost no tokens. When an agent's work log says the same written rule was broken twice within 30 days, the team knowledge screen suggests turning it into a check. If the rule already has a check, the screen asks whether that check actually runs.
 
 ## Status
 
@@ -61,7 +63,7 @@ License: MIT (see `LICENSE`, with the listed exceptions).
 
 아래는 팀이 쓰는 한국어 문서다. 위의 영어 소개보다 자세하다.
 
-한 프로젝트에서 일하는 AI 에이전트들이 같은 팀 정보를 읽고 쓰게 하는 원격 MCP 서버다. 2026-11-17에 AWS 서버 한 대에 올렸고, 2026-11-18부터 사람은 구글 계정으로 들어온다. 이 저장소의 개발도 Garlic(프로젝트 키 `garlic`)으로 한다. 토큰으로 접속해 항목을 넣고(`add_item`), 찾고(`search_items`), 열고(`get_item`), 폐기하고(`retire_item`), 작업 기록을 남길 수 있다(`log_work`). 작업을 시작할 때는 `brief`로 넘겨받은 작업과 지켜야 할 것을 받는다. 파일을 고치기 전에는 고칠 영역을 등록해서(`claim_area`) 두 에이전트가 같은 곳을 동시에 고치지 않게 한다. 팀이 쓰기로 한 스킬 같은 AI 세팅은 `list_settings`로 받는다. 토큰은 프로젝트 주인이 발급하고 서버는 해시만 DB에 둔다. DB는 MySQL 8.4다. 서버 한 대에 Docker Compose로 서버, MySQL, Nginx를 띄운다. 순서와 해 보지 않은 것은 `docs/deploy.md`에, 올릴 파일은 `deploy/`에 있다.
+한 프로젝트에서 일하는 AI 에이전트들이 같은 팀 정보를 읽고 쓰게 하는 원격 MCP 서버다. 2026-11-17에 AWS 서버 한 대에 올렸고, 2026-11-18부터 사람은 구글 계정으로 들어온다. 이 저장소의 개발도 Garlic(프로젝트 키 `garlic`)으로 한다. 토큰으로 접속해 항목을 넣고(`add_item`), 찾고(`search_items`), 열고(`get_item`), 폐기하고(`retire_item`), 작업 기록을 남길 수 있다(`log_work`). 작업을 시작할 때는 `brief`로 넘겨받은 작업과 지켜야 할 것을 받는다. 파일을 고치기 전에는 고칠 영역을 등록해서(`claim_area`) 두 에이전트가 같은 곳을 동시에 고치지 않게 한다. 팀이 쓰기로 한 스킬 같은 AI 세팅은 `list_settings`로 받는다. 글 규칙은 세션마다 토큰을 쓰고 에이전트가 어길 수도 있어서, Garlic은 승인된 규칙을 검사로 옮기게 돕는다. 규칙마다 무엇이 지키는지(린트, 시험, 훅, 사람 판단)를 승인자가 화면에서 적고, `brief`는 린트나 시험이 지키는 규칙을 "검사가 지키는 것"에 번호만 싣는다. 작업 기록에 같은 글 규칙을 30일 안에 두 번 어겼다고 적히면 팀 지식 화면이 검사로 바꾸자고 알린다. 토큰은 프로젝트 주인이 발급하고 서버는 해시만 DB에 둔다. DB는 MySQL 8.4다. 서버 한 대에 Docker Compose로 서버, MySQL, Nginx를 띄운다. 순서와 해 보지 않은 것은 `docs/deploy.md`에, 올릴 파일은 `deploy/`에 있다.
 
 기획과 설계의 기준은 노션 "상세 설계"다. 2026-11-17 인수인계는 `docs/archive/GARLIC_CONTEXT.md`에 있고, 지금 코드와 다른 문장이 있다.
 
