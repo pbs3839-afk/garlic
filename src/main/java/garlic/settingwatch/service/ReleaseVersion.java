@@ -37,6 +37,11 @@ public record ReleaseVersion(List<Integer> numbers, String prerelease) implement
 		return Optional.of(new ReleaseVersion(List.copyOf(numbers), pre));
 	}
 
+	/** 프리릴리스(-rc.1, -beta 같은 꼬리)가 없는 정식 버전인지. */
+	public boolean stable() {
+		return this.prerelease.isEmpty();
+	}
+
 	/** 보여 주는 글. 앞의 v 하나만 뗀다. */
 	public static String display(String raw) {
 		if (raw != null && raw.length() > 1 && (raw.charAt(0) == 'v' || raw.charAt(0) == 'V')

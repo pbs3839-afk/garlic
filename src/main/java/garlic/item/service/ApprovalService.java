@@ -3,6 +3,7 @@ package garlic.item.service;
 import java.time.Clock;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 
 import garlic.common.ApiError;
 import garlic.common.Inputs;
@@ -73,11 +74,15 @@ public class ApprovalService {
 	}
 
 	public ReviewApproveResponse approve(SignedIn me, String project, long id, ReviewApproveRequest request) {
-		String approver = approverName(project, me);
-		return approve(project, id, request, approver);
+		approverName(project, me);
+		return approve(project, id, request, () -> approverName(project, me));
 	}
 
 	public ReviewApproveResponse approve(String project, long id, ReviewApproveRequest request, String by) {
+		return approve(project, id, request, () -> by);
+	}
+
+	private ReviewApproveResponse approve(String project, long id, ReviewApproveRequest request, Supplier<String> approver) {
 		long readAt = readAt(request == null ? null : request.updatedAt());
 		SettingUseRequest use = request == null ? null : request.setting();
 		this.choices.checkUse(project, use);
@@ -85,6 +90,7 @@ public class ApprovalService {
 		try {
 			retired = this.transaction.execute(tx -> {
 				this.people.lockProject(project);
+				String by = approver.get();
 				ItemDto item = reviewItem(project, id, readAt);
 				boolean setting = this.choices.isSetting(project, id);
 				long now = this.clock.millis();
@@ -118,13 +124,19 @@ public class ApprovalService {
 	}
 
 	public ReviewRejectResponse reject(SignedIn me, String project, long id, ReviewStampRequest stamp) {
-		String approver = approverName(project, me);
-		return reject(project, id, stamp, approver);
+		approverName(project, me);
+		return reject(project, id, stamp, () -> approverName(project, me));
 	}
 
 	public ReviewRejectResponse reject(String project, long id, ReviewStampRequest stamp, String by) {
+		return reject(project, id, stamp, () -> by);
+	}
+
+	private ReviewRejectResponse reject(String project, long id, ReviewStampRequest stamp, Supplier<String> approver) {
 		long readAt = readAt(stamp == null ? null : stamp.updatedAt());
 		this.transaction.executeWithoutResult(tx -> {
+			this.people.lockProject(project);
+			String by = approver.get();
 			reviewItem(project, id, readAt);
 			if (this.items.reject(project, id, readAt, by, this.clock.millis()) == 0) {
 				throw ApiError.conflict("changed", CHANGED);
@@ -134,11 +146,15 @@ public class ApprovalService {
 	}
 
 	public ReviewItemResponse edit(SignedIn me, String project, long id, ReviewEditRequest edit) {
-		String approver = approverName(project, me);
-		return edit(project, id, edit, approver);
+		approverName(project, me);
+		return edit(project, id, edit, () -> approverName(project, me));
 	}
 
 	public ReviewItemResponse edit(String project, long id, ReviewEditRequest edit, String by) {
+		return edit(project, id, edit, () -> by);
+	}
+
+	private ReviewItemResponse edit(String project, long id, ReviewEditRequest edit, Supplier<String> approver) {
 		long readAt = readAt(edit == null ? null : edit.updatedAt());
 		String title = Inputs.text(edit.title());
 		String summary = Inputs.text(edit.summary());
@@ -147,6 +163,8 @@ public class ApprovalService {
 		Secrets.checkNoSecrets(title, summary);
 		try {
 			this.transaction.executeWithoutResult(tx -> {
+				this.people.lockProject(project);
+				String by = approver.get();
 				reviewItem(project, id, readAt);
 				if (this.items.edit(project, id, readAt, title, summary, by, this.clock.millis()) == 0) {
 					throw ApiError.conflict("changed", CHANGED);
@@ -160,6 +178,10 @@ public class ApprovalService {
 		return view(project, this.items.find(project, id).orElseThrow());
 	}
 
+	/**
+	 * 승인자인지 본다. 요청 처음에 한 번 보고(빨리 거절), 트랜잭션 안에서 프로젝트 줄을 잠근 뒤 다시 본다.
+	 * 역할 바꾸기와 내보내기도 같은 줄을 잠그므로, 확인과 쓰기 사이에 승인자 자격이 빠질 수 없다.
+	 */
 	private String approverName(String key, SignedIn me) {
 		return this.people.requireSeat(key, me).requireApprover().name();
 	}

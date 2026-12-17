@@ -100,12 +100,15 @@ class RequestStatementsTest {
 			assertThat(one).as("읽기 전용을 켜고 끄는 문장은 DB에 보내지 않는다")
 				.noneMatch(sql -> sql.toUpperCase().contains("SESSION TRANSACTION READ"));
 		}
-		assertThat(free.size()).as("free %s", free).isLessThanOrEqualTo(12);
-		assertThat(taken.size()).as("taken %s", taken).isLessThanOrEqualTo(12);
-		assertThat(mine.size()).as("mine %s", mine).isLessThanOrEqualTo(12);
-		assertThat(extend.size()).as("extend %s", extend).isLessThanOrEqualTo(14);
-		assertThat(search.size()).as("search %s", search).isLessThanOrEqualTo(12);
-		assertThat(brief.size()).as("brief %s", brief).isLessThanOrEqualTo(40);
+		for (List<String> one : List.of(free, taken, mine, extend, brief, search)) {
+			assertThat(one.get(0)).as("토큰 확인은 트랜잭션 없이 문장 하나로 한다 %s", one).containsIgnoringCase("members");
+		}
+		assertThat(free.size()).as("free %s", free).isLessThanOrEqualTo(7);
+		assertThat(taken.size()).as("taken %s", taken).isLessThanOrEqualTo(7);
+		assertThat(mine.size()).as("mine %s", mine).isLessThanOrEqualTo(7);
+		assertThat(extend.size()).as("extend %s", extend).isLessThanOrEqualTo(9);
+		assertThat(search.size()).as("search %s", search).isLessThanOrEqualTo(7);
+		assertThat(brief.size()).as("brief %s", brief).isLessThanOrEqualTo(35);
 	}
 
 	private String check(String path, String branch) throws Exception {

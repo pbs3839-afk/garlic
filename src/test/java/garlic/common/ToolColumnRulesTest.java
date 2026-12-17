@@ -109,15 +109,15 @@ class ToolColumnRulesTest {
 		long humanTask = task("사람 일");
 		this.s.pass("에이전트가 도구와 같이 가져가기", TAKE, "lee", tick(), "Claude", "lee", tick(), agentTask);
 		this.s.pass("사람이 화면에서 가져가기(도구 없음)", TAKE, "kim", tick(), null, "kim", tick(), humanTask);
-		this.s.pass("맡은 채로 제목 고치기는 그대로 됨", "UPDATE tasks SET title='에이전트 일 다듬기', updated_by='lee', updated_at=? "
-				+ "WHERE id=?", tick(), agentTask);
+		this.s.reject("제목 고치기 거절(서버 계정에 권한 없음)", "UPDATE tasks SET title='에이전트 일 다듬기', updated_by='lee', "
+				+ "updated_at=? WHERE id=?", tick(), agentTask);
 		this.s.pass("내려놓으면 도구도 비움", RELEASE, null, tick(), agentTask);
 		this.s.pass("다시 다른 도구로 가져가기", TAKE, "kim", tick(), "Gemini", "kim", tick(), agentTask);
 		this.s.check("가져간 도구", this.s.value("SELECT taken_tool FROM tasks WHERE id=?", agentTask), "Gemini");
 	}
 
 	private void 다시_만든_트리거의_기존_규칙() {
-		long agentTask = task("에이전트 일 다듬기");
+		long agentTask = task("에이전트 일");
 		this.s.reject("만든 경로 바꾸기 거절", "UPDATE tasks SET created_via='human', created_tool=NULL, updated_at=? WHERE id=?",
 				tick(), agentTask);
 		this.s.reject("만든 시각 바꾸기 거절", "UPDATE tasks SET created_at=created_at-1, updated_at=? WHERE id=?", tick(), agentTask);

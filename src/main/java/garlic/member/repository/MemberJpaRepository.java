@@ -12,10 +12,6 @@ import org.springframework.data.repository.query.Param;
 
 interface MemberJpaRepository extends JpaRepository<MemberEntity, Long> {
 
-	@Query("select m from MemberEntity m where m.project = :project and m.tokenHash = :hash and m.status = 'active' "
-			+ "and m.kind = 'member'")
-	Optional<MemberEntity> findLiveAgent(@Param("project") String project, @Param("hash") String tokenHash);
-
 	@Query("select count(m) > 0 from MemberEntity m where m.tokenHash = :hash and m.status = 'active' and m.kind = 'member'")
 	boolean existsLiveAgent(@Param("hash") String tokenHash);
 
