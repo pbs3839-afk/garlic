@@ -2,6 +2,7 @@ package garlic.settingchoice.service;
 
 import java.time.Clock;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -201,6 +202,11 @@ public class SettingChoiceService {
 	/** 세팅 종류(kinds.is_setting)의 항목인지. 승인 트랜잭션 안에서 부른다. */
 	public boolean isSetting(String project, long itemId) {
 		return this.choices.settingItem(project, itemId).isPresent();
+	}
+
+	/** 주어진 번호 가운데 세팅 종류의 항목 번호. 승인 대기 목록을 한 번에 그릴 때 쓴다. */
+	public Set<Long> settingIds(String project, Collection<Long> itemIds) {
+		return this.choices.settingIds(project, itemIds);
 	}
 
 	/** 승인 화면이 보내는 쓰임 값을 승인 전에 검사한다. */

@@ -2,6 +2,7 @@ package garlic.settingchoice.repository;
 
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -42,6 +43,23 @@ public class SettingChoiceRepository {
 
 	SettingChoiceRepository(EntityManager entities) {
 		this.entities = entities;
+	}
+
+	/** 주어진 번호 가운데 세팅 종류(kinds.is_setting)의 항목 번호. */
+	public Set<Long> settingIds(String project, Collection<Long> ids) {
+		if (ids.isEmpty()) {
+			return Set.of();
+		}
+		Set<Long> found = new HashSet<>();
+		for (Object id : this.entities
+			.createNativeQuery("SELECT i.id FROM items i JOIN kinds k ON k.project = i.project AND k.`key` = i.kind "
+					+ "WHERE i.project = :project AND i.id IN (:ids) AND k.is_setting = 1")
+			.setParameter("project", project)
+			.setParameter("ids", ids)
+			.getResultList()) {
+			found.add(((Number) id).longValue());
+		}
+		return found;
 	}
 
 	public Optional<SettingItem> settingItem(String project, long id) {
