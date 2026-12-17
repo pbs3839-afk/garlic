@@ -18,6 +18,7 @@ public class OpsAdmins {
 
 	private final Set<String> allowed;
 
+	// "프로젝트키/이름" 모양만 받고 나머지는 버린다
 	public OpsAdmins(@Value("${garlic.ops.admins:}") String admins) {
 		this.allowed = Arrays.stream(admins.split(","))
 			.map(String::trim)
@@ -25,6 +26,7 @@ public class OpsAdmins {
 			.collect(Collectors.toUnmodifiableSet());
 	}
 
+	/** 토큰의 프로젝트와 주인이 목록에 있으면 true. */
 	public boolean allows(Caller caller) {
 		return caller != null && this.allowed.contains(caller.project() + "/" + caller.member());
 	}
