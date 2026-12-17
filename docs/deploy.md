@@ -712,6 +712,7 @@ Compose로 띄우면 `.env`의 여섯 개를 넣는다. 나머지는 `compose.ya
 | `GARLIC_HSTS_MAX_AGE` | 브라우저가 HTTPS로만 열기로 기억하는 시간(초) | 31536000 | `.env`의 값. 없으면 300 |
 | `GARLIC_CLIENT_IP_HEADER` | 앞단의 서버가 보낸 곳을 적어 주는 헤더의 이름 | 직접 연결한 주소로 센다 | `X-Forwarded-For` |
 | `GARLIC_LIMIT_MAX_FAILURES` | 같은 곳에서 토큰을 몇 번 틀리면 막을지. 0이면 끈다 | 30 | `.env`에 넣으면 그 값. 없으면 30 |
+| `GARLIC_REQUESTS_PER_MINUTE` | 에이전트 토큰 하나가 1분에 보낼 수 있는 요청 수. 넘으면 429. 0이면 끈다 | 300 | `.env`에 넣으면 그 값. 없으면 300 |
 | `GARLIC_LIMIT_WINDOW` | 그 횟수를 세는 시간 | 15m | 기본값 |
 | `GARLIC_LIMIT_BLOCK` | 막아 두는 시간 | 15m | 기본값 |
 
