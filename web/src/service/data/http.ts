@@ -239,6 +239,7 @@ export function createHttpServiceApi(): ServiceApi {
     setGuard: (key, id, guard, updatedAt) =>
       send('POST', `${project(key)}/items/${id}/guard`, { kind: guard?.kind ?? null, check: guard?.check ?? null, updatedAt }),
     slippedRules: (key) => send('GET', `${project(key)}/items/slipped`),
+    unusedRules: (key) => send('GET', `${project(key)}/items/unused`),
     projectHistory: (key) => send('GET', `${project(key)}/history`),
     githubWebhook: (key) => send('GET', `${project(key)}/github-webhook`),
     renewGithubWebhook: (key) => send('POST', `${project(key)}/github-webhook`),

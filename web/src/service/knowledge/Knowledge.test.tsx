@@ -115,3 +115,16 @@ describe('같은 지적', () => {
     expect(await within(detail).findByRole('heading', { name: '서버는 AWS 한 대에 올린다' })).toBeInTheDocument();
   });
 });
+
+describe('안 쓰이는 글 규칙', () => {
+  test('60일 동안 작업 기록에 나오지 않은 글 규칙을 알리고, 누르면 그 항목이 열린다', async () => {
+    const { user } = openAt('/p/game/items');
+    const notice = await screen.findByText(/60일 동안 작업 기록에 한 번도 나오지 않은 글 규칙이 1건 있어요/);
+    const box = notice.closest('.unused-rules') as HTMLElement;
+    expect(within(box).getByText(/승인한 뒤 한 번도 작업 기록에 나오지 않았어요/)).toBeInTheDocument();
+    expect(within(box).queryByText(/목록 API는 한 번에 20건씩 준다/)).not.toBeInTheDocument();
+    await user.click(within(box).getByRole('button', { name: /새 파일 맨 위에 만든 사람을 적는다/ }));
+    const detail = screen.getByRole('region', { name: '고른 항목' });
+    expect(await within(detail).findByRole('heading', { name: '새 파일 맨 위에 만든 사람을 적는다' })).toBeInTheDocument();
+  });
+});
