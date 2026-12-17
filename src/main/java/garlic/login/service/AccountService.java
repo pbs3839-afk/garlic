@@ -7,6 +7,7 @@ import java.util.Locale;
 import java.util.Optional;
 
 import garlic.common.ApiError;
+import garlic.common.ErrorCode;
 import garlic.common.DailyLimits;
 import garlic.login.dto.IdentityDto;
 import garlic.login.dto.SignedIn;
@@ -61,7 +62,7 @@ public class AccountService {
 				.map(MyProjectDto::key)
 				.toList();
 			if (!owned.isEmpty()) {
-				throw ApiError.conflict("owner_of_projects", "주인인 프로젝트(" + String.join(", ", owned)
+				throw new ApiError(ErrorCode.OWNER_OF_PROJECTS, "주인인 프로젝트(" + String.join(", ", owned)
 						+ ")가 있어서 탈퇴할 수 없어요. 먼저 다른 사람에게 주인을 넘기거나 프로젝트를 닫아 주세요.");
 			}
 			long now = this.clock.millis();
@@ -70,7 +71,7 @@ public class AccountService {
 			}
 			this.sessions.endAllOf(me.userId(), now);
 			if (!this.users.erase(me.userId(), now)) {
-				throw ApiError.conflict("left_already", "이미 탈퇴한 계정이에요. 다시 로그인해 주세요.");
+				throw new ApiError(ErrorCode.LEFT_ALREADY, "이미 탈퇴한 계정이에요. 다시 로그인해 주세요.");
 			}
 		});
 		log.info("탈퇴: 사람={}", me.userId());
@@ -84,7 +85,7 @@ public class AccountService {
 				Optional<UserDto> known = this.users.bySub(identity.subject());
 				Optional<UserDto> sameEmail = this.users.byEmail(identity.email());
 				if (sameEmail.isPresent() && (known.isEmpty() || sameEmail.get().id() != known.get().id())) {
-					throw ApiError.forbidden("email_taken", "이 메일은 다른 구글 계정에 이어져 있어요. 서버를 맡은 사람에게 알려 주세요.");
+					throw new ApiError(ErrorCode.EMAIL_TAKEN, "이 메일은 다른 구글 계정에 이어져 있어요. 서버를 맡은 사람에게 알려 주세요.");
 				}
 				if (known.isPresent()) {
 					this.users.refresh(known.get().id(), identity.email(), name, now);
@@ -97,7 +98,7 @@ public class AccountService {
 			});
 		}
 		catch (DuplicateKeyException e) {
-			throw ApiError.conflict("busy", "같은 계정으로 동시에 로그인했어요. 다시 로그인해 주세요.");
+			throw new ApiError(ErrorCode.BUSY, "같은 계정으로 동시에 로그인했어요. 다시 로그인해 주세요.");
 		}
 	}
 

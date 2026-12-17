@@ -7,6 +7,7 @@ import garlic.agentlogin.dto.AgentConnectionResponse;
 import garlic.agentlogin.dto.HostedStartResponse;
 import garlic.agentlogin.repository.AgentLoginRepository;
 import garlic.common.ApiError;
+import garlic.common.ErrorCode;
 import garlic.login.dto.SignedIn;
 import garlic.member.dto.SeatDto;
 import garlic.member.repository.SeatRepository;
@@ -59,7 +60,7 @@ public class AgentConnectionService {
 		long holder = this.logins.liveOwner(key, id)
 			.orElseThrow(() -> ApiError.notFound("연결을 찾지 못했어요. 이미 끊었을 수 있어요. 목록을 새로 고쳐 주세요."));
 		if (holder != me.userId() && !seat.owner()) {
-			throw ApiError.forbidden("not_yours", "남의 연결은 프로젝트 주인만 끊을 수 있어요. 주인에게 부탁해 주세요.");
+			throw new ApiError(ErrorCode.NOT_YOURS, "남의 연결은 프로젝트 주인만 끊을 수 있어요. 주인에게 부탁해 주세요.");
 		}
 		this.logins.revoke(id, seat.name(), "person", this.clock.millis());
 		log.info("사람이 에이전트 연결을 끊음: 프로젝트={} 연결={} 끊은 사람={}", key, id, me.userId());

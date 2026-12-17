@@ -11,6 +11,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import garlic.common.ApiError;
+import garlic.common.ErrorCode;
 import garlic.common.Inputs;
 import garlic.common.Secrets;
 import garlic.login.dto.SignedIn;
@@ -117,8 +118,8 @@ public class SettingChoiceService {
 		catch (PickRefused refused) {
 			throw switch (refused.problem()) {
 				case NOT_FOUND -> ApiError.notFound("이 프로젝트에 없는 세팅이에요(#" + itemId + ").");
-				case NOT_USABLE -> ApiError.conflict("not_usable", "승인된 세팅만 고를 수 있어요. 목록을 다시 불러와 주세요.");
-				case REQUIRED -> ApiError.conflict("required", "필수 세팅이라 모두가 써요. 고르거나 풀 수 없어요.");
+				case NOT_USABLE -> new ApiError(ErrorCode.NOT_USABLE, "승인된 세팅만 고를 수 있어요. 목록을 다시 불러와 주세요.");
+				case REQUIRED -> new ApiError(ErrorCode.REQUIRED, "필수 세팅이라 모두가 써요. 고르거나 풀 수 없어요.");
 			};
 		}
 		return response(project, seat);
@@ -172,7 +173,7 @@ public class SettingChoiceService {
 			SettingItem item = this.choices.settingItem(project, itemId)
 				.orElseThrow(() -> ApiError.notFound("이 프로젝트에 없는 세팅이에요(#" + itemId + ")."));
 			if (!item.usable()) {
-				throw ApiError.conflict("not_usable", "승인된 세팅만 필수와 선택을 바꿀 수 있어요. 검토 중인 세팅은 승인할 때 정해 주세요.");
+				throw new ApiError(ErrorCode.NOT_USABLE, "승인된 세팅만 필수와 선택을 바꿀 수 있어요. 검토 중인 세팅은 승인할 때 정해 주세요.");
 			}
 			applyUse(project, itemId, use, by, this.clock.millis());
 		});
@@ -300,7 +301,7 @@ public class SettingChoiceService {
 	}
 
 	private static ApiError labelTaken() {
-		return ApiError.conflict("label_taken", "이름이 같은 묶음이 이미 있어요. 다른 이름을 적어 주세요.");
+		return new ApiError(ErrorCode.LABEL_TAKEN, "이름이 같은 묶음이 이미 있어요. 다른 이름을 적어 주세요.");
 	}
 
 	private static String mode(String value) {

@@ -4,7 +4,7 @@ import java.time.Clock;
 import java.util.function.LongUnaryOperator;
 
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.HttpStatus;
+
 import org.springframework.stereotype.Component;
 
 @Component
@@ -75,7 +75,7 @@ public class DailyLimits {
 
 	public void forPerson(Kind kind, LongUnaryOperator countSince) {
 		if (reached(kind, countSince)) {
-			throw new ApiError(HttpStatus.TOO_MANY_REQUESTS, "daily_limit", kind.scope + "에서 최근 24시간의 " + kind.what + " 수가 하루 한도("
+			throw new ApiError(ErrorCode.DAILY_LIMIT, kind.scope + "에서 최근 24시간의 " + kind.what + " 수가 하루 한도("
 					+ limit(kind) + "개)에 닿았어요. 내일 다시 해 주시고, 급하면 서버를 맡은 사람에게 말해 주세요.");
 		}
 	}

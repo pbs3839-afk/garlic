@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Map;
 
 import garlic.common.ApiError;
+import garlic.common.ErrorCode;
 import garlic.common.DailyLimits;
 import garlic.common.Inputs;
 import garlic.common.Pages;
@@ -34,7 +35,7 @@ import garlic.worklog.tool.LogWorkTool;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
-import org.springframework.http.HttpStatus;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -117,7 +118,7 @@ public class ItemService {
 			throw ApiError.invalid(kind.label() + "에는 이유가 필요해요. 왜 이렇게 정했는지와 버린 대안을 이유 칸에 적어 주세요.");
 		}
 		if (Secrets.looksLikeSecret(title, summary, body, reason)) {
-			throw new ApiError(HttpStatus.BAD_REQUEST, "secret", "비밀 값처럼 보이는 것이 있어요. 토큰과 비밀번호는 적지 말고 지운 뒤 다시 해 주세요.");
+			throw new ApiError(ErrorCode.SECRET, "비밀 값처럼 보이는 것이 있어요. 토큰과 비밀번호는 적지 말고 지운 뒤 다시 해 주세요.");
 		}
 
 		String status = kind.needsApproval() ? ItemStatus.REVIEW : ItemStatus.VALID;
@@ -151,17 +152,17 @@ public class ItemService {
 			ItemDto item = this.items.find(key, id)
 				.orElseThrow(() -> ApiError.notFound("이 프로젝트에 없는 항목이에요(#" + id + "). 목록을 다시 불러 주세요."));
 			if (ItemStatus.RETIRED.equals(item.status())) {
-				throw ApiError.conflict("retired_already", "이미 폐기된 항목이에요. 목록을 다시 불러 주세요.");
+				throw new ApiError(ErrorCode.RETIRED_ALREADY, "이미 폐기된 항목이에요. 목록을 다시 불러 주세요.");
 			}
 			if (ItemStatus.VALID.equals(item.status()) && !seat.approves()) {
-				throw ApiError.forbidden("approver_only", "따르는 중인 항목은 승인자와 주인만 폐기할 수 있어요. 승인자에게 말해 주세요.");
+				throw new ApiError(ErrorCode.APPROVER_ONLY, "따르는 중인 항목은 승인자와 주인만 폐기할 수 있어요. 승인자에게 말해 주세요.");
 			}
 			if (ItemStatus.REVIEW.equals(item.status()) && !seat.approves() && !item.author().equals(seat.name())) {
-				throw ApiError.forbidden("not_yours", "승인 전 항목은 적은 사람과 승인자, 주인만 거둘 수 있어요. 적은 사람(" + item.author() + ")에게 말해 주세요.");
+				throw new ApiError(ErrorCode.NOT_YOURS, "승인 전 항목은 적은 사람과 승인자, 주인만 거둘 수 있어요. 적은 사람(" + item.author() + ")에게 말해 주세요.");
 			}
 			if (item.updatedAt() != readAt
 					|| this.items.retireByHuman(key, id, readAt, seat.name(), this.clock.millis()) == 0) {
-				throw ApiError.conflict("changed", CHANGED);
+				throw new ApiError(ErrorCode.CHANGED, CHANGED);
 			}
 			return item.status();
 		});
@@ -181,16 +182,16 @@ public class ItemService {
 		this.transaction.executeWithoutResult(tx -> {
 			SeatDto seat = this.people.requireSeat(key, me);
 			if (!seat.approves()) {
-				throw ApiError.forbidden("approver_only", "지키는 수단은 승인자와 주인만 정해요. 승인자에게 말해 주세요.");
+				throw new ApiError(ErrorCode.APPROVER_ONLY, "지키는 수단은 승인자와 주인만 정해요. 승인자에게 말해 주세요.");
 			}
 			ItemDto item = this.items.find(key, id)
 				.orElseThrow(() -> ApiError.notFound("이 프로젝트에 없는 항목이에요(#" + id + "). 목록을 다시 불러 주세요."));
 			if (!ItemStatus.VALID.equals(item.status()) || item.approvedBy() == null) {
-				throw ApiError.conflict("not_binding", "사람이 승인해서 따르는 중인 항목에만 지키는 수단을 정해요.");
+				throw new ApiError(ErrorCode.NOT_BINDING, "사람이 승인해서 따르는 중인 항목에만 지키는 수단을 정해요.");
 			}
 			if (item.updatedAt() != readAt
 					|| this.items.setGuard(key, id, readAt, guard, seat.name(), this.clock.millis()) == 0) {
-				throw ApiError.conflict("changed", CHANGED);
+				throw new ApiError(ErrorCode.CHANGED, CHANGED);
 			}
 		});
 		log.info("지키는 수단 바꿈: 프로젝트={} 항목={} 수단={} 사람={}", key, id, guard == null ? "-" : guard.kind(), me.userId());
@@ -218,7 +219,7 @@ public class ItemService {
 			throw ApiError.invalid("검사 위치는 1~" + Guards.CHECK_MAX + "자예요(지금 " + length + "자). 검사 파일 경로나 CI 잡 이름을 적어 주세요.");
 		}
 		if (Secrets.looksLikeSecret(c)) {
-			throw new ApiError(HttpStatus.BAD_REQUEST, "secret", "비밀 값처럼 보이는 것이 있어요. 토큰과 비밀번호는 적지 말고 지운 뒤 다시 해 주세요.");
+			throw new ApiError(ErrorCode.SECRET, "비밀 값처럼 보이는 것이 있어요. 토큰과 비밀번호는 적지 말고 지운 뒤 다시 해 주세요.");
 		}
 		return new GuardDto(k, c);
 	}
@@ -267,7 +268,7 @@ public class ItemService {
 
 	private static ApiError titleTaken(Long existing) {
 		String which = existing == null ? "" : "(항목 #" + existing + ")";
-		return ApiError.conflict("title_taken", "제목이 같은 따르는 중인 항목이 이미 있어요" + which + ". 같은 내용이면 적지 말고, 다르면 제목을 바꿔 주세요.");
+		return new ApiError(ErrorCode.TITLE_TAKEN, "제목이 같은 따르는 중인 항목이 이미 있어요" + which + ". 같은 내용이면 적지 말고, 다르면 제목을 바꿔 주세요.");
 	}
 
 }

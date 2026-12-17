@@ -14,13 +14,14 @@ import garlic.agentlogin.dto.PendingRequestDto;
 import garlic.agentlogin.repository.AgentLoginRepository;
 import garlic.auth.Tokens;
 import garlic.common.ApiError;
+import garlic.common.ErrorCode;
 import garlic.login.dto.SignedIn;
 import garlic.member.dto.SeatDto;
 import garlic.member.repository.SeatRepository;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpStatus;
+
 import org.springframework.stereotype.Service;
 
 @Service
@@ -70,7 +71,7 @@ public class ConsentService {
 		seat(request, me);
 		long now = this.clock.millis();
 		if (this.logins.liveCount(request.project(), me.userId(), now) >= OAuthRules.MAX_LOGINS) {
-			throw ApiError.conflict("too_many_logins", "이 프로젝트에 붙인 에이전트가 " + OAuthRules.MAX_LOGINS
+			throw new ApiError(ErrorCode.TOO_MANY_LOGINS, "이 프로젝트에 붙인 에이전트가 " + OAuthRules.MAX_LOGINS
 					+ "개라서 더 붙일 수 없어요. 에이전트 연결 화면에서 안 쓰는 연결을 끊고 다시 해 주세요.");
 		}
 		Optional<HostedService> hosted = HostedService.ofRedirect(request.redirectUri());
@@ -83,7 +84,7 @@ public class ConsentService {
 		IssuedCodeDto bound = new IssuedCodeDto(request.clientId(), request.redirectUri(), request.codeChallenge(),
 				request.project(), me.userId(), request.scope(), now + IssuedCodes.LIFE);
 		if (!this.codes.put(Tokens.hash(code), bound)) {
-			throw new ApiError(HttpStatus.SERVICE_UNAVAILABLE, "busy", "지금 로그인이 몰려 있어요. 몇 분 뒤에 에이전트에서 다시 로그인해 주세요.");
+			throw new ApiError(ErrorCode.LOGIN_BUSY, "지금 로그인이 몰려 있어요. 몇 분 뒤에 에이전트에서 다시 로그인해 주세요.");
 		}
 		log.info("에이전트 붙이기 동의: 프로젝트={} 사람={} 범위={}", request.project(), me.userId(), request.scope());
 		Map<String, String> params = new LinkedHashMap<>();
@@ -112,7 +113,7 @@ public class ConsentService {
 
 	private static ApiError notStarted(HostedService service) {
 		String label = service.label();
-		return ApiError.forbidden("hosted_not_started", label + " 연결은 에이전트 연결 화면에서 '" + label + " 연결 시작'을 누른 뒤 10분 안에 "
+		return new ApiError(ErrorCode.HOSTED_NOT_STARTED, label + " 연결은 에이전트 연결 화면에서 '" + label + " 연결 시작'을 누른 뒤 10분 안에 "
 				+ label + "에서 시작한 로그인만 붙일 수 있어요. 직접 시작했다면 이 화면은 거절하고, '" + label + " 연결 시작'을 누른 다음 "
 				+ service.place() + "에서 다시 연결해 주세요. 받은 링크를 다시 열지 마세요.");
 	}
@@ -130,7 +131,7 @@ public class ConsentService {
 	private SeatDto seat(PendingRequestDto request, SignedIn me) {
 		return this.people.seat(request.project(), me.userId())
 			.filter(SeatDto::active)
-			.orElseThrow(() -> ApiError.forbidden("not_member", "프로젝트 '" + request.project()
+			.orElseThrow(() -> new ApiError(ErrorCode.NOT_MEMBER, "프로젝트 '" + request.project()
 					+ "'에 자리가 없어서 에이전트를 붙일 수 없어요. 프로젝트 주인에게 초대를 받거나, 에이전트의 MCP 주소를 확인해 주세요."));
 	}
 

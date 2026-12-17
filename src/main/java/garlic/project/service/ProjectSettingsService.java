@@ -12,6 +12,7 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import garlic.common.ApiError;
+import garlic.common.ErrorCode;
 import garlic.common.Inputs;
 import garlic.common.Secrets;
 import garlic.login.dto.SignedIn;
@@ -85,7 +86,7 @@ public class ProjectSettingsService {
 			SeatDto owner = this.people.requireSeat(key, me).requireOwner();
 			long updatedAt = this.projects.updatedAt(key);
 			if (request.updatedAt() != updatedAt) {
-				throw ApiError.conflict("changed", CHANGED);
+				throw new ApiError(ErrorCode.CHANGED, CHANGED);
 			}
 			long now = Math.max(this.clock.millis(), updatedAt + 1);
 			apply(key, label, roles, kinds, owner.name(), now);
