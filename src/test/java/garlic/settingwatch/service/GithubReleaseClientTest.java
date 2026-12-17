@@ -140,6 +140,31 @@ class GithubReleaseClientTest {
 		assertThat(release.notesUrl()).isEqualTo("https://github.com/acme/skill/releases/tag/v0.9.0");
 	}
 
+	@Test
+	void 태그에서는_프리릴리스보다_정식_버전을_고르고_정식이_없을_때만_프리릴리스를_고른다() throws Exception {
+		String[] tags = { "[{\"name\":\"v1.0.0-rc.1\"},{\"name\":\"v0.9.0\"},{\"name\":\"v1.1.0-beta\"},{\"name\":\"v0.8.0\"}]",
+				"[{\"name\":\"v1.0.0-rc.1\"},{\"name\":\"v1.0.0-rc.2\"},{\"name\":\"v0.9.0-beta\"}]" };
+		String[] picked = new String[1];
+		this.server = start((exchange) -> {
+			if (exchange.getRequestURI().getPath().endsWith("/releases/latest")) {
+				exchange.sendResponseHeaders(404, -1);
+				exchange.close();
+				return;
+			}
+			byte[] body = picked[0].getBytes(StandardCharsets.UTF_8);
+			exchange.getResponseHeaders().add("Content-Type", "application/json");
+			exchange.sendResponseHeaders(200, body.length);
+			try (OutputStream out = exchange.getResponseBody()) {
+				out.write(body);
+			}
+		});
+
+		picked[0] = tags[0];
+		assertThat(client("").latest("acme", "skill").tag()).isEqualTo("v0.9.0");
+		picked[0] = tags[1];
+		assertThat(client("").latest("acme", "skill").tag()).isEqualTo("v1.0.0-rc.2");
+	}
+
 	private GithubReleaseClient client(String token) {
 		return new GithubReleaseClient(URI.create("http://127.0.0.1:" + this.server.getAddress().getPort()), token);
 	}

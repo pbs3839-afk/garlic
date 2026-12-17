@@ -75,7 +75,7 @@ public class GithubReleaseClient implements ReleaseLookup {
 					first = tag;
 				}
 				Optional<ReleaseVersion> parsed = ReleaseVersion.parse(tag);
-				if (parsed.isPresent() && (bestVersion == null || parsed.get().compareTo(bestVersion) > 0)) {
+				if (parsed.isPresent() && better(parsed.get(), bestVersion)) {
 					bestVersion = parsed.get();
 					best = tag;
 				}
@@ -94,6 +94,20 @@ public class GithubReleaseClient implements ReleaseLookup {
 		catch (Exception e) {
 			throw new GithubFailure(200);
 		}
+	}
+
+	/**
+	 * 정식 버전을 프리릴리스보다 먼저 고른다. releases/latest가 프리릴리스를 빼는 것과 맞춘다.
+	 * 정식 버전이 하나도 없을 때만 프리릴리스 가운데 가장 큰 것을 고른다.
+	 */
+	private static boolean better(ReleaseVersion candidate, ReleaseVersion best) {
+		if (best == null) {
+			return true;
+		}
+		if (candidate.stable() != best.stable()) {
+			return candidate.stable();
+		}
+		return candidate.compareTo(best) > 0;
 	}
 
 	private static String notes(JsonNode html, String owner, String repo, String tag) {
