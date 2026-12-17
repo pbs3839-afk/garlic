@@ -109,6 +109,15 @@ public class ApprovalService {
 			});
 		}
 		catch (DuplicateKeyException e) {
+			// 유효 항목의 제목(uq_items_valid_title)과 대신하는 항목(uq_items_valid_replaces) 가운데 무엇이 겹쳤는지 가린다.
+			// 에이전트가 승인 없이 넣은 유효 항목이 같은 항목을 이미 대신하고 있을 수 있다.
+			Long replaces = this.items.find(project, id).map(ItemDto::replaces).orElse(null);
+			if (replaces != null) {
+				this.items.validReplacing(project, replaces).ifPresent(existing -> {
+					throw ApiError.conflict("replaced_already", "바꾸려던 항목(#" + replaces + ")을 이미 대신하는 유효 항목(#"
+							+ existing + ")이 있어요. 반려하고, 그 항목을 기준으로 다시 제안받아 주세요.");
+				});
+			}
 			throw ApiError.conflict("title_taken", "제목이 같은 유효 항목이 이미 있어요. 제목을 고치거나 반려해 주세요.");
 		}
 		return new ReviewApproveResponse(id, ItemStatus.VALID, retired);
