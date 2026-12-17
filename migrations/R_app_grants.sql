@@ -84,7 +84,8 @@ REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON task_history FROM 'garlic_app
 GRANT SELECT, INSERT ON task_history TO 'garlic_app_role';
 
 REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON tasks FROM 'garlic_app_role';
-GRANT SELECT, INSERT, UPDATE (title, body, role, start_on, due_on, status, assignee, taken_at, taken_tool,
+-- 할 일의 제목, 본문, 파트는 만든 뒤 바꾸는 기능이 없다. 바꾸게 되면 그때 여기에 열을 더한다.
+GRANT SELECT, INSERT, UPDATE (start_on, due_on, status, assignee, taken_at, taken_tool,
   updated_by, updated_at, closed_by, closed_at) ON tasks TO 'garlic_app_role';
 
 REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON user_google_accounts FROM 'garlic_app_role';
@@ -97,8 +98,9 @@ REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON work_claim_areas FROM 'garlic
 GRANT SELECT, INSERT ON work_claim_areas TO 'garlic_app_role';
 
 REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON work_claims FROM 'garlic_app_role';
-GRANT SELECT, INSERT, UPDATE (agent_role, tool, summary, task_id, status, expires_at, released_at, released_by,
-  release_reason, log_id) ON work_claims TO 'garlic_app_role';
+-- 작업 중 표시는 등록한 뒤 할 일 연결, 만료 늘리기, 풀기만 한다. 파트, 도구, 요약은 바꾸지 않는다.
+GRANT SELECT, INSERT, UPDATE (task_id, status, expires_at, released_at, released_by, release_reason, log_id)
+  ON work_claims TO 'garlic_app_role';
 
 REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON work_log_items FROM 'garlic_app_role';
 GRANT SELECT, INSERT ON work_log_items TO 'garlic_app_role';

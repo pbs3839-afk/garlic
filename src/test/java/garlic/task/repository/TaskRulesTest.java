@@ -101,14 +101,14 @@ class TaskRulesTest {
 		this.s.reject("만든 사람 바꾸기 거절", "UPDATE tasks SET created_by='lee' WHERE id=?", login);
 		this.s.pass("내려놓기", RELEASE, "lee", tick(), login);
 		this.s.pass("다른 사람이 가져가기", TAKE, "kim", tick(), "kim", tick(), login);
-		this.s.pass("맡은 채로 제목 고치기", "UPDATE tasks SET title='로그인 화면 다듬기', updated_by='kim', updated_at=? WHERE id=?", tick(),
-				login);
+		this.s.reject("제목 고치기 거절(서버 계정에 권한 없음)",
+				"UPDATE tasks SET title='로그인 화면 다듬기', updated_by='kim', updated_at=? WHERE id=?", tick(), login);
 		this.s.pass("맡은 채로 시작일과 마감 고치기",
 				"UPDATE tasks SET start_on='2026-12-08', due_on='2026-12-12', updated_by='kim', updated_at=? WHERE id=?", tick(), login);
 	}
 
 	private void 끝내기와_취소() {
-		long login = task("로그인 화면 다듬기");
+		long login = task("로그인 화면");
 		long deploy = task("배포 문서");
 		this.s.reject("끝낸 사람 없이 끝내기 거절", "UPDATE tasks SET status='done', updated_by='kim', updated_at=? WHERE id=?", tick(), login);
 		long at = tick();
@@ -120,7 +120,7 @@ class TaskRulesTest {
 	}
 
 	private void 이력() {
-		long login = task("로그인 화면 다듬기");
+		long login = task("로그인 화면");
 		this.s.pass("이력 한 줄 넣기", "INSERT INTO task_history(task_id, `change`, changed_by, snapshot, changed_at) "
 				+ "VALUES (?, 'done', 'kim', '{}', ?)", login, tick());
 		this.s.reject("이력 고치기 거절", "UPDATE task_history SET changed_by='x' WHERE task_id=?", login);
@@ -145,7 +145,7 @@ class TaskRulesTest {
 	private void 작업_기록에_잇기() {
 		long search = task("검색");
 		this.s.pass("기록을 할 일에 붙이기", LOG, "game", "lee", search, tick());
-		this.s.pass("끝낸 일에도 기록", LOG, "game", "kim", task("로그인 화면 다듬기"), tick());
+		this.s.pass("끝낸 일에도 기록", LOG, "game", "kim", task("로그인 화면"), tick());
 		this.s.reject("다른 프로젝트의 할 일에 기록 거절", LOG, "game", "lee", task("다른 일"), tick());
 	}
 
