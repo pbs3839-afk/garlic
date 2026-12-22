@@ -17,6 +17,9 @@ import org.springframework.context.annotation.Configuration;
  *
  * <p>기본 것과 다른 점은 하나다. TokenFilter가 요청에 붙인 Caller를 도구가 꺼낼 수 있게 넘긴다.
  * Caller가 없는 요청은 여기서 예외로 끝나서, 토큰 확인을 거치지 않고는 도구에 닿지 못한다.
+ *
+ * <p>나머지 설정은 기본 것처럼 properties에서 옮긴다. 세션 한도와 유휴 시간을 빼면 builder의 기본값
+ * (10만 개, 정리 안 함)이 되어 세션이 서버를 다시 켤 때까지 쌓인다(CVE-2026-59490).
  */
 @Configuration
 public class McpTransportConfig {
@@ -28,6 +31,8 @@ public class McpTransportConfig {
 			.jsonMapper(new JacksonMcpJsonMapper(jsonMapper))
 			.mcpEndpoint(properties.getMcpEndpoint())
 			.keepAliveInterval(properties.getKeepAliveInterval())
+			.maxSessions(properties.getMaxSessions())
+			.sessionIdleTimeout(properties.getSessionIdleTimeout())
 			.disallowDelete(properties.isDisallowDelete())
 			.contextExtractor(request -> {
 				Object caller = request.attribute(Caller.KEY)
