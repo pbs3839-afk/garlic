@@ -22,7 +22,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-/** MCP 세션은 한도까지만 열리고, 쓰지 않는 세션은 정리되어 자리가 난다. */
+/** MCP 세션은 한도까지만 열리고, 쓰는 세션은 남고, 쓰지 않는 세션은 정리되어 자리가 난다. */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT,
 		properties = { "garlic.tokens=kim:test-token-kim:game",
 				"spring.ai.mcp.server.streamable-http.max-sessions=1",
@@ -53,11 +53,18 @@ class McpSessionLimitTest {
 	}
 
 	@Test
-	void 한도를_넘긴_세션은_503이고_유휴_세션이_정리되면_다시_열린다() throws Exception {
+	void 한도를_넘긴_세션은_503이고_쓰는_세션은_남고_쉬는_세션은_정리된다() throws Exception {
 		McpTestClient client = new McpTestClient(this.port);
 		String first = client.openSession("game", KIM);
 
 		assertThat(initialize(client).statusCode()).isEqualTo(503);
+
+		// 유휴 시간(2초)의 두 배를 넘겨도 계속 쓰는 세션은 남는다.
+		Instant busyUntil = Instant.now().plus(Duration.ofSeconds(5));
+		while (Instant.now().isBefore(busyUntil)) {
+			assertThat(client.post("game", KIM, first, LIST_TOOLS).statusCode()).isEqualTo(200);
+			Thread.sleep(300);
+		}
 
 		Instant giveUp = Instant.now().plus(Duration.ofSeconds(15));
 		int status = 503;
