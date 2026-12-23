@@ -49,7 +49,7 @@ When a team runs more than one coding agent on the same repository, each agent s
 - Agent plugin and hooks: `plugin/`
 - Deployment scripts: `deploy/` and `docs/deploy.md`
 
-Garlic is developed with Garlic. Coding agents on this repository brief, claim, and log through the deployed server, every change goes through a pull request with CI and a multi-vendor AI cross-review, and only a human merges. The agent rules are in `AGENTS.md`.
+Garlic is developed with Garlic. Coding agents on this repository brief, claim, and log through the deployed server, every change goes through a pull request with CI and a multi-vendor AI cross-review, and a human merges it or asks an agent to merge that specific pull request. The agent rules are in `AGENTS.md`.
 
 This public repository starts from a single snapshot commit. Earlier history (110 merged pull requests) stays in a private archive because it contains third-party reference screenshots that cannot be published.
 
@@ -71,7 +71,7 @@ License: MIT (see `LICENSE`, with the listed exceptions).
 2. JDK 17 이상과 Docker를 깐다. Maven과 MySQL은 따로 깔지 않아도 된다. 저장소의 `./mvnw`가 Maven 3.10.0을 내려받아 쓰고, 시험이 MySQL 8.4 컨테이너를 스스로 띄운다.
 3. Docker를 켜고 `./mvnw -B test`를 돌려 745건(2026-12-10 `main` 기준)이 통과하는지 본다. JDK가 17보다 낮으면 빌드 맨 앞에서 이유를 알려 주고 멈춘다.
 4. 저장소 폴더를 Cursor로 연다. 에이전트 규칙은 `AGENTS.md`다. 큰 일은 pstack의 `/pstack:poteto-mode`로 한다. 플러그인은 `/plugin marketplace add cursor/plugins`, `/plugin install pstack@cursor-plugins`로 깐다.
-5. 브랜치를 만들어 PR로 올린다. PR을 올리면 GitHub Actions가 같은 시험을 돌린다. 머지는 사람이 한다. 에이전트는 CI와 교차 리뷰가 통과해도 머지하지 않는다.
+5. 브랜치를 만들어 PR로 올린다. PR을 올리면 GitHub Actions가 같은 시험을 돌린다. 머지는 사람이 하거나, 사람이 그 PR을 짚어 맡겼을 때만 에이전트가 한다.
 
 윈도우에서는 `mvnw.cmd`를 쓴다. 윈도우에서 빌드와 시험이 되는지는 아직 확인하지 못했다.
 
