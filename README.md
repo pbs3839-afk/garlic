@@ -70,7 +70,7 @@ License: MIT (see `LICENSE`, with the listed exceptions).
 1. 저장소를 받는다. 2026-12-08부터 공개 저장소라 누구나 받을 수 있다. 이 저장소에 브랜치를 올리려면 팀장이 GitHub 계정을 협업자로 넣어 줘야 하고, 아니면 포크해서 PR을 올린다.
 2. JDK 17 이상과 Docker를 깐다. Maven과 MySQL은 따로 깔지 않아도 된다. 저장소의 `./mvnw`가 Maven 3.10.0을 내려받아 쓰고, 시험이 MySQL 8.4 컨테이너를 스스로 띄운다.
 3. Docker를 켜고 `./mvnw -B test`를 돌려 745건(2026-12-10 `main` 기준)이 통과하는지 본다. JDK가 17보다 낮으면 빌드 맨 앞에서 이유를 알려 주고 멈춘다.
-4. 저장소 폴더를 Cursor로 연다. 에이전트 규칙은 `AGENTS.md`다. 큰 일은 pstack의 `/pstack:poteto-mode`로 한다. 플러그인은 `/plugin marketplace add cursor/plugins`, `/plugin install pstack@cursor-plugins`로 깐다.
+4. 저장소 폴더를 Cursor나 Claude Code로 연다. 에이전트 규칙은 `AGENTS.md`다. Cursor에서 큰 일은 pstack의 `/pstack:poteto-mode`로 한다. 플러그인은 `/plugin marketplace add cursor/plugins`, `/plugin install pstack@cursor-plugins`로 깐다.
 5. 브랜치를 만들어 PR로 올린다. PR을 올리면 GitHub Actions가 같은 시험을 돌린다. 머지는 사람이 하거나, 사람이 그 PR을 짚어 맡겼을 때만 에이전트가 한다.
 
 윈도우에서는 `mvnw.cmd`를 쓴다. 윈도우에서 빌드와 시험이 되는지는 아직 확인하지 못했다.
@@ -91,7 +91,7 @@ License: MIT (see `LICENSE`, with the listed exceptions).
    - Codex: 주소가 같을 때만 이 저장소를 믿는다고 정한다. `codex mcp login garlic`으로 로그인하고 `/mcp`에서 `garlic`이 붙었는지 본다.
    - Gemini CLI: 주소가 같을 때만 저장소 폴더를 믿는다고 정한다. `/mcp auth garlic`으로 로그인한 뒤 `/mcp`에서 `garlic`이 CONNECTED인지 본다. 무료 개인 구글 계정은 Gemini CLI 대신 Antigravity CLI로 옮겨 가서 쓸 수 없을 수 있다.
 
-일은 Cursor에서 한다. 이 저장소에는 파트별 에이전트 파일을 두지 않는다. 같은 브랜치에서 에이전트 둘을 동시에 돌리지 않는다. 역할은 `AGENTS.md`대로 고치는 곳으로 정한다. 서버와 `plugin/`은 backend, `web/`은 frontend, `docs/`는 docs, 화면 시안은 design이다. 지침은 `AGENTS.md` 한 곳이다. `CLAUDE.md`와 `GEMINI.md`는 그 파일을 불러오기만 한다.
+일은 주로 Cursor와 Claude Code에서 한다. 이 저장소에는 파트별 에이전트 파일을 두지 않는다. 같은 브랜치에서 에이전트 둘을 동시에 돌리지 않는다. 역할은 `AGENTS.md`대로 고치는 곳으로 정한다. 서버와 `plugin/`은 backend, `web/`은 frontend, `docs/`는 docs, 화면 시안은 design이다. 지침은 `AGENTS.md` 한 곳이다. `CLAUDE.md`와 `GEMINI.md`는 그 파일을 불러오기만 한다.
 
 ### 2단계 · 플러그인(선택)
 
