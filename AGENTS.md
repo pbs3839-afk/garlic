@@ -1,6 +1,6 @@
 # Garlic 에이전트 지침
 
-주된 작업 도구는 Cursor이고 pstack 플러그인(`pstack@cursor-plugins`)을 쓴다. 큰 일은 `/pstack:poteto-mode`로 한다.
+주된 작업 도구는 Cursor와 Claude Code다. Cursor에서는 pstack 플러그인(`pstack@cursor-plugins`)을 쓰고, 큰 일은 `/pstack:poteto-mode`로 한다.
 
 끝내기 전에 `.github/workflows/test.yml`의 잡과 같은 시험을 돌리고, 돌린 명령과 결과를 남긴다. 확인하지 못한 것은 확인하지 못했다고 적는다. 플러그인 스킬을 바꿨고 Claude CLI가 있으면 `claude plugin validate ./plugin`도 돌린다.
 
