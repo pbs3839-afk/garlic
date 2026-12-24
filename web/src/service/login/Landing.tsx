@@ -5,7 +5,7 @@ import { Compare } from '../parts/Compare';
 import { Icon, type IconName } from '../parts/Icon';
 import { useDocumentTitle, type PublicPageMeta } from '../parts/Page';
 import { Undecided } from '../parts/Undecided';
-import { Link } from '../app/router';
+import { Link, PATH } from '../app/router';
 
 export const LANDING_PAGE: PublicPageMeta = {
   title: 'AI 에이전트는 제안하고 사람이 정해요',
@@ -36,7 +36,7 @@ const PROBLEMS: [string, string][] = [
 export function Landing() {
   const { account } = useService();
   useDocumentTitle(LANDING_PAGE.title);
-  const start = account ? '/projects' : '/start';
+  const start = account ? PATH.PROJECTS : PATH.START;
 
   return (
     <>
@@ -171,7 +171,7 @@ export function Landing() {
           </Link>
         </section>
         <footer className="land-footer">
-          <Link to="/privacy">개인정보처리방침</Link>
+          <Link to={PATH.PRIVACY}>개인정보처리방침</Link>
         </footer>
       </main>
     </>

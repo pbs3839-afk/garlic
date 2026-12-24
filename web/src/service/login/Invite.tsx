@@ -7,7 +7,7 @@ import { useLoad } from '../data/useLoad';
 import { AuthLayout } from '../app/layout/AuthLayout';
 import { Callout, ErrorText, LoadError } from '../parts/Feedback';
 import { PageTitle, useDocumentTitle } from '../parts/Page';
-import { Link, navigate, projectPath } from '../app/router';
+import { Link, navigate, PATH, projectPath } from '../app/router';
 
 // 초대 받기(/invite). 초대 링크(/invite/{값})를 열면 서버가 값을 쿠키로 옮기고 이 화면으로 보낸다. 로그인하지 않았으면 ServiceApp이 로그인으로 먼저 보낸다.
 // 일: 누가 어느 프로젝트에 어떤 자리로 불렀는지 보고 수락한다. 초대한 메일과 로그인한 메일이 같아야 수락된다.
@@ -19,7 +19,7 @@ function Closed({ title, message }: { title: string; message: string }) {
       <PageTitle>{title}</PageTitle>
       <LoadError message={message} />
       <p>
-        <Link to="/projects">내 프로젝트로</Link>
+        <Link to={PATH.PROJECTS}>내 프로젝트로</Link>
       </p>
     </>
   );

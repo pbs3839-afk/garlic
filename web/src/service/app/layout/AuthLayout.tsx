@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Logo } from '../../parts/Brand';
-import { Link } from '../router';
+import { Link, PATH } from '../router';
 
 const STEPS = ['개인/회사 고르기', '로그인', '프로젝트 고르기나 만들기'];
 
@@ -12,7 +12,7 @@ export function AuthLayout({ children, aside, step }: { children: ReactNode; asi
   return (
     <div className="auth">
       <aside className="auth-brand">
-        <Link className="auth-logo" to="/" aria-label="Garlic 첫 화면으로">
+        <Link className="auth-logo" to={PATH.LANDING} aria-label="Garlic 첫 화면으로">
           <Logo tone="light" height={34} />
         </Link>
         <div className="auth-brand-body">

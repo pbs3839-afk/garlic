@@ -2,6 +2,7 @@ import type { ContextType, ReactElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { createHttpServiceApi } from '../data/http';
 import { ServiceContext } from '../data/context';
+import { PATH } from './router';
 import { Landing, LANDING_PAGE } from '../login/Landing';
 import shareImage from '../parts/brand/icon-512.png';
 import { documentTitle, type PublicPageMeta } from '../parts/Page';
@@ -19,8 +20,8 @@ export interface PrerenderedPage {
 }
 
 export const PAGES: PrerenderedPage[] = [
-  { path: '/', file: 'landing.html', meta: LANDING_PAGE, element: <Landing /> },
-  { path: '/privacy', file: 'privacy.html', meta: PRIVACY_PAGE, element: <Privacy /> },
+  { path: PATH.LANDING, file: 'landing.html', meta: LANDING_PAGE, element: <Landing /> },
+  { path: PATH.PRIVACY, file: 'privacy.html', meta: PRIVACY_PAGE, element: <Privacy /> },
 ];
 
 const beforeAccount: NonNullable<ContextType<typeof ServiceContext>> = {

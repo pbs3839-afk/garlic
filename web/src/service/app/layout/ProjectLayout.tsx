@@ -9,7 +9,7 @@ import { LoadError } from '../../parts/Feedback';
 import { Icon, type IconName } from '../../parts/Icon';
 import { PageTitle } from '../../parts/Page';
 import { SearchBox } from '../../parts/SearchBox';
-import { Link, navigate, projectPath, type ProjectTab } from '../router';
+import { Link, navigate, PATH, projectPath, type ProjectTab } from '../router';
 import { AccountMenu } from './AccountMenu';
 import { Menu } from './Menu';
 import { ProjectSwitcher } from './ProjectSwitcher';
@@ -94,7 +94,7 @@ export function ProjectLayout({ projectKey, tab, children }: ProjectLayoutProps)
         <PageTitle>{project.status === 404 ? '프로젝트를 찾지 못했어요' : '프로젝트를 불러오지 못했어요'}</PageTitle>
         <LoadError message={project.error} onRetry={project.status === 404 ? undefined : project.reload} />
         <p>
-          <Link to="/projects">내 프로젝트 목록으로</Link>
+          <Link to={PATH.PROJECTS}>내 프로젝트 목록으로</Link>
         </p>
       </main>
     );
@@ -114,7 +114,7 @@ export function ProjectLayout({ projectKey, tab, children }: ProjectLayoutProps)
         본문으로 건너뛰기
       </a>
       <aside className="side">
-        <Link className="side-logo" to="/projects" aria-label="Garlic 내 프로젝트로">
+        <Link className="side-logo" to={PATH.PROJECTS} aria-label="Garlic 내 프로젝트로">
           <Logo tone="light" height={32} />
         </Link>
         <ProjectSwitcher current={projectKey} />
@@ -146,7 +146,7 @@ export function ProjectLayout({ projectKey, tab, children }: ProjectLayoutProps)
       <div className="app-main">
         <header className="app-top">
           <span className="narrow-only">
-            <Link className="home-link" to="/projects" aria-label="Garlic 내 프로젝트로">
+            <Link className="home-link" to={PATH.PROJECTS} aria-label="Garlic 내 프로젝트로">
               <Mark size={32} />
             </Link>
           </span>

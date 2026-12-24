@@ -8,7 +8,7 @@ import { ProjectLayout } from './layout/ProjectLayout';
 import { TopBar } from './layout/TopBar';
 import { LoadError } from '../parts/Feedback';
 import { PageTitle } from '../parts/Page';
-import { currentPath, landingFor, Link, navigate, useRoute, type Route } from './router';
+import { currentPath, landingFor, Link, navigate, PATH, type Route, useRoute, withNext } from './router';
 import { Activity } from '../activity/Activity';
 import { Choose } from '../projects/Choose';
 import { Connect } from '../connect/Connect';
@@ -64,7 +64,7 @@ export function ServiceApp({ api, mockTools }: ServiceAppProps) {
   useOnLoginRequired(useCallback(() => setAccount(null), []));
 
   useEffect(() => {
-    if (account === null && needsAccount(route)) navigate(`/login?next=${encodeURIComponent(currentPath())}`, { replace: true });
+    if (account === null && needsAccount(route)) navigate(withNext(PATH.LOGIN, currentPath()), { replace: true });
     if (account && (route.name === 'login' || route.name === 'start')) navigate(landingFor(account, route.next), { replace: true });
   }, [account, route]);
 
@@ -154,7 +154,7 @@ function Page({ route }: { route: Route }) {
           <main className="narrow">
             <PageTitle>없는 주소예요</PageTitle>
             <p>
-              주소를 확인해 주세요. <Link to="/">처음으로</Link>
+              주소를 확인해 주세요. <Link to={PATH.LANDING}>처음으로</Link>
             </p>
           </main>
         </>
