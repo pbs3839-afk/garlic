@@ -229,7 +229,7 @@ openssl rand -hex 24
 
 `GARLIC_CREATOR_EMAILS`는 2026-11-26부터 쓰지 않는다(결정 항목 #33). 2026-11-27에 `deploy/compose.yaml`과 `deploy/env.example`에서 지웠다.
 
-승인된 세팅의 GitHub 새 버전 확인은 토큰 없이 공개 저장소만 본다. 그래서 `compose.yaml`과 `env.example`에는 넣지 않았다. 토큰을 넣으려면 공개 저장소 읽기만 되는 토큰을 쓴다. 비공개 저장소를 읽는 토큰을 넣으면 누구나 자기 프로젝트의 세팅으로 그 저장소의 최신 태그를 볼 수 있다.
+`GARLIC_GITHUB_TOKEN`은 스킬 추천(`find_skills`, `recommend_setting`)이 GitHub를 읽을 때 쓴다. 비우면 스킬 추천은 거절되고, 승인된 세팅의 새 버전 확인은 토큰 없이 공개 저장소만 본다. 토큰을 넣으려면 공개 저장소 읽기만 되는 토큰을 쓴다. 비공개 저장소를 읽는 토큰을 넣으면 누구나 자기 프로젝트의 세팅으로 그 저장소의 최신 태그를 볼 수 있다.
 
 띄운다.
 
@@ -552,6 +552,24 @@ deploy/ship.sh
 
 4. 아래 "서버 지표와 그래프"의 "켜는 순서"를 한다. `status.sh`를 이번에 처음 놓은 서버라면 위 "서버가 멈추면 알린다"의 1~5도 한다.
 
+## GitHub 토큰과 하루 한도를 넣은 뒤 처음 올릴 때
+
+2026-12-24에 `compose.yaml`이 `GARLIC_GITHUB_TOKEN`과 하루 한도(`GARLIC_ITEMS_PER_DAY` 등)를 서버에 넘기게 했다. `compose.yaml`과 `env.example`이 바뀌어서 `deploy/ship.sh`가 서버에서 한 번 멈춘다. 처음 한 번은 이렇게 올린다. 다른 파일이 같이 적혀 있으면 그 파일의 순서가 이 문서에 있는지 먼저 본다.
+
+1. 개발 컴퓨터에서 `deploy/ship.sh`를 돌린다. "설정 파일이 바뀌었다: compose.yaml env.example"로 멈춘다.
+2. 서버에 접속해 새 파일을 놓는다. 스킬 추천을 쓰려면 `.env`에 `GARLIC_GITHUB_TOKEN=`과 토큰을 한 줄로 더한다. 한도는 바꿀 때만 넣는다.
+
+```bash
+cd ~/garlic-deploy
+cp compose.yaml compose.yaml.prev-env
+cp ~/garlic-new/garlic-deploy/compose.yaml ~/garlic-new/garlic-deploy/env.example .
+docker compose config -q
+```
+
+3. 개발 컴퓨터에서 `deploy/ship.sh`를 다시 돌린다. 서버가 새 `compose.yaml`로 다시 뜬다.
+
+나중에 `.env`의 값만 바꿨으면 서버에서 `docker compose up -d garlic`을 돌린다.
+
 ## 서버 지표와 그래프
 
 2026-12-09에 사람이 정했다. AIOps 설계의 "서버 안에 Prometheus, Grafana를 올리지 않는다"를 바꿔, 지표 주소를 열고 모니터링 구성을 저장소에 넣되 평소에는 꺼 둔다. 남는 메모리가 1GB쯤이라서다.
@@ -734,6 +752,13 @@ Compose로 띄우면 `.env`의 여섯 개를 넣는다. 나머지는 `compose.ya
 | `GARLIC_CLIENT_IP_HEADER` | 앞단의 서버가 보낸 곳을 적어 주는 헤더의 이름 | 직접 연결한 주소로 센다 | `X-Forwarded-For` |
 | `GARLIC_LIMIT_MAX_FAILURES` | 같은 곳에서 토큰을 몇 번 틀리면 막을지. 0이면 끈다 | 30 | `.env`에 넣으면 그 값. 없으면 30 |
 | `GARLIC_REQUESTS_PER_MINUTE` | 에이전트 토큰 하나가 1분에 보낼 수 있는 요청 수. 넘으면 429. 0이면 끈다 | 300 | `.env`에 넣으면 그 값. 없으면 300 |
+| `GARLIC_SIGNUPS_PER_DAY` | 최근 24시간에 새로 만들 수 있는 수: 서버 전체의 새 가입. 0이면 끈다 | 300 | `.env`에 넣으면 그 값. 없으면 300 |
+| `GARLIC_PROJECTS_PER_DAY` | 최근 24시간에 새로 만들 수 있는 수: 한 사람이 만드는 프로젝트. 0이면 끈다 | 5 | `.env`에 넣으면 그 값. 없으면 5 |
+| `GARLIC_ITEMS_PER_DAY` | 최근 24시간에 새로 만들 수 있는 수: 한 프로젝트의 항목. 0이면 끈다 | 300 | `.env`에 넣으면 그 값. 없으면 300 |
+| `GARLIC_LOGS_PER_DAY` | 최근 24시간에 새로 만들 수 있는 수: 한 프로젝트의 작업 기록. 0이면 끈다 | 500 | `.env`에 넣으면 그 값. 없으면 500 |
+| `GARLIC_TASKS_PER_DAY` | 최근 24시간에 새로 만들 수 있는 수: 한 프로젝트의 할 일. 0이면 끈다 | 300 | `.env`에 넣으면 그 값. 없으면 300 |
+| `GARLIC_CLAIMS_PER_DAY` | 최근 24시간에 새로 만들 수 있는 수: 한 프로젝트의 작업 중 표시. 0이면 끈다 | 500 | `.env`에 넣으면 그 값. 없으면 500 |
+| `GARLIC_GITHUB_TOKEN` | 스킬 추천이 GitHub를 읽는 토큰. 공개 저장소 읽기만 되는 것 | 스킬 추천을 거절한다 | `.env`의 값 |
 | `GARLIC_LIMIT_WINDOW` | 그 횟수를 세는 시간 | 15m | 기본값 |
 | `GARLIC_LIMIT_BLOCK` | 막아 두는 시간 | 15m | 기본값 |
 
