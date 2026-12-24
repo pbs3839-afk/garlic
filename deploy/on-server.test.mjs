@@ -79,7 +79,7 @@ beforeEach(() => {
       '  if [[ "$*" == *--force-recreate* ]] || ! cmp -s garlic.jar "$FAKE_HOME/running.jar"; then rm -f "$FAKE_HOME/no-new-log"; else touch "$FAKE_HOME/no-new-log"; fi\n' +
       '  cp garlic.jar "$FAKE_HOME/running.jar"\nfi\n' +
       'if [ "$2" = logs ] && [ -f "$FAKE_HOME/no-new-log" ]; then exit 0; fi\n' +
-      'if [ "$2" = logs ]; then if $broken; then echo "APPLICATION FAILED TO START"; else echo "Started GarlicApplication in 9.1 seconds"; fi; fi\n' +
+      'if [ "$2" = logs ]; then if $broken; then cat "$FAKE_HOME/new-fails" 2>/dev/null; echo "APPLICATION FAILED TO START"; else echo "Started GarlicApplication in 9.1 seconds"; fi; fi\n' +
       'if [ "$2 $3" = "up -d" ] && $broken && [ -f "$FAKE_HOME/up-fails" ]; then exit 1; fi\n' +
       'if [ "$2" = run ] && [ -f "$FAKE_HOME/nginx-t" ]; then cat "$FAKE_HOME/nginx-t" >&2; exit 1; fi\n',
     0o755,
@@ -223,6 +223,20 @@ test('새 서버가 뜨지 않으면 직전 실행 파일로 되돌리고 화면
   assert.equal(read(path.join(live, 'web/service.html')), 'web old');
 });
 
+test('DB 변경 파일이 실패해 되돌렸으면 DB가 반만 바뀌었을 수 있다고 알린다', () => {
+  for (const line of ['Caused by: x.FlywaySqlScriptException: Failed to execute script 0038_bad.sql', 'Detected failed migration to version 0038 (bad).']) {
+    bundle();
+    write(path.join(home, 'new-fails'), `${line}\n`);
+    const result = run('update');
+
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /직전 실행 파일로 되돌렸다.*DB가 반만 바뀌어 있을 수 있다\(.*0038.*\).*'DB 변경이 실패했을 때'/);
+  }
+  write(path.join(home, 'new-fails'), '');
+  bundle();
+  assert.doesNotMatch(run('update').stderr, /반만 바뀌어/);
+});
+
 test('되돌리기는 직전 판의 실행 파일과 화면을 다시 놓는다', () => {
   bundle();
   assert.equal(run('update').status, 0);
@@ -255,6 +269,66 @@ test('실행 파일이 같은 판을 다시 올려도 서버가 내려갔다고 
 
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /5\/5 끝/);
+});
+
+// 화면(web/)을 맞출 때만 실패하는 rsync.
+function breakRsync() {
+  write(path.join(bin, 'rsync'), '#!/bin/bash\n[[ "$*" == *"/web/"* ]] && exit 11\nexec /usr/bin/env PATH="${PATH#*:}" rsync "$@"\n', 0o755);
+}
+
+test('화면을 맞추다 끊긴 배포는 다시 올리면 끝까지 가고 되돌릴 옛 판도 남는다', () => {
+  const changed = (dir) => write(path.join(dir, 'nginx/templates/routes.conf.template'), 'location /new {}\n');
+  const marker = path.join(live, '.deploy-unfinished');
+  bundle(changed);
+  breakRsync();
+  assert.notEqual(run('update').status, 0);
+  assert.equal(read(path.join(live, 'garlic.jar')), 'jar new');
+  assert.equal(read(path.join(live, 'web/service.html')), 'web old');
+  assert.equal(fs.existsSync(marker), true);
+
+  fs.rmSync(path.join(bin, 'rsync'));
+  bundle(changed);
+  const again = run('update');
+  assert.equal(again.status, 0, again.stderr);
+  assert.equal(read(path.join(live, 'web/service.html')), 'web new');
+  assert.equal(read(path.join(home, 'garlic-prev/garlic.jar')), 'jar old');
+  assert.equal(read(path.join(home, 'garlic-prev/web/service.html')), 'web old');
+  assert.equal(fs.existsSync(marker), false);
+});
+
+test('Nginx 설정만 옮기고 끊겼어도 다시 올릴 때 Nginx를 새로 띄운다', () => {
+  bundle();
+  write(path.join(live, '.deploy-unfinished'), 'bbbbbbb\n');
+  assert.equal(run('update').status, 0);
+  assert.ok(dockerCalls().includes('compose up -d --force-recreate nginx'));
+});
+
+test('같은 판을 다시 올려도 되돌릴 옛 판을 덮지 않는다', () => {
+  bundle();
+  assert.equal(run('update').status, 0);
+  bundle();
+  assert.equal(run('update').status, 0);
+  assert.equal(read(path.join(home, 'garlic-prev/garlic.jar')), 'jar old');
+});
+
+test('새 서버가 뜨지 않아 직전 판으로 돌아왔으면 끝나지 않은 표시를 남기지 않는다', () => {
+  bundle();
+  write(path.join(home, 'new-fails'), '');
+  assert.equal(run('update').status, 1);
+  assert.equal(fs.existsSync(path.join(live, '.deploy-unfinished')), false);
+});
+
+test('rsync가 없으면 아무것도 바꾸지 않고 멈춘다', () => {
+  bundle();
+  const only = path.join(home, 'only');
+  fs.mkdirSync(only);
+  for (const name of ['bash', 'cut', 'sed', 'mkdir', 'rmdir']) {
+    fs.symlinkSync(spawnSync('which', [name], { encoding: 'utf8' }).stdout.trim(), path.join(only, name));
+  }
+  const result = spawnSync('bash', [SCRIPT, 'update'], { encoding: 'utf8', env: { PATH: only, HOME: home } });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /rsync가 없어/);
+  assert.equal(read(path.join(live, 'garlic.jar')), 'jar old');
 });
 
 test('올린 적이 없으면 되돌리기는 이유를 알리고 멈춘다', () => {

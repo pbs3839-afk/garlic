@@ -1,5 +1,5 @@
 // 밖에서 Garlic 서버의 /healthz 를 불러 보고, 멈췄거나 돌아왔을 때만 디스코드에 알린다.
-// GitHub Actions(.github/workflows/uptime.yml)가 5분마다 돌린다. 저장소가 공개라 실행 기록에는 응답 코드만 찍는다.
+// GitHub Actions(.github/workflows/uptime.yml)의 예약이 돌린다(실제로는 몇 시간에 한 번). 저장소가 공개라 실행 기록에는 응답 코드만 찍는다.
 // 실행 결과는 "마지막으로 알린 상태"다. 멈췄다고 알렸으면(또는 이미 알려 둔 상태면) 실패(1)로 끝나고, 다음 실행이 그걸 읽는다.
 // 알리는 데 실패하면 직전 상태를 그대로 남겨, 다음 실행이 다시 알린다.
 import { readFileSync, realpathSync } from 'node:fs';

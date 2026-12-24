@@ -183,7 +183,7 @@ function runShip(args, { live = OTHER, input = 'n\n', body = passed(), ghStatus 
   );
   writeFake(
     path.join(bin, 'ssh'),
-    `#!/bin/bash\n${record(sshLog)}\ncase "$*" in\n  *sed*) printf '%s\\n' "$GARLIC_TEST_LIVE" ;;\nesac\nif [[ "$*" == *bash\\ -s* ]]; then cat >"${sentScript}"; fi\nexit 0\n`,
+    `#!/bin/bash\n${record(sshLog)}\ncase "$*" in\n  *sed*) printf '%s\\n' "$GARLIC_TEST_LIVE" ;;\n  *.deploy-unfinished*) [ -n "\${GARLIC_TEST_UNFINISHED:-}" ] && echo garlic-deploy/.deploy-unfinished ;;\nesac\nif [[ "$*" == *bash\\ -s* ]]; then cat >"${sentScript}"; fi\nexit 0\n`,
   );
   if (includeGh) {
     writeFake(
@@ -325,6 +325,14 @@ test('이미 같은 판이 올라가 있으면 CI를 보지 않는다', () => {
   assert.equal(run.result.status, 0);
   assert.match(run.result.stdout, /이미 origin\/main/);
   assert.equal(run.ghLog, '');
+});
+
+test('지난 배포가 끝까지 가지 않았으면 판이 같아도 다시 올린다', () => {
+  const run = runShip([], { live: SHA, input: 'n\n', extraEnv: { GARLIC_TEST_UNFINISHED: '1' } });
+  assertNoDeploy(run);
+  assert.match(run.result.stdout, /지난 배포가 끝까지 가지 않았다/);
+  assert.match(run.result.stdout, /이 판을 올리려면/);
+  assert.doesNotMatch(run.result.stdout, /할 것이 없다/);
 });
 
 test('같은 판의 미리보기도 CI가 통과해야 올린다', () => {

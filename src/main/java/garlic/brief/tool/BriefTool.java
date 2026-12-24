@@ -55,6 +55,12 @@ public class BriefTool {
 
 	private static final long DAY = 24 * HOUR;
 
+	/**
+	 * 기록은 시각을 먼저 재고 나중에 커밋한다. 그 사이는 DB 연결과 프로젝트 잠금을 기다리는 만큼 길어질 수 있어서, 앞 brief보다
+	 * 이만큼 앞선 기록까지 늦게 들어온 것이 없는지 다시 본다.
+	 */
+	private static final long LATE = 2 * MINUTE;
+
 	private static final int FETCH = 100;
 
 	private static final int OPEN_TASKS = 20;
@@ -120,7 +126,9 @@ public class BriefTool {
 
 	private static final int PENDING = 7;
 
-	private static final int PRINTS = 8;
+	private static final int LATE_LOGS = 8;
+
+	private static final int PRINTS = 9;
 
 	private String brief(Caller caller, String role, Integer days, String since) {
 		String project = caller.project();
@@ -165,6 +173,7 @@ public class BriefTool {
 		prints[RULES] = BriefMark.print(itemKeys(binding.size(), binding) + "\n" + guardKeys(guards));
 		prints[REFERENCES] = BriefMark.print(itemKeys(references, reference));
 		prints[PENDING] = BriefMark.print(itemKeys(waiting.count(), pending));
+		prints[LATE_LOGS] = lateLogs(project, now);
 		String mark = new BriefMark(now, List.of(prints)).text();
 
 		BriefMark before = null;
@@ -236,7 +245,9 @@ public class BriefTool {
 			List<TaskDto> open, List<ClaimDto> working, List<ItemLineDto> binding,
 			Map<Long, BriefGuardDto> guardOf, List<BriefGuardDto> byCi, int references, List<ItemLineDto> reference,
 			BriefWaitingDto waiting, List<ItemLineDto> pending) {
-		long from = before.at();
+		// 앞 brief 때 아직 커밋되지 않았던 기록이 그 뒤에 들어왔으면 그만큼 앞에서부터 읽는다. 이미 본 기록이 겹쳐 나와도 놓치는
+		// 것보다 낫다. 늦게 들어온 것이 없으면 앞 brief의 시각부터만 읽는다.
+		long from = lateLogs(project, before.at()).equals(before.prints().get(LATE_LOGS)) ? before.at() : before.at() - LATE;
 		List<BriefSectionDto> sections = new ArrayList<>();
 		List<String> same = new ArrayList<>();
 		if (changed(before, prints, MINE_PRINT)) {
@@ -267,7 +278,7 @@ public class BriefTool {
 			sections.add(BriefSectionDto.fixed("지켜야 할 것 (" + binding.size() + "건)",
 					"바뀌었으니 앞 brief의 목록 대신 이 목록을 따른다. 제목이 규칙이다. 앞 brief 뒤에 승인되거나 바뀐 것만 요약을 붙인다. "
 							+ "관련된 작업이면 get_item으로 연다.",
-					rules(binding, this.briefs.bindingChangedSince(project, role, from), guardOf)));
+					rules(binding, this.briefs.bindingChangedSince(project, role, before.at() - LATE), guardOf)));
 			if (!byCi.isEmpty()) {
 				sections.add(checkSection(byCi));
 			}
@@ -294,11 +305,16 @@ public class BriefTool {
 		}
 		// 모두에게 보이는 역할과 파트 경로는 앞 brief와 다를 때만 다시 싣는다. 기준 값의 설명도 앞 brief에 있어 뺀다.
 		String header = "Garlic brief (앞 brief 뒤로 바뀐 것만)" + who
-				+ (changed(before, prints, PATHS) ? forAllLine + pathText : "") + "\n- 앞 brief: " + Times.ago(now, from)
+				+ (changed(before, prints, PATHS) ? forAllLine + pathText : "") + "\n- 앞 brief: " + Times.ago(now, before.at())
 				+ settingsLine + "\n- 기준 값: " + mark + "\n- "
 				+ (sections.isEmpty() ? "바뀐 것 없음. 앞 brief대로 한다: " : "아래에 없는 구역은 앞 brief와 같다: ")
 				+ String.join(", ", same) + ".";
 		return BriefText.render(header, sections);
+	}
+
+	/** at 바로 앞의 기록 번호들로 만든 지문. 나중에 다시 만들어 다르면 그 사이 늦게 커밋된 기록이 있다. */
+	private String lateLogs(String project, long at) {
+		return BriefMark.print(this.briefs.logIds(project, at - LATE, at).toString());
 	}
 
 	private static boolean changed(BriefMark before, String[] prints, int index) {

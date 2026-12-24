@@ -29,13 +29,29 @@ function start(suffix, ...args) {
 
 // 서버(garlic) 대신 답하는 작은 Nginx. 받은 주소를 그대로 돌려준다.
 function startBackend(suffix) {
-  const conf = 'server { listen 8080; location / { default_type text/plain; return 200 "backend $request_uri"; } }';
-  return start(suffix, '--network-alias', 'garlic', IMAGE, 'sh', '-c', `echo '${conf}' > /etc/nginx/conf.d/default.conf && exec nginx -g 'daemon off;'`);
+  const conf = 'server { listen 8080; location / { default_type application/json; return 200 "backend $request_uri"; } }';
+  return start(suffix, '--network-alias', 'garlic', IMAGE, 'sh', '-c', `echo '${conf}' > /etc/nginx/conf.d/default.conf && nginx && exec sleep 600`);
 }
 
 function mounts(nginx) {
   return ['-e', 'GARLIC_DOMAIN=garlic.test', '-e', 'GARLIC_HSTS_MAX_AGE=300',
     '-v', `${nginx}/nginx.conf:/etc/nginx/nginx.conf:ro`, '-v', `${nginx}/templates:/etc/nginx/templates:ro`];
+}
+
+// 화면 파일 자리에 놓을 가짜 파일. 압축되는 크기로 만든다.
+function screens() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'garlic-web-'));
+  for (const [name, text] of Object.entries({
+    'web/service.html': `<!doctype html>${'화면 '.repeat(500)}`,
+    'web/assets/app-abc123.js': 'export const a = 1;\n'.repeat(500),
+    'web/assets/app-abc123.css': '.a { color: red; }\n'.repeat(500),
+    'preview/assets/app-abc123.js': 'export const a = 1;\n'.repeat(500),
+  })) {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), text);
+  }
+  fs.chmodSync(dir, 0o755);
+  return ['-v', `${dir}/web:/srv/web:ro`, '-v', `${dir}/preview:/srv/preview:ro`];
 }
 
 function withoutTls() {
@@ -71,7 +87,7 @@ describe('앞단 Nginx', { skip: noDocker }, () => {
   before(async () => {
     docker('network', 'create', NAME);
     startBackend('server');
-    const front = start('front', '-p', '127.0.0.1::8088', ...mounts(withoutTls()), IMAGE);
+    const front = start('front', '-p', '127.0.0.1::8088', ...mounts(withoutTls()), ...screens(), IMAGE);
     base = `http://${docker('port', front, '8088').split('\n')[0]}`;
     await waitFor('/healthz', 200, 20);
   });
@@ -85,6 +101,30 @@ describe('앞단 Nginx', { skip: noDocker }, () => {
     docker('run', '--rm', '--network', NAME, ...mounts(path.join(DEPLOY, 'nginx')), IMAGE, 'nginx', '-t');
   });
 
+  test('이름에 표식이 든 화면 파일은 압축해 보내고 오래 들고 있게 한다', async () => {
+    for (const uri of ['/admin-app/assets/app-abc123.js', '/admin-app/assets/app-abc123.css', '/preview/assets/app-abc123.js']) {
+      const response = await get(uri, { 'accept-encoding': 'gzip' });
+      assert.equal(response.status, 200, uri);
+      assert.equal(response.headers.get('content-encoding'), 'gzip', uri);
+      assert.equal(response.headers.get('cache-control'), 'public, max-age=31536000, immutable', uri);
+      assert.equal(response.headers.get('vary'), 'Accept-Encoding', uri);
+      assert.equal(response.headers.get('x-content-type-options'), 'nosniff', uri);
+      assert.match(await response.text(), /^(export|\.a)/);
+    }
+    const missing = await get('/admin-app/assets/old.js');
+    assert.equal(missing.status, 404);
+    assert.equal(missing.headers.get('cache-control'), null);
+  });
+
+  test('화면 HTML은 저장하지 않고, 서버의 답은 압축하지 않는다', async () => {
+    const page = await get('/login', { 'accept-encoding': 'gzip' });
+    assert.equal(page.headers.get('cache-control'), 'no-store');
+    const api = await get(`/api/me?${'a'.repeat(4000)}`, { 'accept-encoding': 'gzip' });
+    assert.equal(api.status, 200);
+    assert.equal(api.headers.get('content-encoding'), null);
+    assert.equal(api.headers.get('cache-control'), null);
+  });
+
   test('서버 컨테이너의 주소가 바뀌어도 Nginx를 다시 띄우지 않고 새 주소로 넘긴다', async () => {
     const address = (name) => docker('inspect', '-f', '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}', name);
     const old = address(`${NAME}-server`);
@@ -95,6 +135,20 @@ describe('앞단 Nginx', { skip: noDocker }, () => {
     assert.notEqual(address(startBackend('server2')), old);
 
     await waitFor('/healthz', 200, 20);
-    assert.equal(await (await get('/api/me?a=1')).text(), 'backend /api/me?a=1');
+    for (const uri of ['/api/me?a=1', '/invite/abc', '/auth/google/callback?code=a&state=b']) {
+      assert.equal(await (await get(uri)).text(), `backend ${uri}`);
+    }
+  });
+
+  test('서버가 내려가 있어도 초대 값과 로그인 code를 오류 로그에 남기지 않는다', async () => {
+    // 컨테이너는 두고 서버만 끈다. 그래야 바로 연결을 거절한다.
+    docker('exec', `${NAME}-server2`, 'nginx', '-s', 'stop');
+    await waitFor('/healthz', 502, 20);
+    for (const uri of ['/invite/secret-invite', '/auth/google/callback?code=secret-code&state=secret-state', '/api/other']) {
+      assert.equal((await get(uri)).status, 502, uri);
+    }
+    const logs = spawnSync('docker', ['logs', `${NAME}-front`], { encoding: 'utf8' });
+    assert.doesNotMatch(logs.stdout + logs.stderr, /secret-/);
+    assert.match(logs.stderr, /\/api\/other/);
   });
 });

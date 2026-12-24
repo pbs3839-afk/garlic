@@ -18,13 +18,13 @@ deploy/ship.sh
 
 `deploy/ship.sh`가 하는 일이다.
 
-1. 서버에 접속해 올라가 있는 판과 `origin/main`을 비교한다. 같은 커밋이 이미 올라가 있고 미리보기를 같이 올리는 것이 아니면 멈춘다.
+1. 서버에 접속해 올라가 있는 판과 `origin/main`을 비교한다. 같은 커밋이 이미 올라가 있고 미리보기를 같이 올리는 것이 아니면 멈춘다. 지난 배포가 중간에 끊겼으면(서버의 `~/garlic-deploy/.deploy-unfinished`가 남아 있다) 같은 커밋도 다시 올린다.
 2. 올릴 커밋의 GitHub CI를 읽는다. `hooks`, `server`, `web`이 모두 성공이어야 한다. 하나라도 실패했거나, 아직 돌고 있거나, 없으면 어느 검사인지 알리고 멈춘다. 긴급할 때만 `deploy/ship.sh --skip-ci`로 이 확인을 건너뛴다. 확인 질문(`y`)은 그대로다. 되돌리기는 새 커밋을 올리지 않으므로 이 확인을 하지 않는다.
 3. 새로 들어가는 PR과 DB 변경 파일을 보여 준다. `y`를 눌러야 이어 간다.
 4. `origin/main`을 임시 폴더에 꺼내 화면과 서버를 빌드하고 묶는다. 내 작업 폴더와 브랜치는 건드리지 않는다. JDK 17 이상과 Node 22가 있어야 한다.
 5. 묶음을 서버로 보낸다.
 6. 서버에서 DB를 백업하고, 설정 파일(`compose.yaml`, `Dockerfile`, `.dockerignore`, `mysql-init.sh`, `db_accounts.sql`, `backup.sh`, `status.sh`, `restore.sh`, `env.example`)이 그대로인지 본다. 하나라도 바뀌었으면 아무것도 바꾸지 않고 멈춘다. Nginx 설정이 바뀌었으면 임시 컨테이너에서 `nginx -t`로 확인하고, 통과하지 못하면 역시 멈춘다.
-7. 직전 판(실행 파일, `release.properties`, 화면, Nginx 설정)을 서버의 `~/garlic-prev`에 남기고 실행 파일을 바꿔 서버를 다시 띄운다. 3분 안에 `Started GarlicApplication`이 나오지 않으면 직전 실행 파일로 스스로 되돌리고 멈춘다.
+7. 직전 판(실행 파일, `release.properties`, 화면, Nginx 설정)을 서버의 `~/garlic-prev`에 남기고(중간에 끊긴 판이나 같은 판을 다시 올릴 때는 그 전에 남긴 것을 그대로 둔다) 실행 파일을 바꿔 서버를 다시 띄운다. 3분 안에 `Started GarlicApplication`이 나오지 않으면 직전 실행 파일로 스스로 되돌리고 멈춘다.
 8. 화면(`web/`)을 맞추고, Nginx 설정이 바뀌었으면 맞춘 뒤 Nginx를 다시 띄운다. 끝으로 서버 안에서 Nginx를 거쳐 `/healthz`가 200인지 본다. 새 Nginx 설정으로 30초 안에 200이 나오지 않으면 Nginx 설정만 직전 것으로 되돌리고 실패로 끝난다.
 
 서버가 다시 뜨는 10~20초 동안 서버 주소는 502다. 화면만 바뀐 판도 같은 명령으로 올린다. 미리보기(`/preview/`)까지 바꾸려면 `deploy/ship.sh --preview`로 올린다.
@@ -38,6 +38,37 @@ deploy/ship.sh --rollback
 설정 파일이 바뀐 판과, 이 문서에 그 판만의 순서가 적힌 판(아래 "Caddy에서 Nginx로 바꾼 뒤 처음 올릴 때", "트리거를 권한으로 바꾼 뒤 처음 올릴 때", "로그 보관 기간을 넣은 뒤 처음 올릴 때" 같은 것)은 자동으로 올리지 않는다. 그 순서대로 사람이 올린다.
 
 서버 쪽 일은 `deploy/on-server.sh`가 한다. 시험은 `node --test deploy/on-server.test.mjs`이고 가짜 `docker`로 돈다. CI 판단 시험은 `node --test deploy/ci-gate.test.mjs`이고 가짜 `gh`로 돈다. 가동 확인과 하루 상태의 시험은 `node --test deploy/uptime.test.mjs deploy/status.test.mjs`다. 앞단 설정의 시험은 `node --test deploy/nginx.test.mjs`이고 Docker로 진짜 Nginx를 띄운다.
+
+### DB 변경이 실패했을 때
+
+`ship.sh`가 "DB 변경 파일이 실패해 DB가 반만 바뀌어 있을 수 있다"로 멈췄을 때 한다. 직전 실행 파일로 돌아와 서버는 떠 있지만, MySQL은 표를 바꾸는 문장을 되돌리지 않는다. 실패한 파일의 앞 문장이 만든 것과 Flyway의 실패 기록이 DB에 남고, 그 기록이 있는 동안은 고친 판도 뜨지 않는다. 아래에서 하나를 골라 정리한 뒤 고친 판을 올린다. 데이터를 지우는 일이라 사람이 한다.
+
+서버의 `~/garlic-deploy`에서 실패한 파일을 본다.
+
+```bash
+docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot garlic -t -e "SELECT version, script, success FROM flyway_schema_history WHERE success = 0"'
+```
+
+- 손으로 정리한다. 배포 뒤에 쓴 데이터가 남는다. 실패한 파일을 위에서부터 읽고, 실패한 문장 앞의 것이 만든 표나 열을 반대 순서로 지운다. 데이터를 고치거나 지운 문장이 있으면 이 방법을 쓰지 않는다. 다 되돌린 뒤 실패 기록을 지운다.
+
+```bash
+./backup.sh
+docker compose exec mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot garlic'
+```
+
+```sql
+-- 예: 실패한 파일의 앞 문장이 CREATE TABLE new_table 이었을 때
+DROP TABLE new_table;
+DELETE FROM flyway_schema_history WHERE success = 0;
+```
+
+- 배포 직전 백업으로 되살린다. 쉽지만 그 백업 뒤에 쓴 데이터가 사라진다. `backups/`에서 처음 실패한 배포가 만든 파일을 고른다. 그 뒤에 다시 올려 봤으면 가장 최근 파일은 이미 반만 바뀐 DB다.
+
+```bash
+./restore.sh backups/garlic-시각.sql.gz --replace-current-data
+```
+
+2026-12-24에 로컬 Docker에서 두 방법을 다 해 봤다. 정리하기 전에는 고친 판이 `Detected failed migration`으로 실패했고, 정리한 뒤에는 둘 다 끝까지 올라갔다.
 
 ## 정한 것
 
@@ -100,7 +131,7 @@ DuckDNS에 로그인하면 계정 토큰이 나온다. 이 토큰으로 이름�
 
 - 서버는 읽기와 쓰기만 하는 계정(`garlic_app`)으로 DB에 붙고, 변경 파일은 다른 계정(`garlic_migrate`)이 적용한다.
 - 토큰 횟수 제한은 Nginx가 적어 주는 헤더(`X-Forwarded-For`)의 주소로 센다. Nginx는 보낸 사람이 지어내 붙인 헤더를 버리고 자기가 본 주소(`$remote_addr`)로 덮어쓴다. 흔한 예제의 `$proxy_add_x_forwarded_for`를 쓰면 지어낸 값이 이어 붙으니 바꾸지 않는다.
-- Nginx는 요청 기록(access log)을 남기지 않는다. 초대 링크(`/invite/{값}`) 같은 주소에 비밀 값이 들어 있다.
+- Nginx는 요청 기록(access log)을 남기지 않는다. 초대 링크(`/invite/{값}`) 같은 주소에 비밀 값이 들어 있다. 서버에 닿지 못한 요청은 오류 로그에 보낸 곳의 주소와 함께 남는데, 비밀 값이 드는 `/invite/`와 `/auth/`는 오류 로그도 남기지 않는다.
 - HTTPS만 쓰게 하는 헤더를 켠다. 시간은 `.env`의 `GARLIC_HSTS_MAX_AGE`이고 처음에는 300초다.
 - 서버의 메모리는 512MB까지(`-Xmx512m`), MySQL의 버퍼는 256MB다. MySQL의 성능 통계와 바이너리 로그는 껐다. 서버가 한 대이고 복구는 내보낸 파일로 하기 때문이다.
 - 셋 다 멈추면 다시 뜬다(`restart: unless-stopped`).
@@ -459,7 +490,7 @@ cp ~/garlic-new/garlic-deploy/status.sh ~/garlic-deploy/ && chmod +x ~/garlic-de
 deploy/ship.sh
 ```
 
-4. 아래 "서버가 멈추면 알린다"의 1~5를 한다.
+4. 아래 "GitHub 가동 확인과 하루 상태를 켜는 순서"의 1~5를 한다.
 
 ## 백업을 거른 날을 알리게 한 뒤 처음 올릴 때
 
@@ -480,20 +511,42 @@ cp ~/garlic-new/garlic-deploy/backup.sh ~/garlic-new/garlic-deploy/status.sh ~/g
 
 | 무엇 | 언제 | 어디서 |
 | --- | --- | --- |
-| 서버가 답하지 않는다 / 다시 답한다 | 5분마다 보고, 바뀔 때만 | GitHub Actions(`.github/workflows/uptime.yml`, `deploy/uptime.mjs`) |
+| 서버가 답하지 않는다 / 다시 답한다 | 1~5분마다 보고, 바뀔 때만. 아직 켜지 않았다 | 바깥 가동 확인 서비스(아래 "바깥 가동 확인을 켜는 순서") |
+| 위와 같다(보조) | 몇 시간에 한 번 보고, 바뀔 때만 | GitHub Actions(`.github/workflows/uptime.yml`, `deploy/uptime.mjs`) |
 | 하루 상태: 디스크, 남은 메모리, 마지막 백업이 언제였는지, 컨테이너 셋의 상태와 다시 뜬 횟수, 지난 24시간의 서버 오류·경고 수 | 매일 한 번 | 서버의 cron(`status.sh`) |
 
 - 상태 주소 `/healthz`는 로그인 없이 열린다. 서버가 DB에 `SELECT 1`을 물어 답하면 200과 `{"status":"ok"}`, 아니면 503과 `{"status":"down"}`을 준다. DB에는 한 번에 하나만 묻는다. 답을 받은 뒤 5초 안에 다시 오거나 다른 요청이 묻는 중에 오면 DB에 묻지 않고 직전 답을 준다. DB가 닿지 않으면 묻는 요청 하나가 커넥션을 기다리는 동안(기본 30초) 다른 요청은 직전 답을 받는다. 판 번호나 오류 내용은 주지 않는다.
 - 가동 확인은 30초 간격으로 두 번 불러 둘 다 200이 아니면 멈췄다고 본다. 실행 결과는 마지막으로 알린 상태다. 멈췄다고 알렸으면 그 실행의 `health` 스텝이 실패로 끝나고, 다음 실행은 직전 실행의 결과로 상태가 바뀌었는지 안다. 그래서 멈춰 있는 동안 글은 한 번만 온다. 디스코드에 보내다 실패하면 직전 상태를 그대로 남겨 다음 실행이 다시 보낸다. 직전 실행 목록을 읽지 못한 실행은 멈췄을 때만 알린다. 저장소가 공개라 실행 기록은 누구나 본다. 기록에는 응답 코드만 찍는다.
-- GitHub는 예약 실행이 실패하면 그 워크플로의 예약을 마지막으로 바꾼 사람에게 메일을 보낸다. 서버가 멈춰 있는 동안 5분마다 메일이 올 수 있다.
-- 예약 실행은 `GARLIC_UPTIME`이 꺼져 있어도 5분마다 시작해 바로 건너뛰고, 그때마다 main 커밋에 검사 기록을 남긴다. 그래서 `deploy/ship.sh`는 커밋의 검사 목록을 읽지 않고, `test` 워크플로의 이 커밋 실행을 찾아 그 잡(`hooks`, `server`, `web`)을 읽는다. 검사 목록은 쌓인 기록 때문에 잘리고, 1000개를 넘으면 오래된 `test` 검사가 빠진다.
+- GitHub는 예약 실행이 실패하면 그 워크플로의 예약을 마지막으로 바꾼 사람에게 메일을 보낸다. 서버가 멈춰 있는 동안 실행될 때마다 메일이 올 수 있다.
+- 예약 실행은 `GARLIC_UPTIME`이 꺼져 있어도 시작해 바로 건너뛰고, 그때마다 main 커밋에 검사 기록을 남긴다. 그래서 `deploy/ship.sh`는 커밋의 검사 목록을 읽지 않고, `test` 워크플로의 이 커밋 실행을 찾아 그 잡(`hooks`, `server`, `web`)을 읽는다. 검사 목록은 쌓인 기록 때문에 잘리고, 1000개를 넘으면 오래된 `test` 검사가 빠진다.
 - 스크립트가 예상하지 못한 예외로 죽으면 실행을 실패로 두지 않고 실행 화면에 오류 표시만 남긴다. 실패는 "멈췄다고 알렸다"는 뜻이라서다.
-- GitHub의 예약 실행은 몇 분씩 늦을 수 있고, 공개 저장소에 60일 동안 활동이 없으면 예약이 꺼진다. 꺼지면 Actions 화면에서 다시 켠다.
+- GitHub의 예약은 5분마다로 적었지만 그대로 돌지 않는다. 2026-12-09~24에 48번 돌았고 간격은 보통 6시간, 길면 21.5시간이었다. GitHub 문서도 붐빌 때는 늦거나 빠뜨릴 수 있다고 적는다(https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows). 그 사이에 멈췄다 돌아온 것은 모른다. 그래서 이것만 믿지 않는다. 공개 저장소에 60일 동안 활동이 없으면 예약이 꺼진다. 꺼지면 Actions 화면에서 다시 켠다.
 - 하루 상태에는 오류의 수만 넣고 내용은 넣지 않는다. 오류에는 사용자가 보낸 값이 섞일 수 있다(개인정보처리방침의 "서버 로그"). 디스크 80% 이상, 남은 메모리 150MB 미만, 26시간 넘게 없는 백업, 멈춘 컨테이너, 오류 1건 이상 가운데 하나라도 있으면 첫 줄이 "확인할 것이 있어요"가 된다.
 - 오류·경고 수는 지금 컨테이너의 로그만 센다. 배포로 서버 컨테이너를 다시 만든 날은 그 전 로그가 빠져서 적게 나온다. 로그를 읽지 못하면 "서버 로그를 읽지 못했어요"로 적는다.
 - 서버가 통째로 멈춘 날은 하루 상태가 오지 않는다. 그건 가동 확인이 알린다.
 
-켜는 순서다. 사람이 한다.
+### 바깥 가동 확인을 켜는 순서
+
+사람이 가입해서 한다. 무료로 되는 곳은 둘을 찾았다. 조건은 2026-12-24에 각 회사의 글에서 읽었고, 가입해 보지는 않았다.
+
+| 곳 | 무료 조건 | 주의 |
+| --- | --- | --- |
+| UptimeRobot (https://uptimerobot.com/free-uptime-monitoring/) | 50개까지 5분마다. 디스코드 알림이 들어 있다. 상업용으로 써도 된다고 적혀 있다 | 5분보다 자주 보려면 돈을 낸다 |
+| HetrixTools (https://hetrixtools.com/uptimerobot-alternative/) | 15개까지 1분마다. 디스코드 알림이 된다 | 90일에 한 번은 로그인해야 계속 돈다. 잊으면 조용히 멈출 수 있다 |
+
+오래 잊고 있어도 도는 UptimeRobot을 권한다.
+
+1. 디스코드의 알림 채널에서 연동 > 웹후크 > 새 웹후크로 이 서비스에만 줄 주소를 새로 만든다. 백업 알림의 주소를 같이 쓰지 않으면, 서비스를 끊을 때 이것만 지우면 된다.
+2. 서비스에 가입하고 알림 받을 곳(UptimeRobot은 Integrations, HetrixTools는 Contact Lists)에 디스코드를 더해 그 주소를 넣는다.
+3. HTTP(S) 확인을 하나 만든다. 주소는 `https://서버 이름/healthz`, 간격은 무료에서 가장 짧은 것, 알림은 2번의 디스코드로 한다. 로그인 정보나 토큰은 넣지 않는다.
+4. 알림이 오는지 본다. 확인을 하나 더 만들어 주소를 없는 경로(`https://서버 이름/healthz-test`)로 넣으면 "멈췄다"가 와야 한다. 온 것을 보고 그 확인을 지운다.
+5. 위 표의 "아직 켜지 않았다"를 켠 날짜와 서비스 이름으로 바꾼다.
+
+배포로 서버가 다시 뜨는 10~20초에 확인이 겹치면 멈췄다는 글이 한 번 올 수 있다.
+
+### GitHub 가동 확인과 하루 상태를 켜는 순서
+
+사람이 한다.
 
 1. GitHub 저장소의 Settings > Secrets and variables > Actions에 비밀 값 `GARLIC_OPS_DISCORD_WEBHOOK`을 만들고, 서버 `.env`의 `GARLIC_BACKUP_DISCORD_WEBHOOK`과 같은 주소를 넣는다. 넣지 않으면 가동 확인은 돌지만 알리지 않는다.
 2. 같은 화면의 Variables 탭에 변수 `GARLIC_UPTIME`을 만들고 값을 `on`으로 넣는다. 이 변수가 없으면 예약 실행이 돌지 않는다. 서버가 `/healthz`를 모르는 옛 판이면 404라서 "답하지 않아요"가 오니, 새 판을 올린 뒤에 켠다. 끄려면 값을 지우거나 `off`로 바꾼다.
@@ -563,7 +616,7 @@ grep -q "^GARLIC_GRAFANA_PASSWORD=." .env || echo "GARLIC_GRAFANA_PASSWORD=$(ope
 deploy/ship.sh
 ```
 
-4. 아래 "서버 지표와 그래프"의 "켜는 순서"를 한다. `status.sh`를 이번에 처음 놓은 서버라면 위 "서버가 멈추면 알린다"의 1~5도 한다.
+4. 아래 "서버 지표와 그래프"의 "켜는 순서"를 한다. `status.sh`를 이번에 처음 놓은 서버라면 위 "GitHub 가동 확인과 하루 상태를 켜는 순서"의 1~5도 한다.
 
 ## GitHub 토큰과 하루 한도를 넣은 뒤 처음 올릴 때
 
@@ -598,7 +651,7 @@ docker compose config -q
 - 지표는 관리 포트(`GARLIC_MANAGEMENT_PORT`, 기본 8081)에만 열린다. Nginx는 8080만 넘기고 8081은 Compose 안에서만 닿아서 밖에서는 볼 수 없다. 관리 포트에는 `/actuator/prometheus` 하나만 열린다(시험: `MetricsPortTest`).
 - 지표에는 주소의 모양(`/p/{project}/mcp`처럼 프로젝트 키를 뺀 것), 응답 코드, 시간, 메모리 같은 수만 들어간다. 사용자가 보낸 값과 로그는 들어가지 않고 서버 밖으로 나가지 않는다. 디스코드 알림에는 규칙의 이름과 값만 간다.
 - Grafana는 서버 컴퓨터 안(`127.0.0.1:3000`)에서만 열린다. 보안 그룹을 열지 않는다. 내 컴퓨터에서는 SSH 터널로 본다.
-- 서버가 통째로 멈춘 것은 같은 컴퓨터의 Prometheus가 알릴 수 없다. 그건 지금처럼 GitHub Actions의 가동 확인이 알린다(위 "서버가 멈추면 알린다").
+- 서버가 통째로 멈춘 것은 같은 컴퓨터의 Prometheus가 알릴 수 없다. 그건 바깥에서 보는 가동 확인이 알린다(위 "서버가 멈추면 알린다").
 
 알림 규칙은 `deploy/monitoring/rules.yml`에 있다. 시험은 `deploy/rules.test.yml`이고 CI가 `promtool`로 돌린다. 같은 알림은 12시간마다 한 번만 다시 오고, 풀리면 "풀림"이 온다.
 
@@ -686,6 +739,8 @@ curl -sS -H "Authorization: Bearer $GARLIC_TOKEN" https://garlics.duckdns.org/p/
 
 서버의 `web/` 폴더 자체는 지우거나 바꿔치기하지 않는다. Nginx 컨테이너는 뜰 때 붙인 폴더를 계속 붙잡고 있어서, 폴더를 바꾸면 옛 화면을 그대로 내보낸다. 2026-11-23 배포에서 그랬고 `docker compose restart nginx`로 새 폴더를 붙인 뒤에야 새 화면이 나왔다. `on-server.sh`는 폴더 안쪽만 `rsync`로 맞춘다. 2026-11-24 배포에서 이 방법으로 Nginx를 다시 띄우지 않고 새 화면이 나왔다.
 
+JS, CSS, SVG는 `/admin-app/assets/`와 `/preview/assets/`에서만 gzip으로 압축해 보내고 1년 동안 들고 있게 한다. 서버로 넘기는 답은 비밀 값이 들어 있을 수 있어 압축하지 않는다.
+
 화면과 서버의 약속(`web/src/service/data/api.ts`와 서버 컨트롤러)이 바뀐 판은 서버를 먼저 띄우고 화면을 맞춘다. `on-server.sh`가 이 순서로 한다.
 
 로컬에서 서버만 띄우면(`./mvnw spring-boot:run`) 화면은 나오지 않는다. 화면은 `web/`에서 `npm run dev`로 띄운다. 개발 서버가 서버 주소를 8080으로 넘긴다(`web/vite.config.ts`의 `proxy`).
@@ -698,7 +753,7 @@ curl -sS -H "Authorization: Bearer $GARLIC_TOKEN" https://garlics.duckdns.org/p/
 
 2026-11-18에 로컬에서 `GARLIC_DOMAIN=localhost`로 묶음을 띄워 확인했다. `https://localhost/preview/`가 열리고, `/preview`는 `/preview/`로 넘어가고, `/preview/p/game/review`처럼 화면 안의 주소를 직접 열어도 화면이 나온다. 응답에 CSP와 `X-Robots-Tag: noindex, nofollow`가 붙는다. `/p/game/admin`과 MCP 주소(토큰 없이 401)는 전과 같다. 이 컴퓨터의 브라우저가 Caddy의 자체 인증서를 믿지 않아서, 화면을 눌러 보는 것은 같은 CSP를 붙이는 로컬 정적 서버로 했다(첫 화면부터 새 프로젝트, 메인, 승인까지, 넓은 화면과 360px). 콘솔에 CSP 오류가 없었다.
 
-화면 파일(`index.html`)에는 `Cache-Control: no-cache`가 붙는다. 붙이지 않았을 때 브라우저가 옛 화면을 들고 있어서 새로 올린 화면이 보이지 않은 적이 있다. `assets/` 아래 파일은 이름에 내용의 표식이 들어 있어서 붙이지 않는다.
+화면 파일(`index.html`)에는 `Cache-Control: no-cache`가 붙는다. 붙이지 않았을 때 브라우저가 옛 화면을 들고 있어서 새로 올린 화면이 보이지 않은 적이 있다. `assets/` 아래 파일은 이름에 내용의 표식이 들어 있어서 1년 동안 들고 있게 한다(`public, max-age=31536000, immutable`).
 
 내리기. 서버의 `preview/` 폴더를 비운다. 폴더 자체는 지우지 않는다. Nginx가 이 폴더를 물고 있어서, 없으면 Docker가 root 소유의 빈 폴더를 새로 만든다. 비우면 `/preview/`는 404다.
 

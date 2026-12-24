@@ -9,6 +9,8 @@ unpacked="${GARLIC_UNPACK_DIR:-$HOME/garlic-new}"
 previous="${GARLIC_PREVIOUS_DIR:-$HOME/garlic-prev}"
 start_wait="${GARLIC_START_WAIT:-180}"
 nginx_wait="${GARLIC_NGINX_WAIT:-30}"
+# 바꾸기 시작할 때 만들고 끝까지 가면 지운다. 남아 있으면 새 판과 옛 판이 섞였을 수 있다. ship.sh도 이 파일을 본다.
+unfinished="$live/.deploy-unfinished"
 settings=(compose.yaml Dockerfile .dockerignore mysql-init.sh db_accounts.sql backup.sh status.sh restore.sh env.example)
 
 step() {
@@ -81,6 +83,9 @@ started_since() {
 	return 1
 }
 
+# 서버가 DB 변경 파일 때문에 뜨지 못했으면 멈추는 문장 뒤에 붙일 말. 실행 파일을 되돌려도 DB는 돌아오지 않는다.
+db_failed=""
+
 restart_server() {
 	local since
 	since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -91,7 +96,30 @@ restart_server() {
 		return 0
 	fi
 	docker compose logs --no-color --since "$since" --tail 40 garlic >&2 || true
+	# 컨테이너를 새로 만들면 이 로그가 사라지니 지금 본다.
+	local failed
+	failed=$(grep -o -m 1 -E 'Failed to execute script [^ ]+|Detected failed migration to version .*' \
+		<<<"$(docker compose logs --no-color --no-log-prefix --since "$since" garlic 2>/dev/null)" || true)
+	if [ -n "$failed" ]; then
+		db_failed=" DB 변경 파일이 실패해 DB가 반만 바뀌어 있을 수 있다($failed). 고친 판을 올리기 전에 docs/deploy.md의 'DB 변경이 실패했을 때'를 먼저 한다."
+	fi
 	return 1
+}
+
+need_rsync() {
+	command -v rsync >/dev/null || stop "rsync가 없어 화면을 맞출 수 없다. sudo apt install rsync 로 깐다. 아무것도 바꾸지 않았다."
+}
+
+# 직전 판을 남긴다. 복사하다 끊겨도 되돌릴 판이 반쪽이 되지 않게, 다 복사한 뒤에 이름을 바꾼다.
+keep_previous() {
+	rm -rf "$previous.part"
+	mkdir -p "$previous.part"
+	cp -a garlic.jar release.properties nginx web "$previous.part"/
+	if [ -d preview ]; then
+		cp -a preview "$previous.part"/
+	fi
+	rm -rf "$previous"
+	mv "$previous.part" "$previous"
 }
 
 swap_folder() {
@@ -104,6 +132,7 @@ update() {
 	case "$bundle_name" in */* | .*) stop "묶음 이름이 이상하다: $bundle_name" ;; esac
 	[ -f "$live/.env" ] || stop "$live/.env 이 없다. 처음 올리는 서버는 docs/deploy.md의 '서버에 올리는 순서'를 따른다."
 	[ -f "$bundle" ] || stop "$bundle 이 없다. 개발 컴퓨터에서 deploy/ship.sh 로 올린다."
+	need_rsync
 	cd "$live"
 	take_lock
 
@@ -133,22 +162,31 @@ update() {
 	local nginx_changed=false
 	diff -rq "$new/nginx" "$live/nginx" >/dev/null 2>&1 || nginx_changed=true
 	echo "설정 파일은 그대로다. Nginx 설정이 바뀌었나: $nginx_changed"
+	if [ -f "$unfinished" ]; then
+		echo "지난 배포가 끝까지 가지 않았다. 이어서 맞추고 Nginx도 새로 띄운다."
+		nginx_changed=true
+	fi
 	if [ "$nginx_changed" = true ]; then
 		nginx_config_ok "$new/nginx" || stop "새 Nginx 설정이 nginx -t 를 통과하지 못했다. 아무것도 바꾸지 않았다."
 	fi
 
 	step "4/5 서버, 화면, Nginx 설정을 바꾼다"
-	rm -rf "$previous"
-	mkdir -p "$previous"
-	cp -a garlic.jar release.properties nginx web "$previous"/
-	if [ -d preview ]; then
-		cp -a preview "$previous"/
+	# 지금 판이 섞여 있거나 올릴 판과 같으면 직전 판을 덮지 않는다. 덮으면 되돌릴 옛 판이 사라진다.
+	local kept=false
+	if [ -f "$previous/garlic.jar" ] && { [ -f "$unfinished" ] || cmp -s "$new/release.properties" release.properties; }; then
+		kept=true
+		echo "되돌릴 판은 그대로 둔다: $(release_commit "$previous")"
+	else
+		keep_previous
 	fi
+	release_commit "$new" >"$unfinished"
 	cp "$new/garlic.jar" "$new/release.properties" .
 	if ! restart_server; then
 		cp "$previous/garlic.jar" "$previous/release.properties" .
-		restart_server || stop "새 서버가 뜨지 않았고 직전 실행 파일로도 뜨지 않았다. 서버가 내려가 있다. 위 로그를 보고 docs/deploy.md의 되살리기를 본다."
-		stop "새 서버가 ${start_wait}초 안에 뜨지 않아서 직전 실행 파일로 되돌렸다. 화면과 Nginx 설정은 바꾸지 않았다. 위 로그를 본다."
+		restart_server || stop "새 서버가 뜨지 않았고 직전 실행 파일로도 뜨지 않았다. 서버가 내려가 있다. 위 로그를 보고 docs/deploy.md의 되살리기를 본다.$db_failed"
+		[ "$kept" = false ] || stop "새 서버가 ${start_wait}초 안에 뜨지 않아서 직전 실행 파일로 되돌렸다. 화면과 Nginx 설정은 직전 판과 다를 수 있다. deploy/ship.sh --rollback 으로 모두 되돌린다. 위 로그를 본다.$db_failed"
+		rm -f "$unfinished"
+		stop "새 서버가 ${start_wait}초 안에 뜨지 않아서 직전 실행 파일로 되돌렸다. 화면과 Nginx 설정은 바꾸지 않았다. 위 로그를 본다.$db_failed"
 	fi
 	swap_folder "$new/web" web
 	if [ -f "$new/preview/index.html" ]; then
@@ -168,6 +206,7 @@ update() {
 	fi
 
 	step "5/5 끝"
+	rm -f "$unfinished"
 	rm -rf "$unpacked" "$bundle"
 	echo "올린 판: $(release_commit "$live")"
 	echo "화면: https://$(sed -n 's/^GARLIC_DOMAIN=//p' .env | tail -n 1)"
@@ -176,20 +215,25 @@ update() {
 
 rollback() {
 	[ -f "$previous/garlic.jar" ] || stop "되돌릴 판이 없다($previous). deploy/ship.sh 로 올린 적이 있어야 한다."
+	need_rsync
 	cd "$live"
 	take_lock
 	step "직전 판 $(release_commit "$previous") 으로 되돌린다"
+	local mixed=false
+	[ ! -f "$unfinished" ] || mixed=true
+	release_commit "$previous" >"$unfinished"
 	cp "$previous/garlic.jar" "$previous/release.properties" .
 	restart_server || stop "직전 실행 파일로도 서버가 뜨지 않았다. 위 로그를 본다."
 	swap_folder "$previous/web" web
 	if [ -d "$previous/preview" ]; then
 		swap_folder "$previous/preview" preview
 	fi
-	if ! diff -rq "$previous/nginx" nginx >/dev/null 2>&1; then
+	if [ "$mixed" = true ] || ! diff -rq "$previous/nginx" nginx >/dev/null 2>&1; then
 		swap_folder "$previous/nginx" nginx
 		recreate_nginx
 	fi
 	site_answers || stop "직전 판 $(release_commit "$live") 으로 되돌렸지만 Nginx를 거치면 답하지 않는다. 위 로그와 docker compose ps 를 본다."
+	rm -f "$unfinished"
 	echo "되돌렸다: 판 $(release_commit "$live"). DB는 되돌리지 않는다."
 }
 

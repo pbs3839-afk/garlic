@@ -1,3 +1,7 @@
+location ^~ /admin-app/assets/ {
+	include /etc/nginx/conf.d/assets.conf;
+	alias /srv/web/assets/;
+}
 location ^~ /admin-app/ {
 	include /etc/nginx/conf.d/headers.conf;
 	alias /srv/web/;
@@ -7,7 +11,7 @@ location = /preview {
 	return 308 /preview/;
 }
 location ^~ /preview/assets/ {
-	include /etc/nginx/conf.d/headers.conf;
+	include /etc/nginx/conf.d/assets.conf;
 	add_header X-Robots-Tag "noindex, nofollow" always;
 	root /srv;
 }
@@ -94,4 +98,15 @@ location / {
 	proxy_set_header X-Forwarded-Host $host;
 	proxy_buffering off;
 	proxy_read_timeout 1h;
+
+	# 주소에 비밀 값(초대 링크, 구글 로그인의 code)이 든다. 서버에 닿지 못하면 Nginx가 요청 줄을 오류 로그에 그대로 적어서,
+	# 이 둘의 오류는 적지 않는다. 넘기는 방법은 위와 같다.
+	location ^~ /invite/ {
+		error_log /dev/null crit;
+		proxy_pass http://garlic;
+	}
+	location ^~ /auth/ {
+		error_log /dev/null crit;
+		proxy_pass http://garlic;
+	}
 }
