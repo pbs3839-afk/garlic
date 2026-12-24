@@ -101,6 +101,15 @@ public class BriefRepository {
 				+ "AND (next_role IS NULL OR next_role <> ?)", project, since, role).getSingleResult());
 	}
 
+	/** from부터 to 앞까지 남은 작업 기록의 번호. 번호 순이다. */
+	@Transactional(readOnly = true)
+	public List<Long> logIds(String project, long from, long to) {
+		List<?> ids = query("SELECT id FROM work_logs WHERE project = ? AND created_at >= ? AND created_at < ? ORDER BY id", project,
+				from, to)
+			.getResultList();
+		return ids.stream().map(BriefRepository::number).toList();
+	}
+
 	@Transactional(readOnly = true)
 	public List<ItemLineDto> binding(String project, String role) {
 		return lines(project, role, BINDING, null);
