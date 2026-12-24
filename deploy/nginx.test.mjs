@@ -30,7 +30,7 @@ function start(suffix, ...args) {
 // 서버(garlic) 대신 답하는 작은 Nginx. 받은 주소를 그대로 돌려준다.
 function startBackend(suffix) {
   const conf = 'server { listen 8080; location / { default_type application/json; return 200 "backend $request_uri"; } }';
-  return start(suffix, '--network-alias', 'garlic', IMAGE, 'sh', '-c', `echo '${conf}' > /etc/nginx/conf.d/default.conf && exec nginx -g 'daemon off;'`);
+  return start(suffix, '--network-alias', 'garlic', IMAGE, 'sh', '-c', `echo '${conf}' > /etc/nginx/conf.d/default.conf && nginx && exec sleep 600`);
 }
 
 function mounts(nginx) {
@@ -135,6 +135,20 @@ describe('앞단 Nginx', { skip: noDocker }, () => {
     assert.notEqual(address(startBackend('server2')), old);
 
     await waitFor('/healthz', 200, 20);
-    assert.equal(await (await get('/api/me?a=1')).text(), 'backend /api/me?a=1');
+    for (const uri of ['/api/me?a=1', '/invite/abc', '/auth/google/callback?code=a&state=b']) {
+      assert.equal(await (await get(uri)).text(), `backend ${uri}`);
+    }
+  });
+
+  test('서버가 내려가 있어도 초대 값과 로그인 code를 오류 로그에 남기지 않는다', async () => {
+    // 컨테이너는 두고 서버만 끈다. 그래야 바로 연결을 거절한다.
+    docker('exec', `${NAME}-server2`, 'nginx', '-s', 'stop');
+    await waitFor('/healthz', 502, 20);
+    for (const uri of ['/invite/secret-invite', '/auth/google/callback?code=secret-code&state=secret-state', '/api/other']) {
+      assert.equal((await get(uri)).status, 502, uri);
+    }
+    const logs = spawnSync('docker', ['logs', `${NAME}-front`], { encoding: 'utf8' });
+    assert.doesNotMatch(logs.stdout + logs.stderr, /secret-/);
+    assert.match(logs.stderr, /\/api\/other/);
   });
 });
