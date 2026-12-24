@@ -1,0 +1,23 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "react", "vitest"],
+  "categories": {
+    "correctness": "error"
+  },
+  // 지금 코드에 걸리는 규칙은 껐다. 하나씩 켜려면 그 규칙에 걸린 코드를 고치는 PR을 따로 올린다.
+  // React 컴파일러 계열(purity, set-state-in-effect, refs, immutability)과 exhaustive-deps는 일부러 deps를 고른 곳이 많다.
+  // vitest/valid-expect는 expect(값, 메시지)를 틀렸다고 본다.
+  "rules": {
+    "react/rules-of-hooks": "error",
+    "react/react-in-jsx-scope": "off",
+    "react/exhaustive-deps": "off",
+    "react/purity": "off",
+    "react/set-state-in-effect": "off",
+    "react/refs": "off",
+    "react/immutability": "off",
+    "vitest/valid-expect": "off",
+    "vitest/no-conditional-expect": "off",
+    "vitest/require-mock-type-parameters": "off"
+  },
+  "ignorePatterns": ["dist", "node_modules"]
+}
