@@ -67,9 +67,14 @@ public final class Inputs {
 	/** 역할 하나가 이 프로젝트에 있는지 확인한다. */
 	public static void requireRole(String role, List<String> known, String param) {
 		if (!known.contains(role)) {
-			throw new Rejection("이 프로젝트에 없는 역할이에요(" + role + ").",
-					param + "에 다음 중에서 적어 주세요: " + String.join(", ", known) + ".");
+			throw unknownRole(role, known, param);
 		}
+	}
+
+	/** 이 프로젝트에 없는 역할을 적었을 때의 거절. */
+	public static Rejection unknownRole(String role, List<String> known, String param) {
+		return new Rejection("이 프로젝트에 없는 역할이에요(" + role + ").",
+				param + "에 다음 중에서 적어 주세요: " + String.join(", ", known) + ".");
 	}
 
 	/** 글자 수. MySQL의 CHAR_LENGTH()와 같게 센다. */
