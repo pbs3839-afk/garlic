@@ -137,6 +137,7 @@ button.back-link { border: 0; background: none; padding: var(--space-8) var(--sp
 .code .copy button { background: var(--navy-3); border-color: var(--navy-3); color: var(--white); }
 .code .copy-done { color: var(--code-muted); }
 .code pre { margin: 0; padding: var(--space-6) var(--space-7); overflow-x: auto; font-size: var(--text-sm); line-height: 1.6; }
+.code :focus-visible { outline-color: var(--lime); }
 .code pre:focus-visible { outline-offset: -2px; }
 
 .searchbox { display: flex; align-items: center; gap: var(--space-4); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-xl); padding: 0 var(--space-7);
