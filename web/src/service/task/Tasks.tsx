@@ -6,7 +6,7 @@ import { messageOf, type ProjectDetail, type Task, type TaskFilter, type TaskLis
 import { useService } from '../data/context';
 import { useLoad } from '../data/useLoad';
 import { Avatar, Chip, Status } from '../parts/Chips';
-import { EmptyState, ErrorText, LoadError, Notice } from '../parts/Feedback';
+import { Callout, EmptyState, ErrorText, LoadError, Notice } from '../parts/Feedback';
 import { Icon } from '../parts/Icon';
 import { PageHead, useDocumentTitle } from '../parts/Page';
 import { ToggleChip } from '../parts/ToggleChip';
@@ -184,6 +184,11 @@ export function Tasks({ project }: { project: ProjectDetail }) {
         />
       )}
       {list.error && data && <LoadError message={list.error} onRetry={list.reload} />}
+      {data && data.total > tasks.length && (
+        <Callout tone="warn" role="note">
+          {data.total}건 가운데 {tasks.length}건만 보여요. 찾는 일이 없으면 사람이나 상태 칩으로 좁혀 보세요.
+        </Callout>
+      )}
       {list.loading && !data ? (
         <Skeleton label="할 일을 불러오는 중이에요" />
       ) : list.error && !data ? (

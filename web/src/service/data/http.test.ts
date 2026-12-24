@@ -312,8 +312,8 @@ describe('할 일(FT-25)', () => {
     const calls = stubServer({
       'GET /api/me': () => answer(200, ME),
       'GET /api/projects/game/tasks?status=done,dropped&assignee=%EA%B9%80&assignee=lee&unassigned=true': () =>
-        answer(200, { me: 'kim', canManage: true, people: [], tasks: [] }),
-      'GET /api/projects/game/tasks': () => answer(200, { me: 'kim', canManage: true, people: [], tasks: [] }),
+        answer(200, { me: 'kim', canManage: true, people: [], total: 0, tasks: [] }),
+      'GET /api/projects/game/tasks': () => answer(200, { me: 'kim', canManage: true, people: [], total: 0, tasks: [] }),
       'POST /api/projects/game/tasks': () => answer(200, task),
       'POST /api/projects/game/tasks/3/take': () => answer(200, task),
       'POST /api/projects/game/tasks/3/release': () => answer(200, task),

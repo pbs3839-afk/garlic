@@ -86,7 +86,7 @@ class ItemControllerTest {
 	void 팀원이_적은_용어는_바로_유효가_되어_brief에_나오고_폐기하면_빠진다() throws Exception {
 		TestTeam team = team("hitems1");
 		JsonNode added = ok(team.kim().post(items("hitems1"),
-				item("term", "  주문 번호는 서버가 만든다  ", "화면은 번호를 만들지 않는다.", List.of("frontend"))));
+				item("term", "  주문 번호는 서버가\u200b 만든다  ", "화면은 번호를 만들지 않는다.", List.of("frontend"))));
 		long id = added.get("id").asLong();
 		assertThat(added.get("status").asString()).isEqualTo("valid");
 		assertThat(this.jdbc.queryForMap("SELECT title, author, via, updated_via FROM items WHERE id = ?", id))

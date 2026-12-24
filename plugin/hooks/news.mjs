@@ -6,6 +6,8 @@
 //
 // 서버의 주소는 POST /p/프로젝트 키/claims/news 다. 받은 now를 이 컴퓨터의 파일(~/.garlic/news.json)에 적어 두고
 // 다음 메시지 때 since로 보낸다. 처음 부르면 서버는 지난 일을 쏟아 내지 않고 지금 시각만 준다.
+// 같이 받은 seen(그 시각 바로 앞에 있던 소식의 번호들)도 적어 두고 그대로 돌려보낸다. 서버는 이것으로 이미 알린 소식과 늦게
+// 저장된 소식을 가른다.
 // 시각은 서버 주소와 세션(session_id)마다 따로 둔다. 한 칸을 여러 세션이 같이 쓰면 바뀐 것을 먼저 물은 세션만 보기 때문이다.
 // 세션 칸이 없는 새 세션과 session_id를 주지 않는 도구는 서버 주소의 칸(어느 세션이든 마지막에 받은 시각)을 쓴다.
 // 7일 넘게 쓰지 않은 칸은 지운다. 파일은 임시 파일에 쓰고 rename으로 바꾼다.
@@ -63,14 +65,20 @@ function sinceOf(value) {
   return Number.isSafeInteger(since) ? since : null;
 }
 
-/** 세션 칸을 먼저 보고, 없으면 서버 주소의 칸을 본다. */
-export function readSince(env, url, session) {
-  const all = readStore(env);
-  return sinceOf(all[storeKey(url, session)]) ?? sinceOf(all[url]);
+/** 서버가 준 번호 목록. 목록이 아니면(옛 서버, 옛 칸) undefined라 보내지도 적지도 않는다. */
+function seenOf(value) {
+  return Array.isArray(value) ? value.filter((id) => typeof id === 'string') : undefined;
 }
 
-/** 세션 칸과 서버 주소의 칸에 받은 시각을 적는다. 오래된 칸은 지운다. */
-export function writeSince(env, url, session, now, at = Date.now()) {
+/** 서버에 보낼 since와 seen. 세션 칸을 먼저 보고, 없으면 서버 주소의 칸을 본다. */
+export function readLast(env, url, session) {
+  const all = readStore(env);
+  const cell = [all[storeKey(url, session)], all[url]].find((value) => sinceOf(value) !== null);
+  return { since: sinceOf(cell), seen: seenOf(cell?.seen) };
+}
+
+/** 세션 칸과 서버 주소의 칸에 받은 시각과 번호들을 적는다. 오래된 칸은 지운다. */
+export function writeSince(env, url, session, now, at = Date.now(), seen = undefined) {
   const file = storeFile(env);
   const all = readStore(env);
   for (const [key, value] of Object.entries(all)) {
@@ -81,8 +89,8 @@ export function writeSince(env, url, session, now, at = Date.now()) {
       delete all[key];
     }
   }
-  all[url] = { since: now, at };
-  all[storeKey(url, session)] = { since: now, at };
+  all[url] = { since: now, at, seen };
+  all[storeKey(url, session)] = { since: now, at, seen };
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const temp = path.join(dir, `.news.${process.pid}.${Math.random().toString(16).slice(2)}.tmp`);
@@ -104,12 +112,12 @@ export async function decide(input, env = process.env, fetchFn = fetch) {
   }
   const url = check.replace(/\/claims\/check$/, '/claims/news');
   const session = input?.session_id;
-  const body = JSON.stringify({ since: readSince(env, url, session) });
+  const body = JSON.stringify(readLast(env, url, session));
   const answer = await post(url, check, body, env, fetchFn).catch(() => null);
   if (!answer || !answer.ok || !Number.isSafeInteger(answer.body?.now)) {
     return null;
   }
-  writeSince(env, url, session, answer.body.now);
+  writeSince(env, url, session, answer.body.now, Date.now(), seenOf(answer.body.seen));
   const lines = Array.isArray(answer.body.lines) ? answer.body.lines.filter((line) => typeof line === 'string') : [];
   if (lines.length === 0) {
     return null;

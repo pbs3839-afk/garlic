@@ -15,7 +15,7 @@ export const LANDING_PAGE: PublicPageMeta = {
 
 const WHO: { icon: IconName; title: string; text: string }[] = [
   { icon: 'review', title: '팀장과 파트 담당', text: '에이전트가 올린 결정, 규칙, 파트 간 약속을 한 건씩 승인하거나 반려해요.' },
-  { icon: 'users', title: '팀원', text: '자기 컴퓨터의 에이전트에 토큰을 넣어 프로젝트에 붙여요. 화면은 거의 보지 않아도 돼요.' },
+  { icon: 'users', title: '팀원', text: '자기 컴퓨터의 에이전트를 로그인이나 토큰으로 프로젝트에 붙여요. 화면은 거의 보지 않아도 돼요.' },
   { icon: 'plug', title: '에이전트', text: '화면을 보지 않아요. Garlic의 도구로 필요한 것만 읽고, 정할 것은 제안으로 올려요.' },
 ];
 
@@ -151,11 +151,11 @@ export function Landing() {
           <div className="land-scope">
             <div className="sheet">
               <h3>Garlic이 맡는 것</h3>
-              <p>결정, 규칙, 파트 간 약속 · AI 세팅 · 작업 기록 · 누가 어디를 고치는 중인지</p>
+              <p>결정, 규칙, 파트 간 약속 · AI 세팅 · 할 일 · 작업 기록 · 누가 어디를 고치는 중인지</p>
             </div>
             <div className="sheet muted-sheet">
               <h3>맡지 않는 것</h3>
-              <p>코드와 디자인 파일(GitHub에 둬요) · 버그와 할 일 관리(GitHub 이슈) · 채팅</p>
+              <p>코드와 디자인 파일(GitHub에 둬요) · GitHub 이슈 · 채팅</p>
             </div>
           </div>
         </section>

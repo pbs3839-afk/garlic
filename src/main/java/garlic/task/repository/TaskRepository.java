@@ -58,6 +58,14 @@ public class TaskRepository {
 			.toList();
 	}
 
+	/** {@link #list}와 같은 조건에 맞는 할 일의 수. 한도에 잘린 목록의 전체 수를 알릴 때 쓴다. */
+	@Transactional(readOnly = true)
+	public int countList(String project, List<String> statuses, TaskPeople people) {
+		List<String> wanted = statuses.isEmpty() ? List.of(TaskStatus.OPEN, TaskStatus.TAKEN) : statuses;
+		List<String> names = people.names().isEmpty() ? List.of("") : people.names();
+		return (int) this.tasks.countList(project, wanted, people.anyone(), names, people.unassigned());
+	}
+
 	@Transactional(readOnly = true)
 	public List<String> takenAssignees(String project) {
 		return this.tasks.findTakenAssignees(project);

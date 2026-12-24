@@ -244,15 +244,10 @@ export async function withLock(env, deadline, fn) {
       if (error?.code !== 'EEXIST') {
         throw error;
       }
-      try {
-        const seen = fs.readFileSync(lock, 'utf8');
-        if (staleLock(seen, Date.now() - fs.statSync(lock).mtimeMs)) {
-          removeIf(lock, seen);
-          continue;
-        }
-      } catch {
-        continue; // 그 사이 풀렸다.
+      if (removeStale(lock)) {
+        continue;
       }
+      // 살아 있는 잠금, 그 사이 풀린 잠금, 읽거나 지우지 못한 잠금(다른 사용자가 남긴 것)은 모두 아래에서 쉬고 다시 본다.
       if (Date.now() >= deadline) {
         throw Object.assign(new Error('자격 파일이 다른 프로세스에 잠겨 있다'), { code: 'ELOCKED' });
       }
@@ -290,6 +285,35 @@ export function staleLock(content, ageMs) {
   return !(Number.isSafeInteger(pid) && pid > 0 && alive(pid));
 }
 
+/**
+ * 오래된 잠금이면 지운다. 지웠으면 true. 읽지 못하는 잠금(다른 사용자가 남긴 0600 파일)은 pid를 모르므로
+ * LOCK_GIVE_UP_MS가 지났을 때만 지운다. 폴더가 내 것이면 남의 파일도 지울 수 있다.
+ */
+function removeStale(lock) {
+  let seen = null;
+  let ageMs;
+  try {
+    ageMs = Date.now() - fs.statSync(lock).mtimeMs;
+    seen = fs.readFileSync(lock, 'utf8');
+  } catch {
+    if (ageMs === undefined) {
+      return false; // 그 사이 풀렸다.
+    }
+  }
+  if (seen !== null) {
+    return staleLock(seen, ageMs) && removeIf(lock, seen);
+  }
+  if (ageMs <= LOCK_GIVE_UP_MS) {
+    return false;
+  }
+  try {
+    fs.rmSync(lock);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function alive(pid) {
   try {
     process.kill(pid, 0);
@@ -299,15 +323,17 @@ function alive(pid) {
   }
 }
 
-/** 잠금 파일의 값이 expected일 때만 지운다. */
+/** 잠금 파일의 값이 expected일 때만 지운다. 지웠으면 true. */
 function removeIf(lock, expected) {
   try {
     if (fs.readFileSync(lock, 'utf8') === expected) {
       fs.rmSync(lock, { force: true });
+      return true;
     }
   } catch {
-    // 이미 없다.
+    // 이미 없거나 지울 수 없다.
   }
+  return false;
 }
 
 /**

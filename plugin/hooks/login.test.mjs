@@ -3,7 +3,7 @@
 // HOME은 임시 폴더로 바꾼다. 실제 ~/.garlic을 건드리지 않는다. 토큰은 한눈에 가짜인 값(test-access-…, test-refresh-…)이다.
 
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -586,6 +586,29 @@ test('잠금 파일은 내가 쓴 값일 때만 지우고, 오래된 잠금은 �
   fs.writeFileSync(lock, '999999999:aaaa');
   fs.utimesSync(lock, old, old);
   await withLock(env, Date.now() + 1000, async () => {});
+  assert.equal(fs.existsSync(lock), false);
+});
+
+test('읽을 수 없는 잠금이 남아 있으면 쉬면서 기다리다 실패한다', () => {
+  // 폴더는 누구도 글로 읽지 못한다. 권한으로 막으면 root로 도는 시험에서는 읽힌다.
+  fs.mkdirSync(path.join(credentialsDir(env), 'credentials.lock'), { recursive: true });
+  // 쉬지 않고 돌면 타이머도 돌지 못해 이 시험이 끝나지 않는다. 그래서 다른 프로세스에서 돌리고 밖에서 끊는다.
+  const script = `
+    import { withLock } from ${JSON.stringify(new URL('./credentials.mjs', import.meta.url).href)};
+    await withLock(process.env, Date.now() + 300, async () => {}).catch((error) => process.stdout.write(error.code));
+    process.stdout.write(' ' + (process.cpuUsage().user < 2_000_000));
+  `;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, HOME: home }, encoding: 'utf8', timeout: 10_000 });
+  assert.equal(result.stdout, 'ELOCKED true');
+});
+
+test('읽을 수 없는 잠금도 2분 넘게 손대지 않았으면 지우고 잡는다', { skip: !POSIX }, async () => {
+  const lock = path.join(credentialsDir(env), 'credentials.lock');
+  fs.mkdirSync(credentialsDir(env), { recursive: true });
+  fs.writeFileSync(lock, `${process.pid}:aaaa`, { mode: 0o000 });
+  const old = new Date(Date.now() - 121_000);
+  fs.utimesSync(lock, old, old);
+  await withLock(env, Date.now() + 100, async () => {});
   assert.equal(fs.existsSync(lock), false);
 });
 
