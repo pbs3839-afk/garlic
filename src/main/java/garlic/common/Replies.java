@@ -19,6 +19,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.TransientDataAccessException;
+import org.springframework.transaction.CannotCreateTransactionException;
 
 /**
  * 도구가 돌려주는 글의 형식.
@@ -33,7 +34,8 @@ public final class Replies {
 	/**
 	 * 도구의 일을 돌리고 결과를 MCP 응답으로 바꾼다. 거절은 오류 표시와 함께 "거절: 이유. 고치는 방법." 으로 돌려준다.
 	 * 서버 코드가 미리 걸러 내지 못하고 DB 규칙에 걸린 것도 같은 형식으로 알린다. DB가 준 글은 값과 규칙 이름이 들어 있어서
-	 * 에이전트에게 보내지 않고 서버 로그에만 남긴다.
+	 * 에이전트에게 보내지 않고 서버 로그에만 남긴다. 미리 생각하지 못한 예외도 같다. 여기서 잡지 않으면 MCP 라이브러리가 예외 글을
+	 * 그대로 답으로 보내고 로그에는 아무것도 남기지 않는다.
 	 */
 	public static CallToolResult run(Supplier<String> action) {
 		try {
@@ -45,6 +47,16 @@ public final class Replies {
 		catch (DataAccessException e) {
 			log.warn("도구에서 DB 오류: {}", NestedExceptionUtils.getMostSpecificCause(e).toString());
 			return rejected(dataRejection(e));
+		}
+		catch (CannotCreateTransactionException e) {
+			// 연결 풀이 바닥났거나 DB에 닿지 못한 것이다. 아직 아무것도 쓰지 않았다
+			log.error("도구에서 트랜잭션을 열지 못함: {}", NestedExceptionUtils.getMostSpecificCause(e).toString());
+			return rejected(new Rejection("DB에 연결하지 못했다.", "잠시 뒤 같은 값으로 다시 부르고, 같은 일이 되풀이되면 사람에게 알린다."));
+		}
+		catch (RuntimeException e) {
+			log.error("도구에서 예상하지 못한 오류", e);
+			return rejected(new Rejection("서버에서 예상하지 못한 문제가 생겼다.",
+					"저장됐는지 먼저 확인하고, 같은 일이 되풀이되면 사람에게 알린다."));
 		}
 	}
 
