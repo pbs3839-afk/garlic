@@ -35,6 +35,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+/** 프로젝트 설정(이름, 파트, 분류, 저장소, 파트 경로)을 고치고 바꾼 이력을 준다. */
 @Service
 public class ProjectSettingsService {
 
@@ -70,10 +71,20 @@ public class ProjectSettingsService {
 		this.clock = clock;
 	}
 
+	/**
+	 * 설정을 한 번에 저장한다. 바뀐 줄만 쓰고 이력에 남긴다.
+	 *
+	 * @param me 로그인한 사람. 주인이어야 한다
+	 * @param key 프로젝트 키
+	 * @param request 고친 설정과 화면이 읽은 updatedAt. 저장소와 파트 경로는 null이면 그대로 둔다
+	 * @return 저장한 뒤의 프로젝트
+	 * @throws ApiError 주인이 아니거나, 값이 틀렸거나, 있던 파트나 분류를 뺐거나, 읽은 뒤에 바뀌었을 때
+	 */
 	public ProjectDetailResponse save(SignedIn me, String key, ProjectEditRequest request) {
 		if (request.updatedAt() == null) {
 			throw ApiError.invalid("updatedAt이 없어요. 설정을 다시 불러온 뒤 저장해 주세요.");
 		}
+		// DB를 건드리기 전에 모든 값을 확인한다
 		String label = label(request.label(), "프로젝트 이름");
 		Map<String, RoleDto> roles = roles(request.roles());
 		Map<String, KindDto> kinds = kinds(request.kinds());
@@ -88,6 +99,7 @@ public class ProjectSettingsService {
 			if (request.updatedAt() != updatedAt) {
 				throw new ApiError(ErrorCode.CHANGED, CHANGED);
 			}
+			// 시계가 뒤로 가도 updatedAt은 늘 커지게 한다
 			long now = Math.max(this.clock.millis(), updatedAt + 1);
 			apply(key, label, roles, kinds, owner.name(), now);
 			if (repos != null || partPaths != null) {
@@ -103,12 +115,21 @@ public class ProjectSettingsService {
 		return ProjectService.detail(key, this.people.requireSeat(key, me), this.projects);
 	}
 
+	/**
+	 * 설정을 바꾼 이력을 사람이 읽는 줄로 준다.
+	 *
+	 * @param me 로그인한 사람
+	 * @param key 프로젝트 키
+	 * @return 이력 줄
+	 * @throws ApiError 이 프로젝트에 자리가 없을 때
+	 */
 	public List<ProjectChangeResponse> history(SignedIn me, String key) {
 		this.people.requireSeat(key, me);
 		ProjectDto project = this.projects.project(key).orElseThrow(SeatRepository::notFound);
 		return SettingsHistory.lines(this.projects.history(key), project.createdAt());
 	}
 
+	/** 저장된 것과 견주어 바뀐 이름, 파트, 분류만 쓴다. 파트와 분류는 지울 수 없고 끌 수만 있다. */
 	private void apply(String key, String label, Map<String, RoleDto> roles, Map<String, KindDto> kinds, String by,
 			long now) {
 		ProjectDto project = this.projects.project(key).orElseThrow(SeatRepository::notFound);

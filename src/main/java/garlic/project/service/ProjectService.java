@@ -31,6 +31,7 @@ import garlic.worklog.repository.WorkLogRepository;
 
 import org.springframework.stereotype.Service;
 
+/** 프로젝트의 설정 내용과 첫 화면(현황)을 읽는다. */
 @Service
 public class ProjectService {
 
@@ -71,6 +72,14 @@ public class ProjectService {
 		this.clock = clock;
 	}
 
+	/**
+	 * 프로젝트의 이름, 파트, 분류, 저장소와 파트 경로를 준다.
+	 *
+	 * @param me 로그인한 사람
+	 * @param key 프로젝트 키
+	 * @return 프로젝트 상세
+	 * @throws ApiError 이 프로젝트에 자리가 없을 때
+	 */
 	public ProjectDetailResponse project(SignedIn me, String key) {
 		return detail(key, this.people.requireSeat(key, me), this.projects);
 	}
@@ -83,15 +92,25 @@ public class ProjectService {
 				paths.partPaths());
 	}
 
+	/**
+	 * 첫 화면에 보일 것을 한 번에 모은다.
+	 *
+	 * @param me 로그인한 사람
+	 * @param key 프로젝트 키
+	 * @return 승인 대기, 작업 중 표시, 최근 작업 기록, 최근 24시간의 에이전트, 14일 활동, 내가 맡은 일 수
+	 * @throws ApiError 이 프로젝트에 자리가 없을 때
+	 */
 	public OverviewResponse overview(SignedIn me, String key) {
 		SeatDto seat = this.people.requireSeat(key, me);
 		long now = this.clock.millis();
+		// 승인 대기: 전체 수와 오래된 것 몇 개
 		int waiting = this.items.countWaiting(key);
 		List<WaitingItemResponse> first = this.items.oldestWaiting(key, WAITING_SHOWN)
 			.stream()
 			.map(item -> new WaitingItemResponse(item.id(), item.kind(), item.title(), item.createdAt()))
 			.toList();
 		Long oldest = first.isEmpty() ? null : first.get(0).createdAt();
+		// 작업 중 표시에 이어진 할 일을 붙인다
 		Map<Long, TaskDto> linked = new HashMap<>();
 		for (TaskClaimDto c : this.tasks.liveClaims(key, now)) {
 			this.tasks.find(key, c.taskId()).ifPresent(t -> linked.put(c.id(), t));
@@ -104,11 +123,13 @@ public class ProjectService {
 						task == null ? null : task.id(), task == null ? null : task.title());
 			})
 			.toList();
+		// 최근 작업 기록 10개
 		List<RecentLogResponse> recent = this.logs.logs(key, null, null, 0, 10)
 			.items()
 			.stream()
 			.map(l -> new RecentLogResponse(l.id(), l.author(), l.agentRole(), l.tool(), l.summary(), l.createdAt()))
 			.toList();
+		// 오늘까지 14일의 날마다 작업 기록 수. 없는 날은 0으로 채운다
 		long today = Math.floorDiv(now, 86_400_000L) * 86_400_000L;
 		long from = today - 13 * 86_400_000L;
 		Map<Long, Integer> counts = new HashMap<>();
