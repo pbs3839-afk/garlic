@@ -257,6 +257,66 @@ test('실행 파일이 같은 판을 다시 올려도 서버가 내려갔다고 
   assert.match(result.stdout, /5\/5 끝/);
 });
 
+// 화면(web/)을 맞출 때만 실패하는 rsync.
+function breakRsync() {
+  write(path.join(bin, 'rsync'), '#!/bin/bash\n[[ "$*" == *"/web/"* ]] && exit 11\nexec /usr/bin/env PATH="${PATH#*:}" rsync "$@"\n', 0o755);
+}
+
+test('화면을 맞추다 끊긴 배포는 다시 올리면 끝까지 가고 되돌릴 옛 판도 남는다', () => {
+  const changed = (dir) => write(path.join(dir, 'nginx/templates/routes.conf.template'), 'location /new {}\n');
+  const marker = path.join(live, '.deploy-unfinished');
+  bundle(changed);
+  breakRsync();
+  assert.notEqual(run('update').status, 0);
+  assert.equal(read(path.join(live, 'garlic.jar')), 'jar new');
+  assert.equal(read(path.join(live, 'web/service.html')), 'web old');
+  assert.equal(fs.existsSync(marker), true);
+
+  fs.rmSync(path.join(bin, 'rsync'));
+  bundle(changed);
+  const again = run('update');
+  assert.equal(again.status, 0, again.stderr);
+  assert.equal(read(path.join(live, 'web/service.html')), 'web new');
+  assert.equal(read(path.join(home, 'garlic-prev/garlic.jar')), 'jar old');
+  assert.equal(read(path.join(home, 'garlic-prev/web/service.html')), 'web old');
+  assert.equal(fs.existsSync(marker), false);
+});
+
+test('Nginx 설정만 옮기고 끊겼어도 다시 올릴 때 Nginx를 새로 띄운다', () => {
+  bundle();
+  write(path.join(live, '.deploy-unfinished'), 'bbbbbbb\n');
+  assert.equal(run('update').status, 0);
+  assert.ok(dockerCalls().includes('compose up -d --force-recreate nginx'));
+});
+
+test('같은 판을 다시 올려도 되돌릴 옛 판을 덮지 않는다', () => {
+  bundle();
+  assert.equal(run('update').status, 0);
+  bundle();
+  assert.equal(run('update').status, 0);
+  assert.equal(read(path.join(home, 'garlic-prev/garlic.jar')), 'jar old');
+});
+
+test('새 서버가 뜨지 않아 직전 판으로 돌아왔으면 끝나지 않은 표시를 남기지 않는다', () => {
+  bundle();
+  write(path.join(home, 'new-fails'), '');
+  assert.equal(run('update').status, 1);
+  assert.equal(fs.existsSync(path.join(live, '.deploy-unfinished')), false);
+});
+
+test('rsync가 없으면 아무것도 바꾸지 않고 멈춘다', () => {
+  bundle();
+  const only = path.join(home, 'only');
+  fs.mkdirSync(only);
+  for (const name of ['bash', 'cut', 'sed', 'mkdir', 'rmdir']) {
+    fs.symlinkSync(spawnSync('which', [name], { encoding: 'utf8' }).stdout.trim(), path.join(only, name));
+  }
+  const result = spawnSync('bash', [SCRIPT, 'update'], { encoding: 'utf8', env: { PATH: only, HOME: home } });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /rsync가 없어/);
+  assert.equal(read(path.join(live, 'garlic.jar')), 'jar old');
+});
+
 test('올린 적이 없으면 되돌리기는 이유를 알리고 멈춘다', () => {
   const result = run('rollback');
 

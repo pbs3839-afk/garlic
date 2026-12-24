@@ -104,7 +104,11 @@ say "올라가 있는 판과 올릴 판을 비교한다"
 git -C "$repo" fetch -q origin main
 target=$(git -C "$repo" rev-parse origin/main)
 live=$(ask_remote 'sed -n "s/^commit=//p" garlic-deploy/release.properties 2>/dev/null' || true)
-if [ "$live" = "$target" ] && [ "$preview" = false ]; then
+# on-server.sh가 바꾸기 시작할 때 만들고 끝나면 지우는 파일이다. 남아 있으면 커밋이 같아도 다시 올린다.
+unfinished=$(ask_remote 'ls garlic-deploy/.deploy-unfinished 2>/dev/null' || true)
+if [ -n "$unfinished" ]; then
+	echo "지난 배포가 끝까지 가지 않았다. 판이 같아도 다시 올린다."
+elif [ "$live" = "$target" ] && [ "$preview" = false ]; then
 	echo "서버에 이미 origin/main(${target:0:7})이 올라가 있다. 할 것이 없다."
 	exit 0
 fi
