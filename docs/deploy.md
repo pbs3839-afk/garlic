@@ -100,7 +100,7 @@ DuckDNS에 로그인하면 계정 토큰이 나온다. 이 토큰으로 이름�
 
 - 서버는 읽기와 쓰기만 하는 계정(`garlic_app`)으로 DB에 붙고, 변경 파일은 다른 계정(`garlic_migrate`)이 적용한다.
 - 토큰 횟수 제한은 Nginx가 적어 주는 헤더(`X-Forwarded-For`)의 주소로 센다. Nginx는 보낸 사람이 지어내 붙인 헤더를 버리고 자기가 본 주소(`$remote_addr`)로 덮어쓴다. 흔한 예제의 `$proxy_add_x_forwarded_for`를 쓰면 지어낸 값이 이어 붙으니 바꾸지 않는다.
-- Nginx는 요청 기록(access log)을 남기지 않는다. 초대 링크(`/invite/{값}`) 같은 주소에 비밀 값이 들어 있다.
+- Nginx는 요청 기록(access log)을 남기지 않는다. 초대 링크(`/invite/{값}`) 같은 주소에 비밀 값이 들어 있다. 서버에 닿지 못한 요청은 오류 로그에 보낸 곳의 주소와 함께 남는데, 비밀 값이 드는 `/invite/`와 `/auth/`는 오류 로그도 남기지 않는다.
 - HTTPS만 쓰게 하는 헤더를 켠다. 시간은 `.env`의 `GARLIC_HSTS_MAX_AGE`이고 처음에는 300초다.
 - 서버의 메모리는 512MB까지(`-Xmx512m`), MySQL의 버퍼는 256MB다. MySQL의 성능 통계와 바이너리 로그는 껐다. 서버가 한 대이고 복구는 내보낸 파일로 하기 때문이다.
 - 셋 다 멈추면 다시 뜬다(`restart: unless-stopped`).
