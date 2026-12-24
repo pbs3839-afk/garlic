@@ -256,14 +256,20 @@ public class MemberService {
 		if (!key.equals(Inputs.text(request.typedKey()))) {
 			throw ApiError.invalid("프로젝트 키를 그대로 적어야 넘길 수 있어요. 확인 칸에 '" + key + "'를 적어 주세요.");
 		}
+		// 받을 사람의 계정 번호는 트랜잭션 밖에서 읽는다. 안에서 먼저 읽으면 잠금을 기다린 뒤에도 그때의 값이 보여서, 그 사이에
+		// 탈퇴했거나 내보낸 사람에게 주인을 넘긴다.
+		this.people.requireSeat(key, me).requireOwner();
+		long targetUser = this.people.seatById(key, request.personId()).orElseThrow(MemberService::notInProject).userId();
 		this.transaction.executeWithoutResult(tx -> {
 			// 받을 사람의 주인 프로젝트 수를 세는 동안 그 사람이 다른 프로젝트를 만들거나 받지 못하게 계정 줄을 먼저 잠근다.
 			// 프로젝트 만들기, 되살리기, 초대 수락과 같은 순서(계정 다음 프로젝트)로 잠근다.
-			this.people.seatById(key, request.personId()).ifPresent(seat -> this.users.lockLive(seat.userId()));
+			if (!this.users.lockLive(targetUser)) {
+				throw notInProject();
+			}
 			this.people.lockProject(key);
 			SeatDto owner = this.people.requireSeat(key, me).requireOwner();
 			SeatDto target = this.people.seatById(key, request.personId()).filter(SeatDto::active)
-				.orElseThrow(() -> ApiError.notFound("이 프로젝트에 없는 사람이에요. 먼저 초대해 들어오게 해 주세요."));
+				.orElseThrow(MemberService::notInProject);
 			if (target.id() == owner.id()) {
 				throw ApiError.invalid("이미 주인이에요. 다른 사람을 골라 주세요.");
 			}
@@ -279,6 +285,10 @@ public class MemberService {
 		ProjectDto project = this.projects.project(key).orElseThrow(SeatRepository::notFound);
 		return new ProjectSummaryResponse(key, project.label(), ProjectSummaryResponse.id(project.spaceId()),
 				SeatRole.APPROVER, false);
+	}
+
+	private static ApiError notInProject() {
+		return ApiError.notFound("이 프로젝트에 없는 사람이에요. 먼저 초대해 들어오게 해 주세요.");
 	}
 
 	private static PersonResponse invited(InviteDto invite) {

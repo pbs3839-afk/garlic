@@ -8,6 +8,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -17,7 +18,7 @@ import garlic.common.Rejection;
 import garlic.member.service.MemberRules;
 import garlic.project.repository.ProjectSql;
 
-/** 서버에서 돌리는 owner 명령. 프로젝트가 없으면 만들고, 주인 자리 초대 링크를 만든다. */
+/** 서버에서 돌리는 owner 명령. 프로젝트가 없으면 만들고, 주인 자리 초대 링크를 만든다. 닫은 지 30일이 지난 프로젝트도 지운다. */
 public final class OwnerCommand {
 
 	public static final String NAME = "owner";
@@ -26,6 +27,8 @@ public final class OwnerCommand {
 
 	private static final long INVITE_LIFE = 7L * 24 * 3600 * 1000;
 
+	private static final String PURGE = "purge-closed";
+
 	private static final String USAGE = """
 			쓰는 법: java -jar garlic.jar owner --project 프로젝트키 --email 주인의구글메일 [--name 옛토큰이름] [--label "프로젝트 이름"] [--from 복사할프로젝트]
 			  --project  프로젝트 키. 영어 소문자, 숫자, -, _ 로 40자까지.
@@ -33,7 +36,10 @@ public final class OwnerCommand {
 			  --name     그 이름의 옛 토큰과 기록을 수락한 사람에게 잇고, 그 이름으로 들어오게 한다.
 			  --label    프로젝트를 새로 만들 때의 이름. 프로젝트가 이미 있으면 쓰지 않는다.
 			  --from     역할과 종류를 복사해 올 프로젝트. 적지 않으면 기본 틀(_template)이다.
-			DB는 서버와 같은 환경 변수로 찾는다: GARLIC_DB_URL, GARLIC_DB_USER, GARLIC_DB_PASSWORD.""";
+			닫은 지 30일이 지난 프로젝트 지우기: java -jar garlic.jar owner --purge-closed [--project 프로젝트키 [--confirm 프로젝트키]]
+			  --confirm이 없으면 무엇이 지워지는지 보여 주기만 한다. 적으면 그 프로젝트를 딸린 것까지 지운다. 되돌릴 수 없다.
+			DB는 서버와 같은 환경 변수로 찾는다: GARLIC_DB_URL, GARLIC_DB_USER, GARLIC_DB_PASSWORD.
+			--purge-closed는 GARLIC_DB_MIGRATION_USER, GARLIC_DB_MIGRATION_PASSWORD가 있으면 그 계정을 쓴다.""";
 
 	static Supplier<String> publicUrl = () -> System.getenv("GARLIC_PUBLIC_URL");
 
@@ -49,6 +55,11 @@ public final class OwnerCommand {
 		String url = env.getOrDefault("GARLIC_DB_URL", "jdbc:mysql://localhost:3306/garlic");
 		String user = env.getOrDefault("GARLIC_DB_USER", "garlic");
 		String password = env.getOrDefault("GARLIC_DB_PASSWORD", "");
+		// 서버 계정에는 DELETE가 없다. 지울 때만 변경 파일을 적용하는 계정으로 붙는다
+		if (List.of(args).contains("--" + PURGE)) {
+			user = env.getOrDefault("GARLIC_DB_MIGRATION_USER", user);
+			password = env.getOrDefault("GARLIC_DB_MIGRATION_PASSWORD", password);
+		}
 		try (Connection connection = DriverManager.getConnection(url, user, password)) {
 			return run(args, connection, Clock.systemUTC(), out, err);
 		}
@@ -63,16 +74,20 @@ public final class OwnerCommand {
 		Map<String, String> options;
 		try {
 			options = parse(args);
-			MemberRules.checkProjectKey(options.get("project"), "--project");
+			if (options.containsKey("project")) {
+				MemberRules.checkProjectKey(options.get("project"), "--project");
+			}
 			if (options.containsKey("name")) {
 				options.put("name", MemberRules.normalize(options.get("name")));
 				MemberRules.checkName(options.get("name"), "--name");
 			}
-			String email = options.get("email").trim().toLowerCase(Locale.ROOT);
-			if (email.length() > 320 || !email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
-				throw new Rejection("메일 모양이 틀렸다.", "");
+			if (options.containsKey("email")) {
+				String email = options.get("email").trim().toLowerCase(Locale.ROOT);
+				if (email.length() > 320 || !email.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
+					throw new Rejection("메일 모양이 틀렸다.", "");
+				}
+				options.put("email", email);
 			}
-			options.put("email", email);
 		}
 		catch (Rejection rejection) {
 			err.println(rejection.reason());
@@ -84,7 +99,15 @@ public final class OwnerCommand {
 			connection.setAutoCommit(false);
 			boolean committed = false;
 			try {
-				ownerInvite(connection, options, clock.millis(), base(), out);
+				if (!options.containsKey(PURGE)) {
+					ownerInvite(connection, options, clock.millis(), base(), out);
+				}
+				else if (options.containsKey("confirm")) {
+					ClosedProjectPurge.purge(connection, options.get("project"), clock.millis(), out);
+				}
+				else {
+					ClosedProjectPurge.show(connection, options.get("project"), clock.millis(), out);
+				}
 				connection.commit();
 				committed = true;
 				return 0;
@@ -160,8 +183,11 @@ public final class OwnerCommand {
 		Map<String, String> options = new HashMap<>();
 		for (int i = 1; i < args.length; i++) {
 			String arg = args[i];
-			if (arg.equals("--project") || arg.equals("--name") || arg.equals("--label") || arg.equals("--from")
-					|| arg.equals("--email")) {
+			if (arg.equals("--" + PURGE)) {
+				options.put(PURGE, "");
+			}
+			else if (arg.equals("--project") || arg.equals("--name") || arg.equals("--label") || arg.equals("--from")
+					|| arg.equals("--email") || arg.equals("--confirm")) {
 				if (i + 1 >= args.length) {
 					throw new Rejection(arg + " 뒤에 값이 없다.", "");
 				}
@@ -170,6 +196,20 @@ public final class OwnerCommand {
 			else {
 				throw new Rejection("모르는 옵션이다(" + arg + ").", "");
 			}
+		}
+		if (options.containsKey(PURGE)) {
+			for (String option : options.keySet()) {
+				if (!List.of(PURGE, "project", "confirm").contains(option)) {
+					throw new Rejection("--purge-closed와 --" + option + "는 같이 쓰지 않는다.", "");
+				}
+			}
+			if (options.containsKey("confirm") && !options.get("confirm").equals(options.get("project"))) {
+				throw new Rejection("--confirm에는 --project와 같은 키를 적는다.", "");
+			}
+			return options;
+		}
+		if (options.containsKey("confirm")) {
+			throw new Rejection("--confirm은 --purge-closed와 같이 쓴다.", "");
 		}
 		if (!options.containsKey("project") || !options.containsKey("email")) {
 			throw new Rejection("--project와 --email이 있어야 한다.", "");

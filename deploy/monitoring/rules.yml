@@ -11,7 +11,9 @@ groups:
           title: '서버 지표가 들어오지 않아요'
           summary: 'Prometheus가 3분 넘게 Garlic 서버의 지표를 읽지 못했어요. 서버가 멈췄거나 다시 뜨는 중일 수 있어요. 서버에서 docker compose ps 와 docker compose logs --tail 100 garlic 을 봐 주세요.'
       - alert: GarlicServerErrors
-        expr: 'sum(increase(http_server_requests_seconds_count{job="garlic",status=~"5.."}[10m])) >= 5'
+        # 5xx 지표는 첫 오류가 난 뒤에야 생기고, increase()는 처음 나타난 값을 세지 않는다. 10분 전에 없던 지표는 지금 값을 그대로
+        # 센다. 다만 그때 Prometheus가 쉬고 있었으면(up도 없으면) 쌓인 값을 새것으로 보지 않게 increase()만 쓴다.
+        expr: 'sum(((http_server_requests_seconds_count{job="garlic",status=~"5.."} unless http_server_requests_seconds_count{job="garlic",status=~"5.."} offset 10m) and on (job, instance) up offset 10m) or increase(http_server_requests_seconds_count{job="garlic",status=~"5.."}[10m])) >= 5'
         for: 0m
         annotations:
           title: '서버 오류(5xx)가 늘었어요'

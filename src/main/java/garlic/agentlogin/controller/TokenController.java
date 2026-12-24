@@ -71,7 +71,7 @@ public class TokenController {
 			throw OAuthError.invalidClient("이 서버는 비밀 값이 없는 프로그램만 받아요. client_secret을 보내지 말아 주세요.");
 		}
 		if (client.isEmpty()) {
-			throw counted(counter, OAuthError.invalidClient("모르는 프로그램이에요. 에이전트에서 Garlic 연결을 지우고 다시 붙여 주세요."));
+			throw counted(request, counter, OAuthError.invalidClient("모르는 프로그램이에요. 에이전트에서 Garlic 연결을 지우고 다시 붙여 주세요."));
 		}
 		String knownId = client.get().clientId();
 		if (resource == null) {
@@ -102,7 +102,7 @@ public class TokenController {
 		}
 		catch (OAuthError e) {
 			if ("invalid_grant".equals(e.error())) {
-				throw counted(counter, e);
+				throw counted(request, counter, e);
 			}
 			throw e;
 		}
@@ -174,13 +174,13 @@ public class TokenController {
 		}
 	}
 
-	private OAuthError counted(String counter, OAuthError error) {
+	private OAuthError counted(HttpServletRequest request, String counter, OAuthError error) {
 		if (counter == null) {
 			log.warn("토큰 주소에서 거절: 이유={} 같이 쓰는 주소라 세지 않음", error.error());
 			return error;
 		}
 		log.warn("토큰 주소에서 거절: 이유={} 세는 곳={}", error.error(), counter);
-		if (this.attempts.failed(counter)) {
+		if (this.attempts.failed(request)) {
 			log.warn("토큰 주소에서 여러 번 틀린 곳을 막기 시작: 세는 곳={}", counter);
 		}
 		return error;
