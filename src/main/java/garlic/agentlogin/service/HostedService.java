@@ -33,10 +33,12 @@ public enum HostedService {
 		return this.place;
 	}
 
+	/** 키(claude, cursor)로 찾는다. */
 	public static Optional<HostedService> ofKey(String key) {
 		return Arrays.stream(values()).filter(service -> service.key.equals(key)).findFirst();
 	}
 
+	/** 돌아갈 주소로 찾는다. 이 컴퓨터로 돌아가는 프로그램이면 빈 값이다. */
 	public static Optional<HostedService> ofRedirect(String uri) {
 		return Optional.ofNullable(uri).map(OAuthRules.HOSTED_REDIRECTS::get);
 	}

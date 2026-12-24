@@ -32,6 +32,7 @@ import javax.net.ssl.SSLSocketFactory;
 
 import org.springframework.stereotype.Component;
 
+/** {@link CimdFetcher}를 직접 연 소켓으로 한다. 공개 주소에만 붙고, 정한 시간과 크기 안에서만 읽는다. */
 @Component
 class HttpCimdFetcher implements CimdFetcher {
 

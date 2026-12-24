@@ -14,6 +14,7 @@ import java.util.regex.Pattern;
 
 import garlic.auth.Tokens;
 
+/** 에이전트 로그인의 값 규칙: 토큰 앞머리와 수명, 돌아갈 주소, 범위, PKCE. */
 public final class OAuthRules {
 
 	public static final String ACCESS_PREFIX = "garlic_t_";
@@ -52,14 +53,17 @@ public final class OAuthRules {
 	private OAuthRules() {
 	}
 
+	/** 프로젝트의 MCP 주소. */
 	public static String resource(String issuer, String project) {
 		return issuer + "/p/" + project + "/mcp";
 	}
 
+	/** 그 MCP 주소의 보호 자원 정보(RFC 9728) 주소. */
 	public static String resourceMetadata(String issuer, String project) {
 		return issuer + "/.well-known/oauth-protected-resource/p/" + project + "/mcp";
 	}
 
+	/** MCP 주소에서 프로젝트 키를 꺼낸다. 이 서버의 주소가 아니면 빈 값이다. */
 	public static Optional<String> projectOf(String issuer, String resource) {
 		String prefix = issuer + "/p/";
 		if (resource == null || !resource.startsWith(prefix) || !resource.endsWith("/mcp")) {
@@ -73,6 +77,7 @@ public final class OAuthRules {
 		return key != null && PROJECT_KEY.matcher(key).matches();
 	}
 
+	/** 돌아갈 주소로 받는지. 정해진 바깥 서비스나 이 컴퓨터(loopback)만 받는다. */
 	public static boolean allowedRedirect(String uri) {
 		return hostedRedirect(uri) || loopbackRedirect(uri);
 	}
@@ -81,6 +86,7 @@ public final class OAuthRules {
 		return uri != null && HOSTED_REDIRECTS.containsKey(uri);
 	}
 
+	/** 이 컴퓨터로 돌아가는 http 주소인지. */
 	public static boolean loopbackRedirect(String uri) {
 		if (uri == null || uri.length() > 200) {
 			return false;
@@ -105,6 +111,7 @@ public final class OAuthRules {
 		return REDIRECT_PATH.matcher(rest).matches();
 	}
 
+	/** 등록한 주소와 온 주소가 같은지 본다. 이 컴퓨터의 주소는 포트가 달라도 같다고 본다(RFC 8252). */
 	public static boolean redirectMatches(String registered, String given) {
 		if (registered.equals(given)) {
 			return true;
@@ -121,6 +128,11 @@ public final class OAuthRules {
 		return "http://" + parsed.getHost() + uri.substring(("http://" + parsed.getRawAuthority()).length());
 	}
 
+	/**
+	 * 청한 범위를 우리 범위 하나로 정한다. 비었으면 mcp이고, claims만 청했을 때만 claims다.
+	 *
+	 * @return 정한 범위. 모르는 범위가 섞였으면 빈 값
+	 */
 	public static Optional<String> scope(String requested) {
 		if (requested == null || requested.isBlank()) {
 			return Optional.of(MCP);
@@ -138,10 +150,12 @@ public final class OAuthRules {
 		return Optional.of(CLAIMS);
 	}
 
+	/** code_challenge가 S256의 모양인지. */
 	public static boolean challenge(String value) {
 		return value != null && CHALLENGE.matcher(value).matches();
 	}
 
+	/** code_verifier가 로그인을 시작할 때의 code_challenge와 맞는지. */
 	public static boolean verifierMatches(String verifier, String challenge) {
 		if (verifier == null || !VERIFIER.matcher(verifier).matches()) {
 			return false;
@@ -151,6 +165,7 @@ public final class OAuthRules {
 				challenge.getBytes(StandardCharsets.US_ASCII));
 	}
 
+	/** 주소 뒤에 값들을 붙인다. null인 값은 뺀다. */
 	public static String withParams(String uri, Map<String, String> params) {
 		StringBuilder out = new StringBuilder(uri);
 		char sep = uri.contains("?") ? '&' : '?';
@@ -167,6 +182,7 @@ public final class OAuthRules {
 		return out.toString();
 	}
 
+	/** 프로그램 이름에서 보이지 않는 글자를 지운다. 남는 것이 없으면 null이다. */
 	public static String cleanName(String name) {
 		if (name == null) {
 			return null;
@@ -175,6 +191,7 @@ public final class OAuthRules {
 		return cleaned.isEmpty() ? null : cleaned;
 	}
 
+	/** 돌아갈 주소의 호스트와 포트. 동의 화면에 보여 준다. */
 	public static String redirectHost(String uri) {
 		return URI.create(uri).getRawAuthority();
 	}

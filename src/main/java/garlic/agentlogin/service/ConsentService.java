@@ -24,6 +24,7 @@ import org.slf4j.LoggerFactory;
 
 import org.springframework.stereotype.Service;
 
+/** 에이전트를 붙일지 묻는 동의 화면. 로그인 요청을 연 바로 그 브라우저에서만 답할 수 있다. */
 @Service
 public class ConsentService {
 
@@ -54,6 +55,16 @@ public class ConsentService {
 		this.clock = clock;
 	}
 
+	/**
+	 * 동의 화면에 보일 것을 준다.
+	 *
+	 * @param me 로그인한 사람
+	 * @param id 로그인 요청 번호
+	 * @param browser 요청을 연 브라우저의 쿠키 값
+	 * @param remoteAddr 로그에 적을 주소
+	 * @return 프로그램, 돌아갈 곳, 프로젝트, 범위, 내 자리
+	 * @throws ApiError 요청이 없거나 끝났거나, 다른 브라우저이거나, 자리가 없을 때
+	 */
 	public ConsentViewResponse view(SignedIn me, String id, String browser, String remoteAddr) {
 		PendingRequestDto request = find(id, browser, remoteAddr);
 		SeatDto seat = seat(request, me);
@@ -66,6 +77,17 @@ public class ConsentService {
 				needsStart(request, me));
 	}
 
+	/**
+	 * 붙이기에 동의한다. 1분짜리 인증 코드를 만들어 프로그램으로 돌려보낸다.
+	 *
+	 * @param me 로그인한 사람
+	 * @param id 로그인 요청 번호
+	 * @param browser 요청을 연 브라우저의 쿠키 값
+	 * @param remoteAddr 로그에 적을 주소
+	 * @param issuer 이 서버의 주소
+	 * @return 코드를 실은 돌아갈 주소
+	 * @throws ApiError 요청이 없거나, 자리가 없거나, 연결이 한도에 닿았거나, 연결 시작을 누르지 않은 바깥 서비스일 때
+	 */
 	public ConsentRedirectResponse approve(SignedIn me, String id, String browser, String remoteAddr, String issuer) {
 		PendingRequestDto request = find(id, browser, remoteAddr);
 		seat(request, me);
@@ -74,10 +96,12 @@ public class ConsentService {
 			throw new ApiError(ErrorCode.TOO_MANY_LOGINS, "이 프로젝트에 붙인 에이전트가 " + OAuthRules.MAX_LOGINS
 					+ "개라서 더 붙일 수 없어요. 에이전트 연결 화면에서 안 쓰는 연결을 끊고 다시 해 주세요.");
 		}
+		// 남이 보낸 링크로 붙는 것을 막으려고, 내가 시작한 연결인지 본다
 		Optional<HostedService> hosted = HostedService.ofRedirect(request.redirectUri());
 		if (hosted.isPresent() && !this.hostedStarts.take(me.userId(), request.project(), hosted.get(), request.createdAt())) {
 			throw notStarted(hosted.get());
 		}
+		// 요청은 한 번만 쓴다
 		request = this.pending.take(id).orElseThrow(ConsentService::gone);
 		this.cimd.remember(request.clientId(), request.clientName(), request.redirectUri(), now);
 		String code = Tokens.random();
@@ -94,6 +118,16 @@ public class ConsentService {
 		return new ConsentRedirectResponse(OAuthRules.withParams(request.redirectUri(), params));
 	}
 
+	/**
+	 * 붙이기를 거절하고, 거절했다고 프로그램에 알린다.
+	 *
+	 * @param id 로그인 요청 번호
+	 * @param browser 요청을 연 브라우저의 쿠키 값
+	 * @param remoteAddr 로그에 적을 주소
+	 * @param issuer 이 서버의 주소
+	 * @return access_denied를 실은 돌아갈 주소
+	 * @throws ApiError 요청이 없거나 끝났거나, 다른 브라우저일 때
+	 */
 	public ConsentRedirectResponse deny(String id, String browser, String remoteAddr, String issuer) {
 		find(id, browser, remoteAddr);
 		PendingRequestDto request = this.pending.take(id).orElseThrow(ConsentService::gone);

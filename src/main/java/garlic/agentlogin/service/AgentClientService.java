@@ -15,6 +15,7 @@ import garlic.auth.Tokens;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+/** 에이전트 프로그램 등록(OAuth 동적 등록)과 등록 한도. */
 @Service
 public class AgentClientService {
 
@@ -53,6 +54,7 @@ public class AgentClientService {
 		this.sharedPerHour = sharedPerHour;
 	}
 
+	/** 여럿이 같이 쓰는 주소 범위를 보낸 곳으로 적는 이름. 이 이름이면 더 큰 한도를 쓴다. */
 	public static String sharedSource(String range) {
 		return "shared:" + range;
 	}
@@ -61,6 +63,7 @@ public class AgentClientService {
 		return this.clients.find(clientId);
 	}
 
+	/** 등록된 프로그램을 찾는다. 30일 넘게 쓰지 않은 등록은 없는 것으로 본다. */
 	public Optional<AgentClientDto> known(String clientId, long now) {
 		if (clientId == null || clientId.length() > 255 || CimdClients.isCimd(clientId)) {
 			return Optional.empty();
@@ -68,6 +71,7 @@ public class AgentClientService {
 		return find(storedId(clientId)).filter(c -> c.lastUsedAt() > now - OAuthRules.CLIENT_IDLE);
 	}
 
+	/** DB에 적는 프로그램 번호. client_id가 주소면 그 해시로 바꾼다. */
 	public static String storedId(String clientId) {
 		return CimdClients.isUrl(clientId) ? CimdClients.internalId(clientId) : clientId;
 	}
@@ -76,6 +80,7 @@ public class AgentClientService {
 		this.clients.touch(clientId, now);
 	}
 
+	/** 보낸 곳이 한 시간 등록 한도를 넘었는지 본다. 부를 때마다 한 번으로 센다. */
 	public boolean overSourceLimit(String source, long now) {
 		int limit = source.startsWith("shared:") ? this.sharedPerHour : this.perSourcePerHour;
 		return !allow(source, now, limit) || this.clients.countFrom(source, now - HOUR) >= limit;
@@ -90,12 +95,19 @@ public class AgentClientService {
 				|| this.clients.countCreated(now - CREATED_WINDOW) >= MAX_CREATED;
 	}
 
+	/** 프로그램을 등록하고 새 client_id를 준다. 한도는 부르는 쪽이 먼저 본다. */
 	public String register(String name, List<String> redirects, String source, long now) {
 		String clientId = Tokens.random();
 		this.clients.insert(clientId, name, redirects, source, now);
 		return clientId;
 	}
 
+	/**
+	 * 등록 요청의 redirect_uris를 확인한다.
+	 *
+	 * @return 겹친 것을 뺀 주소 목록
+	 * @throws OAuthError 1~5개가 아니거나 받지 않는 주소가 있을 때
+	 */
 	public static List<String> redirects(Object value) {
 		if (!(value instanceof List<?> list) || list.isEmpty() || list.size() > 5) {
 			throw OAuthError.invalidRedirectUri("redirect_uris는 1개에서 5개까지의 주소 목록으로 보내 주세요.");
@@ -113,6 +125,11 @@ public class AgentClientService {
 		return out;
 	}
 
+	/**
+	 * 등록 요청의 client_name을 다듬는다. 없으면 "이름 없는 프로그램"이다.
+	 *
+	 * @throws OAuthError 100자를 넘을 때
+	 */
 	public static String name(Object value) {
 		String name = (value instanceof String text) ? OAuthRules.cleanName(text) : null;
 		if (name == null) {
@@ -124,6 +141,11 @@ public class AgentClientService {
 		return name;
 	}
 
+	/**
+	 * grant_types와 response_types에 우리가 하는 것만 있는지 본다. 없으면 넘어간다.
+	 *
+	 * @throws OAuthError 다른 값이 있을 때
+	 */
 	public static void checkTypes(Map<String, Object> body) {
 		checkSubset(body, "grant_types", List.of("authorization_code", "refresh_token"),
 				"grant_types에는 authorization_code와 refresh_token만 쓸 수 있어요.");
