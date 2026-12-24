@@ -18,7 +18,6 @@ public class InviteEntity {
 	@Column(nullable = false, updatable = false)
 	private String project;
 
-	@Column(nullable = false, updatable = false)
 	private String email;
 
 	@Column(nullable = false, updatable = false)

@@ -82,6 +82,7 @@
 | `0013_agent_tokens_per_device` | `members`의 유니크 인덱스를 나눈다 | 사람용 토큰은 한 사람에 하나, 사람에게 이어지지 않은 옛 에이전트용 토큰은 한 이름에 하나(전과 같다). 로그인한 사람의 에이전트용 토큰 수(5개)는 서버가 센다 |
 | `0027_user_google_accounts` | `user_google_accounts`. 계정과 구글의 사람 번호(`sub`)의 연결. `users.google_sub`를 옮겼다. 탈퇴하면 지운다(`docs/leaving.md`) | 같은 `sub` 두 계정, 한 계정에 연결 둘, 없는 계정의 연결, 연결 바꾸기(서버 계정에 UPDATE가 없다) |
 | `0028_user_leave` | `users.google_sub`를 지우고, 탈퇴한 계정의 `email`을 NULL로 비울 수 있게 한다 | 이름을 남긴 채 메일만 비우기 |
+| `0039_invite_email_erase` | 탈퇴한 사람의 메일을 `invites.email`에서 비울 수 있게 하고, 이미 탈퇴한 사람의 것을 비운다 | 메일 없는 열린 초대 |
 
 `project_people.name`은 항목, 작업 기록, 작업 중 표시, 토큰에 남는 이름이다. `members.name`과 같은 값이라 이미 쌓인 기록과 이어진다. 들어올 때 메일의 `@` 앞부분으로 만들고, 그 프로젝트의 자리나 토큰이 이미 쓰면 뒤에 `-2`, `-3`을 붙인다(`AccountService.nameFor`).
 

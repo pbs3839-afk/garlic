@@ -68,7 +68,7 @@ class ServerAccountTest {
 				ResultSet rs = statement.executeQuery("SELECT count(*), sum(version IS NULL) FROM `" + split.database()
 						+ "`.flyway_schema_history WHERE success = 1")) {
 			rs.next();
-			assertThat(rs.getLong(1)).isEqualTo(39);
+			assertThat(rs.getLong(1)).isEqualTo(40);
 			assertThat(rs.getLong(2)).isEqualTo(1);
 		}
 		List<String> grants = this.jdbc.queryForList("SHOW GRANTS FOR CURRENT_USER() USING 'garlic_app_role'", String.class)
@@ -155,6 +155,8 @@ class ServerAccountTest {
 		assertThat(errorCode("UPDATE setting_picks SET person = 'lee'")).isEqualTo(1143);
 		assertThat(errorCode("UPDATE items SET author = 'lee' WHERE id = " + item)).isEqualTo(1143);
 		assertThat(errorCode("UPDATE members SET token_hash = REPEAT('a', 64) WHERE project = 'rules'")).isEqualTo(1143);
+		assertThat(errorCode("UPDATE invites SET token_hash = REPEAT('a', 64) WHERE project = 'rules'")).isEqualTo(1143);
+		assertThat(errorCode("UPDATE invites SET email = NULL WHERE project = 'rules'")).isNull();
 		assertThat(errorCode("UPDATE user_google_accounts SET google_sub = 'test-sub-moved'")).isEqualTo(1142);
 		assertThat(errorCode("UPDATE users SET google_sub = 'test-sub-moved'")).isEqualTo(1054);
 		assertThat(errorCode("UPDATE tasks SET title = 'x' WHERE project = 'rules'")).isEqualTo(1143);
