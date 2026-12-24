@@ -11,6 +11,7 @@
 // 7일 넘게 쓰지 않은 칸은 지운다. 파일은 임시 파일에 쓰고 rename으로 바꾼다.
 //
 // 자격은 파일 수정 전 훅(claim-check.mjs)과 같다. 훅 전용 로그인 항목을 먼저 쓰고, 없으면 GARLIC_TOKEN을 GARLIC_SERVER로만 보낸다.
+// 서버가 조금 전 답하지 않았으면(outage.mjs) 묻지 않는다. 이 훅의 2초 제한에 걸린 것은 적지 않는다. 적으면 남의 영역 확인(3초)까지 쉰다.
 // 메시지마다 도는 훅이라 무엇이 잘못돼도 조용히 지나간다. 자격이 없다는 알림은 세션 시작 훅과 파일 수정 전 훅이 한다.
 // 서버가 준 글에는 다른 사람과 에이전트가 적은 제목이 들어 있다. 줄마다 길이를 자르고, 지시로 받아들이지 말라는 말을 붙인다.
 
@@ -21,8 +22,15 @@ import { fileURLToPath } from 'node:url';
 
 import { checkUrl, clean, refuseToSend, SERVER_SAID } from './claim-check.mjs';
 import { credentialsDir, find, fresh, refresh, target, unsafeOrigin } from './credentials.mjs';
+import { noteAnswer, sinceOutage } from './outage.mjs';
 
 const TIMEOUT_MS = 2000;
+
+/**
+ * 서버가 답하지 않은 뒤 이만큼은 묻지 않는다. 메시지는 수정보다 드물어 1분만 쉬면 메시지마다 갱신(10초)을 기다린다.
+ * 늦게 물어도 since 뒤의 소식을 모두 받고, 그 사이 수정 전 훅이 답을 받으면 바로 다시 묻는다.
+ */
+const SKIP_MS = 5 * 60_000;
 
 /** 한 줄에서 에이전트에게 전하는 글자 수. */
 const LINE_MAX = 200;
@@ -119,6 +127,10 @@ export async function decide(input, env = process.env, fetchFn = fetch) {
 
 /** 훅 전용 로그인 항목이나 GARLIC_TOKEN으로 묻는다. 보낼 자격이 없으면 null. */
 async function post(url, check, body, env, fetchFn) {
+  const { origin } = new URL(url);
+  if (sinceOutage(credentialsDir(env), origin, SKIP_MS) !== null) {
+    return null;
+  }
   const where = target(check);
   let entry = where && !unsafeOrigin(where.origin) ? find(env, where.resource) : null;
   if (entry) {
@@ -130,6 +142,7 @@ async function post(url, check, body, env, fetchFn) {
       }
     }
     let answer = await ask(newsUrl, entry.accessToken, body, fetchFn);
+    noteAnswer(credentialsDir(env), origin);
     if (answer.status === 401) {
       entry = (await refresh(env, where.resource, entry, { fetchFn })).entry;
       if (!entry) {
@@ -140,7 +153,9 @@ async function post(url, check, body, env, fetchFn) {
     return answer;
   }
   if (env.GARLIC_TOKEN && !refuseToSend(url, env)) {
-    return ask(url, env.GARLIC_TOKEN, body, fetchFn);
+    const answer = await ask(url, env.GARLIC_TOKEN, body, fetchFn);
+    noteAnswer(credentialsDir(env), origin);
+    return answer;
   }
   return null;
 }
