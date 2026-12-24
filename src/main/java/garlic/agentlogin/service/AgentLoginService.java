@@ -21,6 +21,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+/** 에이전트가 받는 토큰: 인증 코드를 토큰으로 바꾸고, 갱신하고, 로그아웃한다. DB에는 토큰의 해시만 둔다. */
 @Service
 public class AgentLoginService {
 
@@ -52,8 +53,21 @@ public class AgentLoginService {
 		this.clock = clock;
 	}
 
+	/**
+	 * 인증 코드를 접근 토큰과 갱신 토큰으로 바꾼다. 이미 쓴 코드가 다시 오면 그 코드로 만든 연결을 끊는다.
+	 *
+	 * @param code 인증 코드
+	 * @param clientId 프로그램 번호
+	 * @param redirectUri 로그인을 시작할 때의 돌아갈 주소
+	 * @param verifier PKCE code_verifier
+	 * @param resource 붙을 프로젝트의 MCP 주소
+	 * @param issuer 이 서버의 주소
+	 * @return 토큰 둘과 접근 토큰이 남은 초
+	 * @throws OAuthError 코드나 함께 온 값이 틀렸거나, 자리가 없거나, 연결이 한도에 닿았을 때
+	 */
 	public IssuedTokensDto exchange(String code, String clientId, String redirectUri, String verifier, String resource,
 			String issuer) {
+		// 코드는 한 번만 쓴다. 다시 왔으면 새어 나간 것으로 본다
 		String codeHash = Tokens.hash(code);
 		TakenCodeDto taken = this.codes.take(codeHash);
 		if (taken.reusedLoginId().isPresent()) {
@@ -63,6 +77,7 @@ public class AgentLoginService {
 		}
 		IssuedCodeDto found = taken.code()
 			.orElseThrow(() -> OAuthError.invalidGrant("코드를 모르거나, 1분이 지났거나, 이미 썼어요. 처음부터 다시 로그인해 주세요."));
+		// 코드를 받은 그 프로그램, 그 로그인인지 확인한다
 		if (!found.clientId().equals(clientId) || !found.redirectUri().equals(redirectUri)) {
 			throw OAuthError.invalidGrant("코드를 받은 프로그램이나 돌아갈 주소가 달라요. 처음부터 다시 로그인해 주세요.");
 		}
@@ -73,6 +88,7 @@ public class AgentLoginService {
 			throw new OAuthError(org.springframework.http.HttpStatus.BAD_REQUEST, "invalid_target",
 					"resource가 로그인할 때 고른 프로젝트의 MCP 주소와 달라요. 같은 주소로 보내 주세요.");
 		}
+		// 토큰을 만든다. 어느 것도 연결이 끝나는 시각을 넘지 않는다
 		String access = OAuthRules.ACCESS_PREFIX + Tokens.random();
 		String refresh = OAuthRules.REFRESH_PREFIX + Tokens.random();
 		long now = this.clock.millis();
@@ -80,6 +96,7 @@ public class AgentLoginService {
 		long accessExpiresAt = Math.min(now + OAuthRules.ACCESS_LIFE, endsAt);
 		long refreshExpiresAt = Math.min(now + OAuthRules.REFRESH_IDLE, endsAt);
 		Long id = this.transaction.execute(status -> {
+			// 잠근 뒤 자리와 연결 수를 다시 본다
 			this.people.lockProject(found.project());
 			boolean seated = this.people.seat(found.project(), found.userId()).filter(SeatDto::active).isPresent();
 			if (!seated) {
@@ -98,6 +115,7 @@ public class AgentLoginService {
 			throw OAuthError.invalidGrant("이 프로젝트에 붙인 에이전트가 " + OAuthRules.MAX_LOGINS
 					+ "개라서 더 붙일 수 없어요. 에이전트 연결 화면에서 안 쓰는 연결을 끊고 다시 로그인해 주세요.");
 		}
+		// 이 코드가 다시 오면 끊을 연결을 적어 둔다
 		this.codes.attach(codeHash, id);
 		this.clients.touch(clientId, now);
 		log.info("에이전트 로그인: 연결={} 프로젝트={} 사람={} 범위={}", id, found.project(), found.userId(), found.scope());
@@ -107,12 +125,24 @@ public class AgentLoginService {
 	private record Refreshed(IssuedTokensDto issued, Long reusedLoginId, String refusal) {
 	}
 
+	/**
+	 * 갱신 토큰으로 두 토큰을 새것으로 바꾼다. 이미 바꾼 토큰이 유예 시간 뒤에 다시 오거나 다른 프로그램이 보내면 연결을 끊는다.
+	 *
+	 * @param refreshToken 갱신 토큰
+	 * @param clientId 프로그램 번호
+	 * @param resource 붙은 프로젝트의 MCP 주소
+	 * @param issuer 이 서버의 주소
+	 * @return 새 토큰 둘
+	 * @throws OAuthError 토큰을 모르거나, 연결이 끝났거나, 값이 다르거나, 자리가 없어졌을 때
+	 */
 	public IssuedTokensDto refresh(String refreshToken, String clientId, String resource, String issuer) {
 		String hash = Tokens.hash(refreshToken);
 		long now = this.clock.millis();
+		// 거절해도 연결 끊기는 커밋돼야 해서, 트랜잭션 안에서 던지지 않고 이유를 들고 나온다
 		Refreshed result = this.transaction.execute(status -> {
 			Optional<HeldAgentLoginDto> found = this.logins.lockByRefresh(hash);
 			if (found.isEmpty()) {
+				// 유예 시간 안의 것은 같은 요청을 두 번 보낸 것으로 보고 끊지 않는다
 				Optional<RotatedAgentLoginDto> reused = this.logins.liveByPreviousRefresh(hash)
 					.filter(r -> now - r.rotatedAt() >= this.rotationGrace);
 				reused.ifPresent(r -> this.logins.revoke(r.id(), "server", "reuse", now));
@@ -151,6 +181,7 @@ public class AgentLoginService {
 		return result.issued();
 	}
 
+	/** 프로그램이 로그아웃할 때 그 토큰의 연결을 끊는다. 모르는 토큰이거나 다른 프로그램의 것이면 조용히 넘어간다. */
 	public void revokeByToken(String token, String clientId) {
 		if (token == null || clientId == null
 				|| !(token.startsWith(OAuthRules.ACCESS_PREFIX) || token.startsWith(OAuthRules.REFRESH_PREFIX))) {

@@ -11,6 +11,7 @@ import garlic.agentlogin.dto.TakenCodeDto;
 
 import org.springframework.stereotype.Component;
 
+/** 만들어 준 인증 코드. 메모리에만 1분 두고, 쓴 코드도 기한까지 남겨 다시 오는지 본다. */
 @Component
 public class IssuedCodes {
 
@@ -40,6 +41,7 @@ public class IssuedCodes {
 		this.clock = clock;
 	}
 
+	/** 코드를 해시로 담는다. 자리가 없으면 false다. */
 	public synchronized boolean put(String codeHash, IssuedCodeDto code) {
 		long now = this.clock.millis();
 		for (Iterator<Entry> it = this.codes.values().iterator(); it.hasNext();) {
@@ -54,6 +56,7 @@ public class IssuedCodes {
 		return true;
 	}
 
+	/** 코드를 쓴다. 이미 쓴 코드면 그 코드로 만든 연결 번호를 준다. */
 	public synchronized TakenCodeDto take(String codeHash) {
 		Entry entry = this.codes.get(codeHash);
 		if (entry == null || entry.code.expiresAt() <= this.clock.millis()) {
@@ -66,6 +69,7 @@ public class IssuedCodes {
 		return new TakenCodeDto(Optional.of(entry.code), Optional.empty());
 	}
 
+	/** 코드로 만든 연결 번호를 적는다. */
 	public synchronized void attach(String codeHash, long loginId) {
 		Entry entry = this.codes.get(codeHash);
 		if (entry != null) {

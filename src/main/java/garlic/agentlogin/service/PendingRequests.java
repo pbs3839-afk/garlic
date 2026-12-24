@@ -10,6 +10,7 @@ import garlic.agentlogin.dto.PendingRequestDto;
 
 import org.springframework.stereotype.Component;
 
+/** 사람의 동의를 기다리는 로그인 요청. 메모리에만 10분 둔다. */
 @Component
 public class PendingRequests {
 
@@ -29,6 +30,7 @@ public class PendingRequests {
 		this.clock = clock;
 	}
 
+	/** 요청을 담는다. 전체, 보낸 곳, 프로그램마다의 한도에 닿으면 false다. 여럿이 같이 쓰는 프로그램은 프로그램 한도를 세지 않는다. */
 	public synchronized boolean put(String id, PendingRequestDto request) {
 		long now = this.clock.millis();
 		for (Iterator<PendingRequestDto> it = this.requests.values().iterator(); it.hasNext();) {
@@ -48,6 +50,7 @@ public class PendingRequests {
 		return true;
 	}
 
+	/** 요청을 꺼내지 않고 본다. */
 	public synchronized Optional<PendingRequestDto> peek(String id) {
 		PendingRequestDto found = (id == null || id.length() > 100) ? null : this.requests.get(id);
 		if (found == null || found.expiresAt() <= this.clock.millis()) {
@@ -56,6 +59,7 @@ public class PendingRequests {
 		return Optional.of(found);
 	}
 
+	/** 요청을 꺼내 없앤다. */
 	public synchronized Optional<PendingRequestDto> take(String id) {
 		Optional<PendingRequestDto> found = peek(id);
 		found.ifPresent(r -> this.requests.remove(id));

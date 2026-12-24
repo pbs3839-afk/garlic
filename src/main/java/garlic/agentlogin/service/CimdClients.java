@@ -28,6 +28,7 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+/** client_id가 주소인 프로그램(CIMD). 그 주소의 문서를 읽어 이름과 돌아갈 주소를 알아낸다. 읽은 결과는 메모리에 잠시 둔다. */
 @Component
 public class CimdClients {
 
@@ -83,14 +84,17 @@ public class CimdClients {
 		this.clients = clients;
 	}
 
+	/** client_id가 https 주소인지. */
 	public static boolean isUrl(String clientId) {
 		return clientId != null && clientId.startsWith("https://");
 	}
 
+	/** DB 번호가 주소로 온 프로그램의 것인지. */
 	public static boolean isCimd(String internalId) {
 		return internalId != null && internalId.startsWith(PREFIX);
 	}
 
+	/** 주소를 해시로 바꾼 DB 번호. */
 	public static String internalId(String url) {
 		try {
 			byte[] hash = MessageDigest.getInstance("SHA-256").digest(url.getBytes(StandardCharsets.UTF_8));
@@ -101,6 +105,7 @@ public class CimdClients {
 		}
 	}
 
+	/** 받는 모양의 주소인지 본다. 이름으로 된 호스트의 443 포트와 경로만 받고, 계정, 물음표 뒤, #, 점 경로는 받지 않는다. */
 	static Optional<URI> checkUrl(String url) {
 		if (!isUrl(url) || url.length() > URL_MAX) {
 			return Optional.empty();
@@ -124,17 +129,27 @@ public class CimdClients {
 		return Optional.of(uri);
 	}
 
+	/**
+	 * 주소의 문서로 프로그램을 알아낸다.
+	 *
+	 * @param url client_id로 온 주소
+	 * @param source 보낸 곳. 문서를 읽는 횟수를 이것마다 센다
+	 * @param now 지금 시각
+	 * @return 프로그램, 또는 사람에게 보여 줄 이유
+	 */
 	public Resolved resolve(String url, String source, long now) {
 		Optional<URI> uri = checkUrl(url);
 		if (uri.isEmpty()) {
 			return new Resolved(null, "client_id가 https 주소지만 정해진 모양이 아니에요. 에이전트를 만든 곳에 알려 주세요.");
 		}
+		// 담아 둔 것이 없으면 한도 안에서 문서를 읽는다
 		Cached cached = cached(url, now);
 		if (cached == null && allowFetch(source, now)) {
 			cached = load(url, uri.get(), now);
 			store(url, cached);
 		}
 		if (cached == null || cached.unread()) {
+			// 읽지 못했으면 하루 안에 받은 멀쩡한 문서를 대신 쓴다
 			Cached good = lastGood(url, now);
 			if (good != null) {
 				log.warn("프로그램 정보 문서를 새로 읽지 못해 전에 받은 것을 씀: 호스트={}", uri.get().getHost());
@@ -154,6 +169,7 @@ public class CimdClients {
 				stored.map(AgentClientDto::createdAt).orElse(now), stored.map(AgentClientDto::lastUsedAt).orElse(now)), null);
 	}
 
+	/** 사람이 동의한 프로그램을 DB에 적는다. 이미 있으면 그대로 둔다. */
 	public void remember(String id, String name, String redirect, long now) {
 		if (!isCimd(id) || this.clients.find(id).isPresent()) {
 			return;
@@ -186,6 +202,11 @@ public class CimdClients {
 		}
 	}
 
+	/**
+	 * 문서를 읽고 확인한다.
+	 *
+	 * @throws OAuthError 모양이 틀렸거나, client_id가 주소와 다르거나, 비밀 값을 쓰는 프로그램일 때
+	 */
 	static Document parse(String url, String text) {
 		JsonNode root;
 		try {

@@ -16,6 +16,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+/** 에이전트 연결 화면: 붙은 에이전트 목록, 바깥 서비스 연결 시작, 연결 끊기. */
 @Service
 public class AgentConnectionService {
 
@@ -37,6 +38,14 @@ public class AgentConnectionService {
 		this.clock = clock;
 	}
 
+	/**
+	 * 살아 있는 연결 목록. 주인은 모두를, 다른 사람은 자기 것만 본다.
+	 *
+	 * @param me 로그인한 사람
+	 * @param key 프로젝트 키
+	 * @return 연결 목록
+	 * @throws ApiError 이 프로젝트에 자리가 없을 때
+	 */
 	public List<AgentConnectionResponse> list(SignedIn me, String key) {
 		SeatDto seat = seat(key, me);
 		return this.logins.live(key, seat.owner() ? null : me.userId(), this.clock.millis())
@@ -46,6 +55,15 @@ public class AgentConnectionService {
 			.toList();
 	}
 
+	/**
+	 * Claude나 Cursor 클라우드 연결을 시작했다고 적는다. 그 뒤 10분 안에 온 로그인만 붙일 수 있다.
+	 *
+	 * @param me 로그인한 사람
+	 * @param key 프로젝트 키
+	 * @param serviceKey claude나 cursor
+	 * @return 서비스와 끝나는 시각
+	 * @throws ApiError 자리가 없거나 모르는 서비스일 때
+	 */
 	public HostedStartResponse startHosted(SignedIn me, String key, String serviceKey) {
 		this.people.requireSeat(key, me);
 		HostedService service = HostedService.ofKey(serviceKey)
@@ -55,6 +73,14 @@ public class AgentConnectionService {
 		return new HostedStartResponse(service.key(), endsAt);
 	}
 
+	/**
+	 * 연결을 끊는다.
+	 *
+	 * @param me 로그인한 사람
+	 * @param key 프로젝트 키
+	 * @param id 연결 번호
+	 * @throws ApiError 없는 연결이거나, 내 연결도 주인도 아닐 때
+	 */
 	public void revoke(SignedIn me, String key, long id) {
 		SeatDto seat = seat(key, me);
 		long holder = this.logins.liveOwner(key, id)

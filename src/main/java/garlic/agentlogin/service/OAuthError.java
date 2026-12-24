@@ -7,6 +7,7 @@ import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 
+/** OAuth 규격의 error 값으로 답하는 거절. 웹 화면의 거절은 ApiError가 따로 있다. */
 public class OAuthError extends RuntimeException {
 
 	private final HttpStatus status;
@@ -43,6 +44,7 @@ public class OAuthError extends RuntimeException {
 		return this.error;
 	}
 
+	/** 규격대로 error와 error_description을 담은 답. 캐시에 남기지 않는다. */
 	public ResponseEntity<Map<String, Object>> response() {
 		Map<String, Object> body = new LinkedHashMap<>();
 		body.put("error", this.error);
