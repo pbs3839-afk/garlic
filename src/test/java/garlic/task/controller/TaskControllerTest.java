@@ -289,6 +289,23 @@ class TaskControllerTest {
 	}
 
 	@Test
+	void 백_건을_넘으면_백_건만_주고_전체_수를_알린다() throws Exception {
+		Team team = team("taskslong");
+		for (int i = 0; i < 101; i++) {
+			this.jdbc.update("INSERT INTO tasks(project,title,body,status,created_by,created_via,created_at,updated_by,updated_at) "
+					+ "VALUES('taskslong',?,'','open','kim','human',1,'kim',1)", "일 " + i);
+		}
+		JsonNode mine = ok(team.kim().post("/api/projects/taskslong/tasks", Map.of("title", "맡은 일")));
+		ok(team.kim().post(path("taskslong", mine.get("id").asLong(), "take"), at(mine)));
+
+		JsonNode all = ok(team.kim().get("/api/projects/taskslong/tasks"));
+		assertThat(all.get("tasks")).hasSize(100);
+		assertThat(all.get("total").asInt()).isEqualTo(102);
+		assertThat(ok(team.kim().get("/api/projects/taskslong/tasks?unassigned=true")).get("total").asInt()).isEqualTo(101);
+		assertThat(ok(team.kim().get("/api/projects/taskslong/tasks?assignee=kim")).get("total").asInt()).isEqualTo(1);
+	}
+
+	@Test
 	void Spring이_상태를_정한_요청_오류는_500이_아니라_그_상태로_돌려준다() throws Exception {
 		Browser boss = signedIn("boss@garlic.test");
 
