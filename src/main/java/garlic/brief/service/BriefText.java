@@ -3,6 +3,7 @@ package garlic.brief.service;
 import java.util.List;
 
 import garlic.brief.dto.BriefSectionDto;
+import garlic.common.Inputs;
 
 /**
  * brief를 에이전트에게 줄 한 편의 글로 쓴다. {@value #MAX}자를 넘으면 뒤 구역부터 한 줄씩 줄인다.
@@ -60,6 +61,7 @@ public final class BriefText {
 		return -1;
 	}
 
+	// 실은 줄에는 팀원이 적은 글이 들어 있어서, 둘째 줄부터 인용 표시를 붙여 새 구역으로 보이지 않게 한다.
 	// 구역마다 제목, 안내, 실은 줄, 싣지 못한 줄 수와 더 보는 법을 적는다
 	private static String write(String header, String warning, List<BriefSectionDto> sections, int[] shown) {
 		StringBuilder text = new StringBuilder(header);
@@ -77,7 +79,7 @@ public final class BriefText {
 				text.append("\n").append(section.note());
 			}
 			for (String entry : section.entries().subList(0, shown[i])) {
-				text.append("\n").append(entry);
+				text.append("\n").append(Inputs.quoted(entry));
 			}
 			if (shown[i] < section.total()) {
 				text.append("\n남은 ").append(section.total() - shown[i]).append("건은 싣지 못했다.");

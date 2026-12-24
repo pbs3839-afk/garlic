@@ -117,7 +117,8 @@ if [ -n "$live" ] && git -C "$repo" cat-file -e "$live^{commit}" 2>/dev/null; th
 	echo "지금 서버: ${live:0:7}"
 	echo "올릴 판:   ${target:0:7}"
 	echo "새로 들어가는 PR:"
-	git -C "$repo" log --first-parent --merges --format='  %s' "$live..$target" | sed -E 's/^  Merge pull request (#[0-9]+) from [^ ]+/  \1/'
+	# 머지 커밋은 번호만, 스쿼시로 들어온 PR은 "제목 (#번호)" 그대로 보인다. 번호가 없는 커밋도 숨기지 않는다.
+	git -C "$repo" log --first-parent --format='  %s' "$live..$target" | sed -E 's/^  Merge pull request (#[0-9]+) from [^ ]+/  \1/'
 	migrations=$(git -C "$repo" diff --name-only "$live" "$target" -- migrations)
 	if [ -n "$migrations" ]; then
 		printf '\nDB 변경 파일이 들어 있다. 서버가 뜰 때 적용되고, 되돌리기로는 DB가 돌아가지 않는다:\n%s\n' "$migrations"

@@ -84,6 +84,17 @@ test('스킬마다 이름과 설명이 있고, 이름이 폴더 이름과 같다
   assert.equal(frontmatter(read(PLUGIN, 'skills', 'init-project', 'SKILL.md'))['disable-model-invocation'], 'true');
 });
 
+test('로그인 스킬은 동의를 기다릴 수 있는 명령마다 Bash 도구의 timeout을 6분으로 주게 한다', () => {
+  // GARLIC_SERVER가 있으면 --server 없이 돌려도 5분까지 기다린다. Bash 도구의 기본 제한은 2분이다.
+  const steps = fs.readFileSync(path.join(PLUGIN, 'skills', 'login', 'SKILL.md'), 'utf8').split(/^(?=\d+\. )/m);
+  const waiting = steps.filter((step) => /login\.mjs"(?! --status)/.test(step));
+
+  assert.equal(waiting.length, 2);
+  for (const step of waiting) {
+    assert.match(step, /timeout을 360000/);
+  }
+});
+
 test('에이전트 파일의 틀에 든 지침 문구는 docs/prompts/agent.md 의 것과 같다', () => {
   const prompt = /```\n([\s\S]*?)\n```/.exec(read(REPO, 'docs', 'prompts', 'agent.md'))[1];
   const template = read(PLUGIN, 'skills', 'init-project', 'templates', 'agent.md');

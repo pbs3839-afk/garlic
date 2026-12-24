@@ -10,6 +10,7 @@ import java.util.function.Supplier;
 
 import garlic.common.ApiError;
 import garlic.common.ErrorCode;
+import garlic.common.HiddenLetters;
 import garlic.common.Inputs;
 import garlic.common.Secrets;
 import garlic.item.dto.ItemDto;
@@ -211,8 +212,8 @@ public class ApprovalService {
 
 	private ReviewItemResponse edit(String project, long id, ReviewEditRequest edit, Supplier<String> approver) {
 		long readAt = readAt(edit == null ? null : edit.updatedAt());
-		String title = Inputs.text(edit.title());
-		String summary = Inputs.text(edit.summary());
+		String title = HiddenLetters.text(edit.title());
+		String summary = HiddenLetters.text(edit.summary());
 		List<String> roles = Inputs.roles(edit.roles(), this.settings.roleKeys(project), "roles");
 		ItemRules.checkLengths(title, summary);
 		Secrets.checkNoSecrets(title, summary);

@@ -115,6 +115,22 @@ class ItemToolsTest {
 	}
 
 	@Test
+	void 제안에_숨긴_글자는_지우고_저장해_승인자가_본_글과_에이전트가_받는_글이_같다() throws Exception {
+		String hidden = new String(new int[] { 0x200B, 0xE0041, 0xE0042 }, 0, 3);
+		Map<String, Object> decision = TestItems.item("배포는 " + hidden + "사람이 한다", "decision", "에이전트는 올리지 않는다." + hidden, "common");
+		decision.put("body", "첫 줄\n" + hidden + "둘째 줄");
+		decision.put("reason", hidden + "사고를 줄인다.");
+
+		long id = TestItems.added(add(KIM, this.kim, decision));
+
+		assertThat(this.jdbc.queryForMap("SELECT title, summary, body, reason FROM items WHERE id = ?", id))
+			.containsEntry("title", "배포는 사람이 한다")
+			.containsEntry("summary", "에이전트는 올리지 않는다.")
+			.containsEntry("body", "첫 줄\n둘째 줄")
+			.containsEntry("reason", "사고를 줄인다.");
+	}
+
+	@Test
 	void 없는_종류와_없는_역할은_쓸_수_있는_값을_알려_주며_거절한다() throws Exception {
 		ToolResult noKind = add(KIM, this.kim, TestItems.item("t", "memo", "s", "common"));
 		assertThat(noKind.isError()).isTrue();
@@ -410,6 +426,38 @@ class ItemToolsTest {
 		assertThat(refused.text()).startsWith("거절: 대신할 항목(#" + old + ")을 이미 대신하는 유효 항목이 있다(#" + replacing + ").")
 			.doesNotContain("DB 규칙");
 		assertThat(this.jdbc.queryForObject("SELECT count(*) FROM items WHERE replaces = ?", Long.class, old)).isEqualTo(1);
+	}
+
+	@Test
+	void 승인_없이_들어가는_항목은_사람이_승인하는_항목을_대신하지_못해_정식_제안을_막지_않는다() throws Exception {
+		long rule = TestItems.added(add(KIM, this.kim, TestItems.item("배포는 화요일에 한다", "rule", "팀 약속.", "common")));
+		TestItems.approve(this.jdbc, rule, "lead");
+
+		Map<String, Object> term = TestItems.item("배포일은 수요일이다", "term", "참고.", "common");
+		term.put("replaces", rule);
+		ToolResult refused = add(LEE, this.lee, term);
+		assertThat(refused.isError()).isTrue();
+		assertThat(refused.text()).startsWith("거절: 사람이 승인하는 항목(#" + rule + ")은 승인 없이 들어가는 종류(");
+		assertThat(this.jdbc.queryForObject("SELECT count(*) FROM items WHERE replaces = ?", Long.class, rule)).isZero();
+
+		Map<String, Object> proposal = TestItems.item("배포는 목요일에 한다", "rule", "바꾸자는 제안.", "common");
+		proposal.put("replaces", rule);
+		assertThat(add(LEE, this.lee, proposal).isError()).isFalse();
+	}
+
+	@Test
+	void 사람이_승인한_항목은_종류의_사람_승인을_꺼도_승인_없는_항목으로_대신하지_못한다() throws Exception {
+		long rule = TestItems.added(add(KIM, this.kim, TestItems.item("리뷰는 하루 안에 한다", "rule", "팀 약속.", "common")));
+		TestItems.approve(this.jdbc, rule, "lead");
+		this.jdbc.update("UPDATE kinds SET needs_approval = 0 WHERE project = 'game' AND `key` = 'rule'");
+		try {
+			Map<String, Object> next = TestItems.item("리뷰는 이틀 안에 한다", "rule", "바뀐 약속.", "common");
+			next.put("replaces", rule);
+			assertThat(add(KIM, this.kim, next).text()).startsWith("거절: 사람이 승인하는 항목(#" + rule + ")은");
+		}
+		finally {
+			this.jdbc.update("UPDATE kinds SET needs_approval = 1 WHERE project = 'game' AND `key` = 'rule'");
+		}
 	}
 
 	@Test

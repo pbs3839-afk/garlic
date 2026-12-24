@@ -22,15 +22,22 @@ interface TaskJpaRepository extends JpaRepository<TaskEntity, Long> {
 	@Query("select t from TaskEntity t where t.project = :project and t.id = :id")
 	Optional<TaskEntity> findForShare(@Param("project") String project, @Param("id") long id);
 
+	// 목록과 그 수가 같은 조건을 쓴다.
+	String LISTED = "from TaskEntity t where t.project = :project and t.status in :statuses "
+			+ "and (:anyone = true or t.assignee in :names or (:unassigned = true and t.assignee is null)) ";
+
 	// 열린 일과 맡은 일을 마감이 가까운 것부터, 마감 없는 일은 그 뒤에 둔다. 끝났거나 취소한 일은 맨 뒤에 최근에 닫은 것부터 둔다.
-	@Query("select t from TaskEntity t where t.project = :project and t.status in :statuses "
-			+ "and (:anyone = true or t.assignee in :names or (:unassigned = true and t.assignee is null)) "
+	@Query("select t " + LISTED
 			+ "order by case when t.closedAt is null then 0 else 1 end, "
 			+ "case when t.closedAt is null and t.dueOn is null then 1 else 0 end, "
 			+ "case when t.closedAt is null then t.dueOn end, t.closedAt desc, t.id")
 	List<TaskEntity> findList(@Param("project") String project, @Param("statuses") List<String> statuses,
 			@Param("anyone") boolean anyone, @Param("names") List<String> names, @Param("unassigned") boolean unassigned,
 			org.springframework.data.domain.Limit limit);
+
+	@Query("select count(t) " + LISTED)
+	long countList(@Param("project") String project, @Param("statuses") List<String> statuses,
+			@Param("anyone") boolean anyone, @Param("names") List<String> names, @Param("unassigned") boolean unassigned);
 
 	@Query("select distinct t.assignee from TaskEntity t where t.project = :project and t.status = 'taken' order by t.assignee")
 	List<String> findTakenAssignees(@Param("project") String project);
