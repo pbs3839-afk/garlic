@@ -61,7 +61,9 @@ export function AccountMenu({ place }: { place?: 'side' } = {}) {
               <button
                 type="button"
                 className="menu-item"
-                onClick={() => {
+                onClick={(event) => {
+                  // 닫힌 메뉴 안의 단추로는 포커스가 돌아오지 못한다. 창을 닫으면 메뉴를 여는 단추로 돌아오게 먼저 옮긴다.
+                  event.currentTarget.closest('details')?.querySelector('summary')?.focus();
                   close();
                   setLeaving(true);
                 }}
