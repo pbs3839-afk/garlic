@@ -179,7 +179,7 @@ function runShip(args, { live = OTHER, input = 'n\n', body = passed(), ghStatus 
   const record = (file) => `printf '%s\\n' "$*" >> "${file}"`;
   writeFake(
     path.join(bin, 'git'),
-    `#!/bin/bash\n${record(gitLog)}\ncase "$*" in\n  *rev-parse*) printf '%s\\n' "$GARLIC_TEST_SHA" ;;\n  *fetch*) exit \"\${GARLIC_TEST_FETCH_STATUS:-0}\" ;;\n  *show\\ origin/main:deploy/on-server.sh*) printf 'echo from-origin-main\\n' ;;\n  *) exit 1 ;;\nesac\n`,
+    `#!/bin/bash\n${record(gitLog)}\ncase "$*" in\n  *rev-parse*) printf '%s\\n' "$GARLIC_TEST_SHA" ;;\n  *fetch*) exit \"\${GARLIC_TEST_FETCH_STATUS:-0}\" ;;\n  *show\\ origin/main:deploy/on-server.sh*) printf 'echo from-origin-main\\n' ;;\n  *) [ -n "\${GARLIC_TEST_REPO:-}" ] || exit 1; shift 2; exec "$GARLIC_TEST_GIT" -C "$GARLIC_TEST_REPO" "$@" ;;\nesac\n`,
   );
   writeFake(
     path.join(bin, 'ssh'),
@@ -242,6 +242,31 @@ test('CI가 통과하면 확인을 묻고, n 이면 올리지 않는다', () => 
   assert.match(run.result.stdout, /이 판을 올리려면/);
   assert.match(run.result.stderr, /올리지 않았다/);
   assert.match(run.ghLog, /actions\/runs\/4242\/jobs/);
+});
+
+test('새로 들어가는 PR에 머지 커밋과 스쿼시로 들어온 PR이 모두 보인다', () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'garlic-ship-repo-'));
+  const git = (...args) => {
+    const result = spawnSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.test', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout.trim();
+  };
+  const commit = (subject) => git('commit', '-q', '--allow-empty', '-m', subject);
+  git('init', '-q', '-b', 'main');
+  commit('이미 올라간 것 (#70)');
+  const live = git('rev-parse', 'HEAD');
+  git('switch', '-q', '-c', 'side');
+  commit('PR 안의 커밋');
+  git('switch', '-q', 'main');
+  git('merge', '-q', '--no-ff', '-m', 'Merge pull request #81 from a/b', 'side');
+  commit('스쿼시로 들어온 것 (#82)');
+  const realGit = spawnSync('which', ['git'], { encoding: 'utf8' }).stdout.trim();
+
+  const run = runShip([], { live, input: 'n\n', extraEnv: { GARLIC_TEST_SHA: git('rev-parse', 'HEAD'), GARLIC_TEST_REPO: repo, GARLIC_TEST_GIT: realGit } });
+
+  assertNoDeploy(run);
+  assert.match(run.result.stdout, /새로 들어가는 PR:\n {2}스쿼시로 들어온 것 \(#82\)\n {2}#81\n/);
+  assert.doesNotMatch(run.result.stdout, /이미 올라간 것|PR 안의 커밋/);
 });
 
 test('--skip-ci 는 실패한 CI 에서도 gh 를 부르지 않고 확인으로 간다', () => {

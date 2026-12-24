@@ -135,6 +135,20 @@ test('세션마다 시각을 따로 둬서 바뀐 것을 동시에 도는 세션
   assert.deepEqual(fs.readdirSync(path.dirname(store)).filter((name) => name.endsWith('.tmp')), []);
 });
 
+test('받은 번호들(seen)을 적어 두었다가 다음에 그대로 돌려보낸다', async () => {
+  fs.rmSync(store, { force: true });
+  const { calls, fetchFn } = fake([
+    { status: 200, body: { now: 1000, lines: [], more: 0, seen: ['i7', 't3'] } },
+    { status: 200, body: { now: 2000, lines: [], more: 0, seen: null } },
+    { status: 200, body: { now: 3000, lines: [], more: 0 } },
+  ]);
+  for (let i = 0; i < 3; i++) {
+    await decide({ cwd: repo, session_id: 'a' }, ENV(), fetchFn);
+  }
+  // 처음과, 서버가 번호를 주지 않은 뒤에는 seen을 보내지 않는다.
+  assert.deepEqual(calls.map((call) => call.body), [{ since: null }, { since: 1000, seen: ['i7', 't3'] }, { since: 2000 }]);
+});
+
 test('옛 모양(숫자) 칸을 읽고, 7일 넘게 쓰지 않은 칸은 지운다', async () => {
   const day = 24 * 60 * 60 * 1000;
   const now = Date.now();

@@ -83,9 +83,9 @@ export function Login({ next, refused = false }: { next: string | null; refused?
         </p>
         <ErrorText id="login-error" message={error} />
         <ul className="facts">
-          <li>Garlic이 받는 것은 이름과 메일 주소뿐이에요. 비밀번호는 Garlic에 두지 않아요.</li>
+          <li>구글에서 받는 것은 구글 계정의 고유 번호, 메일 주소, 이름이에요. 비밀번호는 받지 않아요.</li>
           <li>구글 계정이 있으면 누구나 들어와요. 처음 들어오면 계정과 개인 공간이 생겨요.</li>
-          <li>사람은 토큰을 붙여 넣지 않아요. 토큰은 에이전트에게만 줘요.</li>
+          <li>이 화면에 토큰을 넣을 일은 없어요. 토큰은 에이전트를 붙일 때만 써요.</li>
           <li>
             무엇을 어떻게 두는지는 <Link to={PATH.PRIVACY}>개인정보처리방침</Link>에 있어요.
           </li>

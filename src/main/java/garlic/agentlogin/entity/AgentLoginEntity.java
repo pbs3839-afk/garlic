@@ -41,6 +41,7 @@ public class AgentLoginEntity {
 	@Column(name = "refresh_expires_at", nullable = false)
 	private long refreshExpiresAt;
 
+	/** 갱신 토큰을 바꾼 연결의 첫 갱신 토큰. 전에 바꾸고 아직 다시 바꾸지 않은 줄에는 바로 전 갱신 토큰이 있다. */
 	@Column(name = "prev_refresh_hash")
 	private String prevRefreshHash;
 
@@ -84,10 +85,6 @@ public class AgentLoginEntity {
 
 	public long id() {
 		return this.id;
-	}
-
-	public long rotatedAt() {
-		return (this.rotatedAt != null) ? this.rotatedAt : 0L;
 	}
 
 	public HeldAgentLoginDto toHeld() {

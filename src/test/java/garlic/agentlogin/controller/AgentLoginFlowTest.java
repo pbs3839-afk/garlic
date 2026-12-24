@@ -209,6 +209,54 @@ class AgentLoginFlowTest {
 				Tokens.hash(refresh2))).isEqualTo("reuse");
 	}
 
+	private HttpResponse<String> refresh(Agent agent, String project, String refresh) throws Exception {
+		return token(Map.of("grant_type", "refresh_token", "refresh_token", refresh, "client_id", agent.clientId(),
+				"resource", resource(project)));
+	}
+
+	/** 갱신 토큰을 두 번 바꾸고, 그때까지 받은 갱신 토큰과 마지막 접근 토큰을 준다. */
+	private List<String> rotateTwice(Agent agent, String project, String first) throws Exception {
+		JsonNode second = steps().read(refresh(agent, project, first));
+		JsonNode third = steps().read(refresh(agent, project, second.get("refresh_token").asString()));
+		String access = third.get("access_token").asString();
+		assertThat(mcp(project, access)).isEqualTo(200);
+		return List.of(first, second.get("refresh_token").asString(), third.get("refresh_token").asString(), access);
+	}
+
+	@Test
+	void 몇_번_전의_갱신_토큰이_다시_와도_그_연결을_끊는다() throws Exception {
+		Browser boss = boss("login16");
+		for (int old = 0; old < 2; old++) {
+			Agent agent = register();
+			String first = steps().exchange(agent.raw(), approve(boss, agent, "login16", "mcp"), "login16").get("refresh_token").asString();
+			List<String> tokens = rotateTwice(agent, "login16", first);
+
+			assertThat(error(refresh(agent, "login16", tokens.get(old)), 400)).isEqualTo("invalid_grant");
+
+			assertThat(mcp("login16", tokens.get(3))).as(old + "번째 토큰을 다시 냄").isEqualTo(401);
+			assertThat(error(refresh(agent, "login16", tokens.get(2)), 400)).isEqualTo("invalid_grant");
+			assertThat(this.jdbc.queryForObject("SELECT revoke_reason FROM agent_logins WHERE refresh_hash = ?", String.class,
+					Tokens.hash(tokens.get(2)))).isEqualTo("reuse");
+		}
+	}
+
+	@Test
+	void 전에_바꿔_준_옛_모양의_갱신_토큰도_계속_되고_그때부터_다시_쓰기를_알아본다() throws Exception {
+		Browser boss = boss("login17");
+		Agent agent = register();
+		String first = steps().exchange(agent.raw(), approve(boss, agent, "login17", "mcp"), "login17").get("refresh_token").asString();
+		// 앞 판의 서버가 한 번 바꿔 준 연결. 지금 토큰에 점이 없고, 바로 전 토큰의 해시가 남아 있다.
+		String older = "garlic_r_" + Tokens.random();
+		String held = "garlic_r_" + Tokens.random();
+		this.jdbc.update("UPDATE agent_logins SET refresh_hash = ?, prev_refresh_hash = ?, rotated_at = created_at WHERE refresh_hash = ?",
+				Tokens.hash(held), Tokens.hash(older), Tokens.hash(first));
+
+		List<String> tokens = rotateTwice(agent, "login17", held);
+
+		assertThat(error(refresh(agent, "login17", held), 400)).isEqualTo("invalid_grant");
+		assertThat(mcp("login17", tokens.get(3))).isEqualTo(401);
+	}
+
 	@Test
 	void Cursor_클라우드_에이전트는_정해진_돌아갈_주소로_로그인한다() throws Exception {
 		String cursor = "https://www.cursor.com/agents/mcp/oauth/callback";

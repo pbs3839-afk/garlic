@@ -22,6 +22,7 @@ import {
   toolParamNames,
   webFeatureProblems,
 } from './agent-rules.mjs';
+import { answerType, serverRecords, typeProblems, webTypes } from './api-types.mjs';
 
 const HASHES = path.join(path.dirname(fileURLToPath(import.meta.url)), 'applied-migrations.sha256');
 
@@ -171,6 +172,125 @@ test('도구는 부른 사람을 Caller에서 꺼내고 인자로 받지 않는�
     for (const name of bannedToolParams(source)) problems.push(`${rel}: 인자 ${name} 로 사람이나 프로젝트를 받는다`);
   }
   assert.deepEqual(problems, []);
+});
+
+// 화면이 부르는 일(api.ts의 ServiceApi)마다 답하는 컨트롤러 메서드. 답이 없는 일(void)은 적지 않는다.
+const ANSWERS = {
+  account: 'login/MeController.me',
+  templates: 'project/NewProjectController.templates',
+  checkKey: 'project/NewProjectController.checkKey',
+  createProject: 'project/NewProjectController.create',
+  project: 'project/ProjectController.project',
+  overview: 'project/ProjectController.overview',
+  issueAgentToken: 'member/AgentTokenController.issue',
+  connection: 'member/AgentTokenController.connection',
+  people: 'member/MemberController.people',
+  invite: 'member/MemberController.invite',
+  changeRole: 'member/MemberController.changeRole',
+  transferOwner: 'member/MemberController.transfer',
+  invitation: 'member/InviteController.invite',
+  acceptInvite: 'member/InviteController.accept',
+  reviews: 'item/ApprovalController.reviews',
+  items: 'item/ItemController.items',
+  settingVersions: 'settingwatch/SettingVersionController.versions',
+  item: 'item/ItemController.item',
+  settingChoices: 'settingchoice/SettingChoiceController.choices',
+  pickSetting: 'settingchoice/SettingChoiceController.pick',
+  setSettingUse: 'settingchoice/SettingChoiceController.use',
+  createSettingGroup: 'settingchoice/SettingChoiceController.createGroup',
+  updateSettingGroup: 'settingchoice/SettingChoiceController.updateGroup',
+  claims: 'claim/ClaimController.claims',
+  logs: 'worklog/LogController.logs',
+  tasks: 'task/TaskController.list',
+  createTask: 'task/TaskController.create',
+  takeTask: 'task/TaskController.take',
+  releaseTask: 'task/TaskController.release',
+  finishTask: 'task/TaskController.done',
+  dropTask: 'task/TaskController.drop',
+  changeTaskDates: 'task/TaskController.dates',
+  saveProject: 'project/ProjectSettingsController.save',
+  reopenProject: 'project/ProjectController.reopen',
+  addItem: 'item/ItemController.add',
+  setGuard: 'item/ItemController.guard',
+  slippedRules: 'item/ItemController.slipped',
+  unusedRules: 'item/ItemController.unused',
+  projectHistory: 'project/ProjectSettingsController.history',
+  githubWebhook: 'webhook/GithubWebhookSettingsController.show',
+  renewGithubWebhook: 'webhook/GithubWebhookSettingsController.renew',
+  offGithubWebhook: 'webhook/GithubWebhookSettingsController.off',
+  agentLoginRequest: 'agentlogin/ConsentController.view',
+  approveAgentLogin: 'agentlogin/ConsentController.approve',
+  denyAgentLogin: 'agentlogin/ConsentController.deny',
+  agentLogins: 'agentlogin/AgentConnectionController.list',
+  startHostedLogin: 'agentlogin/AgentConnectionController.startHosted',
+};
+
+// record로 답하지 않아 대 보지 못하는 일. loginRefusal은 Map으로 답하고, weekly는 서버에 아직 없다.
+const NOT_RECORDS = ['loginRefusal', 'weekly'];
+
+// 화면이 통째로 보내는 타입과 그것을 받는 record.
+const BODIES = {
+  ProjectInput: 'ProjectInputRequest',
+  ProjectEdit: 'ProjectEditRequest',
+  NewItem: 'ItemCreateRequest',
+  ItemEdit: 'ReviewEditRequest',
+  NewTask: 'TaskCreateRequest',
+  SettingUse: 'SettingUseRequest',
+};
+
+// 서버에 없다고 이미 아는 화면 필드. waiting은 가짜 구현만 채우고, copyFrom은 서버에 아직 없어 보내지 않는다.
+const WEB_ONLY = ['ProjectSummary.waiting', 'ProjectDetail.waiting', 'ProjectInput.copyFrom'];
+
+test('타입 파서는 서버와 화면의 어긋난 필드를 짚는다', () => {
+  const web = webTypes(`
+    export interface Named { name: string }
+    /** 설명; 안의 글자는 읽지 않는다 */
+    export interface Row extends Named { id: number; /** x */ tags: string[]; ref: Ref | null; state: State }
+    export interface Ref { id: number }
+    export type State = 'on' | 'off';
+    export type Check = { ok: true } | { ok: false; message: string };
+    export interface Page<T> { total: number; items: T[] }
+    export interface Short extends Omit<Row, 'tags' | 'ref'> { at: { day: number }[] }
+    export interface ServiceApi { rows(key: string): Promise<Page<Row>>; gone(): Promise<void> }
+  `);
+  assert.deepEqual([...web.answers], [['rows', 'Page<Row>'], ['gone', 'void']]);
+  const java = (row) => serverRecords([
+    `public record PageDto(int total, List<RowDto> items) {}`,
+    `public record RowDto(${row}) { record RefDto(@JsonProperty("id") long id) {} }`,
+    `record CheckDto(boolean ok, String message) {} record DayDto(long day) {}`,
+    `record ShortDto(String name, long id, String state, List<DayDto> at) {}`,
+  ]);
+  const good = java('String name, long id, List<String> tags, RefDto ref, String state');
+  assert.deepEqual(typeProblems('Page<Row>', 'PageDto', web, good), []);
+  assert.deepEqual(typeProblems('Check', 'CheckDto', web, good), []);
+  assert.deepEqual(typeProblems('Short', 'ShortDto', web, good), []);
+  const renamed = java('String label, long id, List<String> tags, RefDto ref, String state');
+  assert.deepEqual(typeProblems('Page<Row>', 'PageDto', web, renamed), ['Row.name: 서버의 RowDto 에 없다', 'RowDto.label: 화면의 Row 에 없다']);
+  const other = java('String name, String id, String tags, RefDto ref, String state');
+  assert.deepEqual(typeProblems('Page<Row>', 'PageDto', web, other), ['Row.id: 화면은 number, 서버는 String', 'Row.tags: 화면은 string[], 서버는 String']);
+  assert.equal(answerType('public ResponseEntity<List<RowDto>> rows(@X SignedIn me) {', 'rows'), 'List<RowDto>');
+});
+
+test('서버의 record와 화면의 api.ts는 같은 필드 이름을 쓴다', () => {
+  const web = webTypes(read('web/src/service/data/api.ts'));
+  const records = serverRecords(walk('src/main/java', '.java').map(read));
+  const answering = [...web.answers].filter(([, type]) => type !== 'void').map(([name]) => name);
+  assert.deepEqual(
+    answering.filter((name) => !NOT_RECORDS.includes(name)).sort(),
+    Object.keys(ANSWERS).sort(),
+    'api.ts의 ServiceApi에 일을 더하거나 뺐으면 위 ANSWERS에도 답하는 컨트롤러를 적는다.',
+  );
+  const problems = new Set();
+  for (const [name, place] of Object.entries(ANSWERS)) {
+    const [, feature, controller, method] = /^(\w+)\/(\w+)\.(\w+)$/.exec(place);
+    const type = answerType(read(`src/main/java/garlic/${feature}/controller/${controller}.java`), method);
+    assert.ok(type, `${place} 를 찾지 못했다`);
+    for (const problem of typeProblems(web.answers.get(name), type, web, records, WEB_ONLY, {}, name)) problems.add(problem);
+  }
+  for (const [body, record] of Object.entries(BODIES)) {
+    for (const problem of typeProblems(body, record, web, records, WEB_ONLY)) problems.add(problem);
+  }
+  assert.deepEqual([...problems], []);
 });
 
 test('CLAUDE.md는 AGENTS.md만 불러온다', () => {

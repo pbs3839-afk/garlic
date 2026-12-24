@@ -3,6 +3,7 @@ package garlic.settingwatch.service;
 import java.net.URI;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -14,10 +15,12 @@ import java.util.regex.Pattern;
  */
 public record SettingPin(String owner, String repo, String pinnedRaw, ReleaseVersion version) {
 
-	private static final Pattern URL = Pattern.compile("https://github\\.com/[^\\s<>\"')]+", Pattern.CASE_INSENSITIVE);
+	// 주소에 쓰는 글자까지만 읽는다. 뒤에 붙은 조사, 쌍점, 마크다운의 백틱과 별표는 주소가 아니다
+	private static final Pattern URL = Pattern.compile("https://github\\.com/[A-Za-z0-9_.~%+@/?#=&-]+", Pattern.CASE_INSENSITIVE);
 
+	// 굵게와 코드 표시(**버전**: `1.2.3`)는 건너뛴다
 	private static final Pattern VERSION_LINE = Pattern.compile(
-			"(?i)(?:버전|version)\\s*[:：]\\s*(v?\\d+(?:\\.\\d+){0,3}(?:-[0-9A-Za-z]+(?:\\.[0-9A-Za-z]+)*)?(?:\\+[0-9A-Za-z]+(?:\\.[0-9A-Za-z]+)*)?)(?![0-9A-Za-z+-]|\\.[0-9A-Za-z])");
+			"(?i)(?:버전|version)[\\s*_`]*[:：][\\s*_`]*(v?\\d+(?:\\.\\d+){0,3}(?:-[0-9A-Za-z]+(?:\\.[0-9A-Za-z]+)*)?(?:\\+[0-9A-Za-z]+(?:\\.[0-9A-Za-z]+)*)?)(?![0-9A-Za-z+-]|\\.[0-9A-Za-z])");
 
 	private static final Pattern NAME = Pattern.compile("(?!\\.+$)[A-Za-z0-9_.-]{1,100}");
 
@@ -43,7 +46,8 @@ public record SettingPin(String owner, String repo, String pinnedRaw, ReleaseVer
 			if (found == null) {
 				continue;
 			}
-			String key = found.owner + "/" + found.repo;
+			// GitHub의 저장소 이름은 대소문자를 가리지 않는다
+			String key = (found.owner + "/" + found.repo).toLowerCase(Locale.ROOT);
 			repos.add(key);
 			if (repos.size() > 1) {
 				return Optional.empty();

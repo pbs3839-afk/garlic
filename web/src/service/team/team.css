@@ -17,9 +17,9 @@
 .tm-who { display: flex; align-items: center; gap: var(--space-5); min-width: 0; }
 .tm-who-text { display: flex; flex-direction: column; min-width: 0; }
 .tm-me { font-weight: 500; color: var(--muted); }
-.tm-email, .tm-email-main { overflow-wrap: anywhere; word-break: break-all; }
+.tm-email, .tm-email-main { overflow-wrap: anywhere; word-break: break-all; white-space: normal; }
 .tm-last { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
-.team-table td select { height: 38px; border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 0 var(--space-5); background: var(--panel); color: var(--text); }
+.team-table td select { min-width: 96px; height: 38px; border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 0 var(--space-5); background: var(--panel); color: var(--text); }
 .team-table .tm-end { text-align: right; white-space: nowrap; }
 .team-table tr.tm-detail td { background: var(--soft); padding: var(--space-2) var(--space-8) var(--space-6); }
 .team-table tbody tr.tm-detail:hover td { background: var(--soft); }
@@ -28,8 +28,8 @@
 .tm-token-list li + li { border-top: 1px solid var(--line); }
 .tm-token-text { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; overflow-wrap: anywhere; }
 
-/* 좁은 화면: 표의 줄을 카드처럼 쌓고, 칸 이름을 칸 앞에 적는다. */
-@media (max-width: 860px) {
+/* 좁은 화면: 표의 줄을 카드처럼 쌓고, 칸 이름을 칸 앞에 적는다. 옆 메뉴(248px)가 있는 중간 폭에서도 다섯 칸이 다 들어가지 않아 쌓는다. */
+@media (max-width: 1100px) {
   .data-table.team-table thead { display: none; }
   .data-table.team-table tr { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4) var(--space-6); padding: var(--space-7) var(--space-8); }
   .data-table.team-table td { display: flex; align-items: center; gap: var(--space-4); min-width: 0; padding: 0; }
@@ -38,6 +38,8 @@
   .data-table.team-table td.tm-end { margin-left: auto; }
   .data-table.team-table tr.tm-detail { display: block; padding: 0; }
   .data-table.team-table tr.tm-detail td { display: block; padding: var(--space-2) var(--space-8) var(--space-6); }
+}
+@media (max-width: 860px) {
   .tm-invite-fields > button { flex: 1 1 100%; }
   .tm-field { flex: 1 1 100%; }
 }

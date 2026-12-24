@@ -93,6 +93,66 @@ describe('스위치는 바로 저장', () => {
   });
 });
 
+describe('다른 창이 먼저 바꾼 설정', () => {
+  const CHANGED = '그 사이에 다른 사람이 설정을 바꿨어요. 다시 불러와서 고쳐 주세요.';
+
+  test('409 뒤 다시 저장하면 다른 창이 켠 스위치와 더한 파트는 두고 여기서 고친 이름과 새 줄만 얹는다', async () => {
+    const { api, user } = openAt('/p/game/settings');
+    await user.click(await screen.findByRole('tab', { name: '파트' }));
+    const before = await api.project('game');
+    const extra = { key: 'sound', label: '소리', forAll: false, active: true, suggestSkills: false };
+    await api.saveProject('game', {
+      label: before.label,
+      roles: [...before.roles.map((r) => (r.key === 'backend' ? { ...r, suggestSkills: true } : r)), extra],
+      kinds: before.kinds,
+      updatedAt: before.updatedAt,
+    });
+
+    const planning = within(panel()).getByLabelText('파트 planning의 이름');
+    await user.clear(planning);
+    await user.type(planning, '기획팀');
+    await user.type(within(panel()).getByLabelText('파트 이름'), '시험');
+    await user.type(within(panel()).getByLabelText('파트 키'), 'qa_team');
+    await user.click(within(panel()).getByRole('button', { name: '파트 더하기' }));
+    const save = within(panel()).getByRole('button', { name: '파트 저장' });
+    await user.click(save);
+
+    expect(await within(panel()).findByText(CHANGED)).toHaveAttribute('role', 'alert');
+    await waitFor(() =>
+      expect(within(panel()).getByRole('switch', { name: '파트 backend 스킬 추천' })).toHaveAttribute('aria-checked', 'true'),
+    );
+    expect(within(panel()).getByLabelText('파트 sound의 이름')).toHaveValue('소리');
+    expect(planning).toHaveValue('기획팀');
+
+    await user.click(save);
+    expect(await within(panel()).findByText('저장했어요.')).toBeInTheDocument();
+    const { roles } = await api.project('game');
+    expect(roles.find((r) => r.key === 'backend')?.suggestSkills).toBe(true);
+    expect(roles.find((r) => r.key === 'planning')?.label).toBe('기획팀');
+    expect(roles.map((r) => r.key).slice(-2)).toEqual(['sound', 'qa_team']);
+  });
+
+  test('저장소도 409 뒤 다시 저장하면 다른 창이 더한 줄을 지우지 않는다', async () => {
+    const { api, user } = openAt('/p/game/settings');
+    await user.click(await screen.findByRole('tab', { name: '저장소' }));
+    const { label, roles, kinds, updatedAt } = await api.project('game');
+    await api.saveProject('game', { label, roles, kinds, updatedAt, repos: ['github.com/team/server'], partPaths: [{ path: 'api/', role: 'backend' }] });
+
+    const repos = within(panel()).getByLabelText('이 프로젝트의 저장소');
+    await user.type(repos, 'github.com/team/web');
+    const save = within(panel()).getByRole('button', { name: '저장소와 경로 저장' });
+    await user.click(save);
+    expect(await within(panel()).findByText(CHANGED)).toBeInTheDocument();
+    await waitFor(() => expect(repos).toHaveValue('github.com/team/server\ngithub.com/team/web'));
+
+    await user.click(save);
+    expect(await within(panel()).findByText('저장했어요.')).toBeInTheDocument();
+    const saved = await api.project('game');
+    expect(saved.repos).toEqual(['github.com/team/server', 'github.com/team/web']);
+    expect(saved.partPaths).toEqual([{ path: 'api/', role: 'backend' }]);
+  });
+});
+
 describe('저장소와 파트 경로', () => {
   test('주인이 저장소와 경로를 적어 저장하면 서버에 남고, 빈 줄은 빠지고, 다른 상자를 저장해도 그대로다', async () => {
     const { api, user } = openAt('/p/game/settings');
