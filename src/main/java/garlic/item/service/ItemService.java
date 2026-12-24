@@ -21,6 +21,7 @@ import garlic.item.dto.ItemPageDto;
 import garlic.item.dto.ItemRefResponse;
 import garlic.item.dto.ItemRetireRequest;
 import garlic.item.dto.NewItemDto;
+import garlic.item.dto.UnusedRuleDto;
 import garlic.item.entity.ItemStatus;
 import garlic.item.repository.ItemRepository;
 import garlic.login.dto.SignedIn;
@@ -203,6 +204,15 @@ public class ItemService {
 		this.people.requireSeat(key, me);
 		long since = this.clock.millis() - LogWorkTool.SLIP_DAYS * 24 * 60 * 60_000L;
 		return this.logs.slippedRules(key, since, LogWorkTool.SLIP_REPEAT);
+	}
+
+	/** 글 규칙이 이만큼 지적도 인용도 없으면 지울지 묻는다. */
+	public static final int UNUSED_DAYS = 60;
+
+	/** 검사가 지키지 않는 글 규칙 가운데 UNUSED_DAYS 동안 작업 기록에 한 번도 적히지 않은 것. 팀 지식 화면이 "지울까요?"라고 묻는다. */
+	public List<UnusedRuleDto> unused(SignedIn me, String key) {
+		this.people.requireSeat(key, me);
+		return this.logs.unusedRules(key, this.clock.millis() - UNUSED_DAYS * 24 * 60 * 60_000L);
 	}
 
 	private static GuardDto webGuard(String kind, String check) {

@@ -134,4 +134,29 @@ public class WorkLogRepository {
 		}).toList();
 	}
 
+	/**
+	 * 승인된 뒤 since 전부터 따르는 중인데, since 뒤의 작업 기록이 근거나 지적으로 한 번도 적지 않은 글 규칙.
+	 * 검사(guard)가 지키는 규칙은 brief에 번호만 실려 토큰을 거의 쓰지 않으니 넣지 않는다. AI 세팅(is_setting)도 넣지 않는다. 오래된 것부터.
+	 */
+	@Transactional(readOnly = true)
+	public List<garlic.item.dto.UnusedRuleDto> unusedRules(String project, long since) {
+		List<?> rows = this.entities
+			.createNativeQuery("SELECT i.id, i.title, i.approved_at, (SELECT max(l.created_at) FROM work_log_items w "
+					+ "JOIN work_logs l ON l.id = w.log_id WHERE w.project = i.project AND w.item_id = i.id) AS last_used "
+					+ "FROM items i JOIN kinds k ON k.project = i.project AND k.`key` = i.kind "
+					+ "WHERE i.project = :project AND k.is_setting = 0 AND i.status = '" + garlic.item.entity.ItemStatus.VALID + "' "
+					+ "AND i.approved_by IS NOT NULL AND i.guard_kind IS NULL AND i.approved_at < :since AND i.updated_at < :since "
+					+ "AND NOT EXISTS (SELECT 1 FROM work_log_items w JOIN work_logs l ON l.id = w.log_id "
+					+ "WHERE w.project = i.project AND w.item_id = i.id AND l.created_at >= :since) "
+					+ "ORDER BY i.approved_at, i.id")
+			.setParameter("project", project)
+			.setParameter("since", since)
+			.getResultList();
+		return rows.stream().map(one -> {
+			Object[] r = (Object[]) one;
+			Long last = (r[3] == null) ? null : ((Number) r[3]).longValue();
+			return new garlic.item.dto.UnusedRuleDto(((Number) r[0]).longValue(), (String) r[1], ((Number) r[2]).longValue(), last);
+		}).toList();
+	}
+
 }

@@ -184,6 +184,44 @@ class ItemControllerTest {
 	}
 
 	@Test
+	void 오래_지적도_인용도_없는_글_규칙만_지울지_묻는다() throws Exception {
+		String key = "hunused";
+		TestTeam team = team(key);
+		long old = approvedRule(team, key, "오래된 글 규칙");
+		long cited = approvedRule(team, key, "최근에 인용된 글 규칙");
+		long guarded = approvedRule(team, key, "검사가 지키는 규칙");
+		long fresh = approvedRule(team, key, "새로 승인된 글 규칙");
+		long now = System.currentTimeMillis();
+		long longAgo = now - 90L * 86_400_000;
+		for (long id : List.of(old, cited, guarded)) {
+			this.jdbc.update("UPDATE items SET created_at = ?, approved_at = ?, updated_at = ? WHERE id = ?", longAgo, longAgo, longAgo, id);
+		}
+		this.jdbc.update("UPDATE items SET guard_kind = 'lint', guard_check = 'web/.oxlintrc.json' WHERE id = ?", guarded);
+		logCiting(key, old, now - 70L * 86_400_000);
+		logCiting(key, cited, now - 86_400_000);
+
+		JsonNode unused = ok(team.lee().get(items(key) + "/unused"));
+		assertThat(unused.size()).isEqualTo(1);
+		assertThat(unused.get(0).get("id").asLong()).isEqualTo(old);
+		assertThat(unused.get(0).get("approvedAt").asLong()).isEqualTo(longAgo);
+		assertThat(unused.get(0).get("lastUsedAt").asLong()).isEqualTo(now - 70L * 86_400_000);
+		assertThat(unused.valueStream().map(n -> n.get("id").asLong()).toList()).doesNotContain(cited, guarded, fresh);
+	}
+
+	private long approvedRule(TestTeam team, String key, String title) throws Exception {
+		long id = ok(team.kim().post(items(key), item("rule", title, "요약", List.of("common")))).get("id").asLong();
+		ok(team.han().post(items(key) + "/" + id + "/approve", at(detail(team.han(), key, id))));
+		return id;
+	}
+
+	private void logCiting(String key, long itemId, long at) {
+		this.jdbc.update("INSERT INTO work_logs(project,author,agent_role,summary,changed,created_at) "
+				+ "VALUES (?,'kim','frontend','근거로 씀','고쳤다.',?)", key, at);
+		long log = this.jdbc.queryForObject("SELECT max(id) FROM work_logs WHERE project = ?", Long.class, key);
+		this.jdbc.update("INSERT INTO work_log_items(log_id,item_id,project,slip) VALUES (?,?,?,0)", log, itemId, key);
+	}
+
+	@Test
 	void 승인_전_항목은_적은_사람과_승인자가_거두고_남은_거두지_못한다() throws Exception {
 		TestTeam team = team("hitems3");
 		JsonNode mine = ok(team.kim().post(items("hitems3"), item("rule", "PR은 둘이 본다", "리뷰어 둘.", List.of("common"))));
