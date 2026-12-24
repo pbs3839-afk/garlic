@@ -8,6 +8,7 @@ import garlic.claim.dto.ClaimDto;
 import garlic.claim.repository.ClaimRepository;
 import garlic.claim.service.ClaimRules;
 import garlic.common.DailyLimits;
+import garlic.common.HiddenLetters;
 import garlic.common.Inputs;
 import garlic.common.Rejection;
 import garlic.common.Replies;
@@ -91,8 +92,8 @@ public class LogWorkTool {
 			@McpToolParam(description = "이 작업에서 사람이나 리뷰가 어겼다고 지적한 지켜야 할 것의 번호들", required = false) List<Long> slipped_ids) {
 		Caller caller = Caller.from(context.transportContext());
 		String tool = ToolNames.of(context.clientInfo());
-		return Replies.run(() -> log(caller, tool, Inputs.text(agent_role), Inputs.text(summary), Inputs.text(changed),
-				item_ids, Inputs.optional(next_role), Inputs.optional(handoff_note), Inputs.optional(branch),
+		return Replies.run(() -> log(caller, tool, Inputs.text(agent_role), HiddenLetters.text(summary), HiddenLetters.text(changed),
+				item_ids, Inputs.optional(next_role), HiddenLetters.optional(handoff_note), Inputs.optional(branch),
 				Inputs.optional(pr), Boolean.TRUE.equals(keep_claim), task_id, slipped_ids));
 	}
 

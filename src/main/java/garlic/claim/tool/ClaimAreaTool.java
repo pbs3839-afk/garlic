@@ -11,6 +11,7 @@ import garlic.claim.dto.ClaimFinishedDto;
 import garlic.claim.repository.ClaimRepository;
 import garlic.claim.service.ClaimRules;
 import garlic.common.DailyLimits;
+import garlic.common.HiddenLetters;
 import garlic.common.Inputs;
 import garlic.common.Rejection;
 import garlic.common.Replies;
@@ -78,7 +79,7 @@ public class ClaimAreaTool {
 		Caller caller = Caller.from(context.transportContext());
 		String tool = ToolNames.of(context.clientInfo());
 		return Replies.run(() -> claim(caller, tool, Inputs.text(agent_role), Inputs.text(branch), areas,
-				Inputs.text(summary), hours, task_id));
+				HiddenLetters.text(summary), hours, task_id));
 	}
 
 	private String claim(Caller caller, String tool, String role, String branch, List<String> given, String summary,
