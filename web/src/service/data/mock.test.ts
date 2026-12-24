@@ -139,7 +139,7 @@ describe('팀원 자리', () => {
     const member = createServiceMock({ scenario: 'member', delayMs: 0 });
     const waiting = await member.reviews('game');
     expect(waiting.waiting.count).toBe(4);
-    await expect(member.items('game', {})).resolves.toMatchObject({ total: 10 });
+    await expect(member.items('game', {})).resolves.toMatchObject({ total: 11 });
     await expect(member.item('game', 12)).resolves.toMatchObject({ id: 12 });
     await expect(member.logs('game', {})).resolves.toMatchObject({ total: 4 });
     await expect(member.claims('game')).resolves.toMatchObject({ items: [{ id: 7 }, { id: 5 }] });

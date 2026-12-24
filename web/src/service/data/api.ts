@@ -452,6 +452,14 @@ export interface SlippedRule {
   slips: number;
 }
 
+/** 검사가 지키지 않는 글 규칙 가운데 60일 동안 작업 기록에 한 번도 적히지 않은 것. lastUsedAt이 null이면 한 번도 인용되지 않았어요. */
+export interface UnusedRule {
+  id: number;
+  title: string;
+  approvedAt: number;
+  lastUsedAt: number | null;
+}
+
 export interface ItemRow {
   id: number;
   kind: string;
@@ -641,6 +649,7 @@ export interface ServiceApi {
   /** 따르는 중인 지켜야 할 것의 지키는 수단을 정해요. guard가 null이면 사람 판단으로 돌려요. 승인자와 주인만 해요. */
   setGuard(key: string, id: number, guard: Guard | null, updatedAt: number): Promise<ItemDetail>;
   slippedRules(key: string): Promise<SlippedRule[]>;
+  unusedRules(key: string): Promise<UnusedRule[]>;
   projectHistory(key: string): Promise<ProjectChange[]>;
   /** PR이 머지되면 할 일을 끝내는 GitHub 웹훅. 주인만 보고 바꿔요. */
   githubWebhook(key: string): Promise<GithubWebhook>;

@@ -5,6 +5,7 @@ import {
   type Claim,
   type Guard,
   type SlippedRule,
+  type UnusedRule,
   type ItemChange,
   type ItemDetail,
   type ItemEdit,
@@ -34,6 +35,8 @@ interface StoredItem extends ItemRow {
   recommendation?: Recommendation;
   /** 최근 30일 안에 지적받은 작업 기록 수. 화면 시험과 미리보기용이에요. */
   slips?: number;
+  /** 60일 넘게 작업 기록에 적히지 않았으면 마지막으로 적힌 때(없으면 null). 화면 시험과 미리보기용이에요. */
+  unusedSince?: { lastUsedAt: number | null };
 }
 
 interface StoredClaim extends Claim {
@@ -216,6 +219,19 @@ function seedMoreItems(start: number): StoredItem[] {
       { reason: '크레딧으로 3월까지 쓸 수 있다. 서버를 나누는 것은 비용 때문에 버렸다.', slips: 2 },
     ),
     item(
+      11,
+      'rule',
+      'valid',
+      'park',
+      90,
+      'lee',
+      ['common'],
+      '새 파일 맨 위에 만든 사람을 적는다',
+      '파일을 새로 만들면 첫 줄 주석에 만든 사람을 적는다.',
+      '',
+      { unusedSince: { lastUsedAt: null } },
+    ),
+    item(
       9,
       'setting',
       'valid',
@@ -331,6 +347,7 @@ export interface AgentWork {
   retire(by: string, id: number, updatedAt: number, canApprove: boolean): void;
   setGuard(by: string, id: number, guard: Guard | null, updatedAt: number, canApprove: boolean): ItemDetail;
   slipped(): SlippedRule[];
+  unused(): UnusedRule[];
   claims(): Claim[];
   release(id: number): void;
   logs(query: LogQuery): Page<LogRow>;
@@ -411,7 +428,7 @@ export function createAgentWork(project: { roles: RoleDef[]; kinds: KindDef[] })
   }
 
   function toRow(item: StoredItem): ItemRow {
-    const { body: _body, reason: _reason, slips: _slips, ...row } = item;
+    const { body: _body, reason: _reason, slips: _slips, unusedSince: _unusedSince, ...row } = item;
     return row;
   }
 
@@ -619,7 +636,16 @@ export function createAgentWork(project: { roles: RoleDef[]; kinds: KindDef[] })
       );
     },
 
-    setGuard(by, id, guard, updatedAt, canApprove) {
+    unused() {
+      return copy(
+        items
+          .filter((x) => x.status === 'valid' && x.approvedBy && !x.guard && x.unusedSince)
+          .sort((a, b) => a.createdAt - b.createdAt || a.id - b.id)
+          .map((x) => ({ id: x.id, title: x.title, approvedAt: x.createdAt, lastUsedAt: x.unusedSince?.lastUsedAt ?? null })),
+      );
+    },
+
+        setGuard(by, id, guard, updatedAt, canApprove) {
       const item = items.find((x) => x.id === id);
       if (!item) throw new ApiError(404, 'not_found', `이 프로젝트에 없는 항목이에요(#${id}). 목록을 다시 불러와 주세요.`);
       if (!canApprove) throw new ApiError(403, 'approver_only', '지키는 수단은 승인자와 주인만 정해요. 승인자에게 말해 주세요.');
