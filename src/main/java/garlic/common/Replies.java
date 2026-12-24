@@ -73,8 +73,8 @@ public final class Replies {
 	/** 한 줄에 항목 하나. 번호, 종류, 상태, 제목, 요약. */
 	public static String lines(List<ItemLineDto> lines) {
 		return lines.stream()
-			.map(line -> "#" + line.id() + " | " + line.kind() + " | " + line.status() + " | " + line.title() + " | "
-					+ line.summary())
+			.map(line -> "#" + line.id() + " | " + line.kind() + " | " + line.status() + " | " + Inputs.oneLine(line.title())
+					+ " | " + Inputs.oneLine(line.summary()))
 			.collect(Collectors.joining("\n"));
 	}
 
@@ -83,11 +83,11 @@ public final class Replies {
 		StringBuilder text = new StringBuilder();
 		text.append("#").append(item.id()).append(" | ").append(item.kind()).append(" | ")
 			.append(status(item.status())).append("\n");
-		text.append("제목: ").append(item.title()).append("\n");
-		text.append("요약: ").append(item.summary()).append("\n");
+		text.append("제목: ").append(Inputs.oneLine(item.title())).append("\n");
+		text.append("요약: ").append(Inputs.oneLine(item.summary())).append("\n");
 		text.append("역할: ").append(String.join(", ", item.roles())).append("\n");
 		if (item.reason() != null && !item.reason().isBlank()) {
-			text.append("이유: ").append(item.reason()).append("\n");
+			text.append("이유: ").append(Inputs.quoted(item.reason())).append("\n");
 		}
 		text.append("만든 사람: ").append(item.author()).append(" (").append(item.via()).append("), ")
 			.append(time(item.createdAt())).append("\n");
@@ -95,7 +95,7 @@ public final class Replies {
 			text.append("승인: ").append(item.approvedBy()).append(", ").append(time(item.approvedAt())).append("\n");
 		}
 		if (item.guard() != null) {
-			text.append("지키는 검사: ").append(item.guard().kind()).append(" ").append(item.guard().check())
+			text.append("지키는 검사: ").append(item.guard().kind()).append(" ").append(Inputs.oneLine(item.guard().check()))
 				.append(item.approvedBy() == null ? " (제안, 승인 전)" : "").append("\n");
 		}
 		if (item.replaces() != null) {

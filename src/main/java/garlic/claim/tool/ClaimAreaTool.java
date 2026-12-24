@@ -159,11 +159,11 @@ public class ClaimAreaTool {
 			reply.append("내 표시에 영역을 더했다: #").append(claim.id()).append(". 더한 영역: ")
 				.append(String.join(", ", done.added())).append(".");
 		}
-		reply.append("\n- 브랜치: ").append(claim.branch());
-		reply.append("\n- 하는 일: ").append(claim.summary());
+		reply.append("\n- 브랜치: ").append(Inputs.oneLine(claim.branch()));
+		reply.append("\n- 하는 일: ").append(Inputs.oneLine(claim.summary()));
 		this.claims.taskOf(claim.id())
 			.flatMap(linked -> this.tasks.find(project, linked))
-			.ifPresent(linked -> reply.append("\n- 할 일: #").append(linked.id()).append(" ").append(linked.title()));
+			.ifPresent(linked -> reply.append("\n- 할 일: #").append(linked.id()).append(" ").append(Inputs.oneLine(linked.title())));
 		reply.append("\n- 영역: ").append(String.join(", ", claim.areas()));
 		reply.append("\n- 만료: ").append(Times.at(claim.expiresAt())).append(" (").append(Times.until(now, claim.expiresAt()))
 			.append("). 만든 뒤 ").append(ClaimRules.LIFE_HOURS).append("시간까지만 산다.");
@@ -184,7 +184,8 @@ public class ClaimAreaTool {
 		String whose = other.owner().equals(owner) ? "내 주인(" + owner + ")이 다른 브랜치에서 등록한 표시" : other.owner() + "의 표시";
 		return new Rejection(
 				"살아 있는 다른 표시와 겹쳐서 하나도 등록하지 않았다(" + area + "). " + whose + "(#" + other.id() + "): 역할 " + other.role()
-						+ ", 브랜치 " + other.branch() + ", 하는 일 \"" + other.summary() + "\", " + Times.ago(now, other.createdAt())
+						+ ", 브랜치 " + Inputs.oneLine(other.branch()) + ", 하는 일 \"" + Inputs.oneLine(other.summary()) + "\", "
+						+ Times.ago(now, other.createdAt())
 						+ " 시작, 영역 " + String.join(", ", other.areas()) + ".",
 				"그 영역을 고치지 않고 사람에게 알린다. 겹치지 않는 영역만 고칠 것이면 areas에서 그 경로를 빼고 다시 부른다.");
 	}
@@ -195,7 +196,7 @@ public class ClaimAreaTool {
 			case "forced" -> "사람이 표시를 강제로 풀었다";
 			default -> "작업을 끝냈다";
 		};
-		return finished.owner() + " | " + Times.ago(now, finished.releasedAt()) + " | " + finished.branch() + " | " + how
+		return finished.owner() + " | " + Times.ago(now, finished.releasedAt()) + " | " + Inputs.oneLine(finished.branch()) + " | " + how
 				+ " | 영역 " + finished.area();
 	}
 

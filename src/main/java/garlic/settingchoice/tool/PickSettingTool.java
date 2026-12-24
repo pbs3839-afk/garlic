@@ -3,6 +3,7 @@ package garlic.settingchoice.tool;
 import java.util.stream.Collectors;
 
 import garlic.auth.Caller;
+import garlic.common.Inputs;
 import garlic.common.Rejection;
 import garlic.common.Replies;
 import garlic.settingchoice.dto.PickResult;
@@ -54,7 +55,7 @@ public class PickSettingTool {
 			};
 		}
 		StringBuilder text = new StringBuilder(result.picked() ? "골랐다: " : "풀었다: ");
-		text.append("세팅(#").append(result.itemId()).append(") ").append(result.title())
+		text.append("세팅(#").append(result.itemId()).append(") ").append(Inputs.oneLine(result.title()))
 			.append(". 고른 사람은 내 주인(").append(caller.member()).append(")이다.");
 		if (result.group() != null) {
 			text.append("\n묶음: ").append(result.group().label())
