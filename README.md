@@ -209,6 +209,8 @@ GARLIC_PUBLIC_URL='https://garlic.example' GARLIC_DB_URL='jdbc:mysql://127.0.0.1
 | `--label` | 프로젝트를 새로 만들 때의 이름. 프로젝트가 없으면 꼭 적고, 이미 있으면 적지 않는다 |
 | `--from` | 역할과 종류를 복사해 올 프로젝트. 적지 않으면 기본 틀(`_template`)이다 |
 
+닫은 지 30일이 지난 프로젝트를 지우는 `owner --purge-closed`는 `docs/deploy.md`의 "닫은 프로젝트 지우기"에 있다.
+
 끝나면 링크가 한 번만 나온다. 링크는 7일 안에 한 번만 쓴다. 링크 앞의 서버 주소는 `GARLIC_PUBLIC_URL`로 채우고, 없으면 `(서버 주소)`로 나온다.
 
 ```
