@@ -98,6 +98,15 @@ class SearchServerTest {
 	}
 
 	@Test
+	void 헤더만_오고_본문이_늦어도_제한에서_물러난다() {
+		this.fake.answer = request -> new Answer(200, Answer.ids("1").body(), -2_000);
+
+		long started = System.nanoTime();
+		assertThat(server(this.fake.url()).rank(Purpose.SEARCH, "q", DOCS, 5)).isEmpty();
+		assertThat(Duration.ofNanos(System.nanoTime() - started)).isLessThan(Duration.ofMillis(1_800));
+	}
+
+	@Test
 	void 긴_글과_많은_글은_한도까지만_보낸다() {
 		List<Doc> many = new java.util.ArrayList<>();
 		for (int i = 0; i < SearchServer.DOCS_MAX + 20; i++) {

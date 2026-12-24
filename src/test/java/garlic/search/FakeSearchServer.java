@@ -15,7 +15,7 @@ import tools.jackson.databind.json.JsonMapper;
 /** 시험용 검색 서버. 받은 요청을 남기고, answer가 정한 답을 준다. */
 public final class FakeSearchServer implements AutoCloseable {
 
-	/** 답 하나. delayMillis만큼 기다렸다가 준다. */
+	/** 답 하나. delayMillis만큼 기다렸다가 준다. 음수면 헤더를 먼저 주고 그만큼 기다렸다가 본문을 준다. */
 	public record Answer(int status, String body, long delayMillis) {
 
 		public static Answer ids(String... ids) {
@@ -51,19 +51,19 @@ public final class FakeSearchServer implements AutoCloseable {
 			JsonNode request = JSON.readTree(exchange.getRequestBody().readAllBytes());
 			this.requests.add(request);
 			Answer answer = this.answer.apply(request);
-			if (answer.delayMillis() > 0) {
-				try {
-					Thread.sleep(answer.delayMillis());
-				}
-				catch (InterruptedException e) {
-					Thread.currentThread().interrupt();
-				}
-			}
+			pause(answer.delayMillis());
 			byte[] body = answer.body().getBytes(StandardCharsets.UTF_8);
 			exchange.getResponseHeaders().add("Content-Type", "application/json");
 			try {
 				exchange.sendResponseHeaders(answer.status(), body.length);
 				try (OutputStream out = exchange.getResponseBody()) {
+					if (answer.delayMillis() < 0) {
+						out.write(body, 0, 1);
+						out.flush();
+						pause(-answer.delayMillis());
+						out.write(body, 1, body.length - 1);
+						return;
+					}
 					out.write(body);
 				}
 			}
@@ -72,6 +72,18 @@ public final class FakeSearchServer implements AutoCloseable {
 			}
 		});
 		this.server.start();
+	}
+
+	private static void pause(long millis) {
+		if (millis <= 0) {
+			return;
+		}
+		try {
+			Thread.sleep(millis);
+		}
+		catch (InterruptedException e) {
+			Thread.currentThread().interrupt();
+		}
 	}
 
 	public String url() {

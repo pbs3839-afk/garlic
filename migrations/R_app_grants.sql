@@ -21,7 +21,8 @@ GRANT SELECT, INSERT, UPDATE (access_hash, access_expires_at, refresh_hash, refr
   rotated_at, last_used_at, revoked_at, revoked_by, revoke_reason) ON agent_logins TO 'garlic_app_role';
 
 REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON invites FROM 'garlic_app_role';
-GRANT SELECT, INSERT, UPDATE (status, ended_at, ended_by_user) ON invites TO 'garlic_app_role';
+-- 메일은 탈퇴할 때 비운다(0039).
+GRANT SELECT, INSERT, UPDATE (email, status, ended_at, ended_by_user) ON invites TO 'garlic_app_role';
 
 REVOKE IF EXISTS SELECT, INSERT, UPDATE, DELETE ON item_history FROM 'garlic_app_role';
 GRANT SELECT, INSERT ON item_history TO 'garlic_app_role';

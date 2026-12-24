@@ -8,6 +8,7 @@ lock="${GARLIC_LOCK_DIR:-$HOME/garlic-deploy.lock}"
 unpacked="${GARLIC_UNPACK_DIR:-$HOME/garlic-new}"
 previous="${GARLIC_PREVIOUS_DIR:-$HOME/garlic-prev}"
 start_wait="${GARLIC_START_WAIT:-180}"
+nginx_wait="${GARLIC_NGINX_WAIT:-30}"
 settings=(compose.yaml Dockerfile .dockerignore mysql-init.sh db_accounts.sql backup.sh status.sh restore.sh env.example)
 
 step() {
@@ -26,6 +27,38 @@ take_lock() {
 
 recreate_nginx() {
 	docker compose up -d --force-recreate nginx
+}
+
+# 새 Nginx 설정을 바꾸기 전에 같은 이미지의 임시 컨테이너에서 확인한다. 돌고 있는 Nginx는 건드리지 않는다.
+nginx_config_ok() {
+	local conf="$1" out
+	if out=$(docker compose run --rm --no-deps -T -v "$conf/nginx.conf:/etc/nginx/nginx.conf:ro" \
+		-v "$conf/templates:/etc/nginx/templates:ro" nginx nginx -t 2>&1 </dev/null); then
+		return 0
+	fi
+	# 서버 컨테이너가 내려가 있으면 이름을 못 찾아 확인할 수 없다. 서버를 살리는 판을 막지 않는다. 다시 띄운 뒤에 한 번 더 본다.
+	if grep -q 'host not found in upstream' <<<"$out"; then
+		echo "서버 컨테이너가 떠 있지 않아 새 Nginx 설정을 미리 확인하지 못했다."
+		return 0
+	fi
+	tail -n 5 <<<"$out" >&2
+	return 1
+}
+
+# Nginx를 거쳐 서버까지 닿는지 본다. 밖의 DNS에 기대지 않게 이 컴퓨터의 443으로 붙는다.
+site_answers() {
+	local domain code waited=0
+	domain=$(sed -n 's/^GARLIC_DOMAIN=//p' .env | tail -n 1 | tr -d "\"'")
+	while :; do
+		code=$(curl -sS -o /dev/null -m 5 -w '%{http_code}' --resolve "$domain:443:127.0.0.1" "https://$domain/healthz" 2>/dev/null || true)
+		[ "$code" != 200 ] || return 0
+		[ "$waited" -lt "$nginx_wait" ] || break
+		sleep 2
+		waited=$((waited + 2))
+	done
+	echo "https://$domain/healthz 가 200이 아니다(${code:-응답 없음})." >&2
+	docker compose logs --no-color --tail 20 nginx >&2 || true
+	return 1
 }
 
 release_commit() {
@@ -51,7 +84,8 @@ started_since() {
 restart_server() {
 	local since
 	since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-	docker compose up -d --build garlic || return 1
+	# 실행 파일이 직전과 같아도 새로 띄운다. 그대로 두면 새 시작 로그가 없어 뜨지 않은 것으로 잘못 본다.
+	docker compose up -d --build --force-recreate garlic || return 1
 	if started_since "$since"; then
 		docker compose logs --no-color --since "$since" garlic 2>/dev/null | grep -E '할 일 [0-9]+건을 끝냈다|할 일을 자동으로 끝내지|Started GarlicApplication' || true
 		return 0
@@ -99,6 +133,9 @@ update() {
 	local nginx_changed=false
 	diff -rq "$new/nginx" "$live/nginx" >/dev/null 2>&1 || nginx_changed=true
 	echo "설정 파일은 그대로다. Nginx 설정이 바뀌었나: $nginx_changed"
+	if [ "$nginx_changed" = true ]; then
+		nginx_config_ok "$new/nginx" || stop "새 Nginx 설정이 nginx -t 를 통과하지 못했다. 아무것도 바꾸지 않았다."
+	fi
 
 	step "4/5 서버, 화면, Nginx 설정을 바꾼다"
 	rm -rf "$previous"
@@ -119,7 +156,15 @@ update() {
 	fi
 	if [ "$nginx_changed" = true ]; then
 		swap_folder "$new/nginx" nginx
-		recreate_nginx
+		if ! recreate_nginx || ! site_answers; then
+			swap_folder "$previous/nginx" nginx
+			if recreate_nginx && site_answers; then
+				stop "새 Nginx 설정으로는 사이트가 답하지 않아서 직전 Nginx 설정으로 되돌렸다. 서버와 화면은 새 판이다. 위 로그를 본다."
+			fi
+			stop "직전 Nginx 설정으로 되돌렸지만 사이트가 답하지 않는다. 서버와 화면은 새 판이다. 위 로그와 docker compose ps 를 본다."
+		fi
+	else
+		site_answers || stop "새 서버는 떴지만 Nginx를 거치면 답하지 않는다. 서버에서 docker compose up -d --force-recreate nginx 를 돌려 본다. 안 되면 deploy/ship.sh --rollback 으로 되돌린다."
 	fi
 
 	step "5/5 끝"
@@ -144,6 +189,7 @@ rollback() {
 		swap_folder "$previous/nginx" nginx
 		recreate_nginx
 	fi
+	site_answers || stop "직전 판 $(release_commit "$live") 으로 되돌렸지만 Nginx를 거치면 답하지 않는다. 위 로그와 docker compose ps 를 본다."
 	echo "되돌렸다: 판 $(release_commit "$live"). DB는 되돌리지 않는다."
 }
 

@@ -28,8 +28,6 @@ class RepositoryImportTest {
 			"src/main/java/garlic/claim/tool/ClaimAreaTool.java garlic.project.repository.ProjectRepository",
 			"src/main/java/garlic/claim/tool/ClaimAreaTool.java garlic.task.repository.TaskRepository",
 			"src/main/java/garlic/claim/tool/ReleaseAreaTool.java garlic.claim.repository.ClaimRepository",
-			"src/main/java/garlic/item/tool/AddItemTool.java garlic.item.repository.ItemRepository",
-			"src/main/java/garlic/item/tool/AddItemTool.java garlic.project.repository.ProjectRepository",
 			"src/main/java/garlic/item/tool/GetItemTool.java garlic.item.repository.ItemRepository",
 			"src/main/java/garlic/item/tool/ListSettingsTool.java garlic.item.repository.ItemRepository",
 			"src/main/java/garlic/item/tool/ListSettingsTool.java garlic.project.repository.ProjectRepository",

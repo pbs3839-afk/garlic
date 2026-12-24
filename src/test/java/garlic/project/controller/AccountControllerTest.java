@@ -230,7 +230,14 @@ class AccountControllerTest {
 		assertThat(error(kim.post("/api/projects/roles1/owner", Map.of("personId", kimId, "typedKey", "roles1")), 403))
 			.isEqualTo("owner_only");
 
+		invite(boss, "roles1", "lee@garlic.test", "member");
+		long invited = this.jdbc.queryForObject("SELECT id FROM invites WHERE project='roles1' AND status='pending'", Long.class);
+		String cancel = "/api/projects/roles1/invites/" + invited + "/cancel";
+		assertThat(error(kim.post(cancel, null), 403)).isEqualTo("owner_only");
+
 		assertThat(boss.patch("/api/projects/roles1/people/" + kimId, Map.of("role", "approver")).statusCode()).isEqualTo(200);
+		assertThat(error(kim.post(cancel, null), 403)).as("승인자도 초대를 취소하지 못한다").isEqualTo("owner_only");
+		assertThat(this.jdbc.queryForObject("SELECT status FROM invites WHERE id = ?", String.class, invited)).isEqualTo("pending");
 		assertThat(error(boss.patch("/api/projects/roles1/people/" + bossId, Map.of("role", "member")), 409))
 			.isEqualTo("owner_fixed");
 		assertThat(error(boss.patch("/api/projects/roles1/people/" + kimId, Map.of("role", "owner")), 400)).isEqualTo("invalid");

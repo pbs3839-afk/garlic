@@ -365,6 +365,8 @@ class SettingChoiceTest {
 
 		assertThat(status(team.kim().post(base + "/items/" + first + "/use", Map.of("mode", "required")))).isEqualTo(403);
 		assertThat(status(team.kim().post(base + "/groups", Map.of("label", "몰래", "pick", "one")))).isEqualTo(403);
+		assertThat(status(team.kim().patch(base + "/groups/" + group, Map.of("label", "몰래", "pick", "many")))).isEqualTo(403);
+		assertThat(ok(team.kim().get(base)).get("groups").get(0).get("label").asString()).isEqualTo("화면 다듬기");
 		ok(team.han().post(base + "/items/" + second + "/use", Map.of("mode", "required")));
 		assertThat(ok(team.kim().get(base)).get("mine")).isEmpty();
 		assertThat(status(team.kim().post(base + "/items/" + second + "/pick", Map.of("picked", true)))).isEqualTo(409);

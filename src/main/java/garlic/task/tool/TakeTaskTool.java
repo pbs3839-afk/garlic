@@ -50,12 +50,12 @@ public class TakeTaskTool {
 		if (taken.already()) {
 			return alreadyMine(owner, task);
 		}
-		return "가져갔다: 할 일(#" + task.id() + ") " + task.title() + ". 담당은 내 주인(" + owner + ")이다."
+		return "가져갔다: 할 일(#" + task.id() + ") " + Inputs.oneLine(task.title()) + ". 담당은 내 주인(" + owner + ")이다."
 				+ "\nclaim_area와 log_work의 task_id에 이 번호(#" + task.id() + ")를 적는다. PR을 올리면 log_work에 task_id와 pr을 같이 적는다. 일이 끝나면 사람에게 화면에서 끝내기를 눌러 달라고 한다.";
 	}
 
 	private static String alreadyMine(String owner, TaskDto task) {
-		return "이미 내 주인(" + owner + ")이 맡은 일이다: 할 일(#" + task.id() + ") " + task.title()
+		return "이미 내 주인(" + owner + ")이 맡은 일이다: 할 일(#" + task.id() + ") " + Inputs.oneLine(task.title())
 				+ ".\nclaim_area와 log_work의 task_id에 이 번호(#" + task.id() + ")를 적는다.";
 	}
 

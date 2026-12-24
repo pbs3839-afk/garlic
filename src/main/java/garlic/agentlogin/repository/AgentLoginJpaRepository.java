@@ -28,13 +28,13 @@ interface AgentLoginJpaRepository extends JpaRepository<AgentLoginEntity, Long> 
 
 	@Modifying(flushAutomatically = true, clearAutomatically = true)
 	@Query(nativeQuery = true, value = """
-			UPDATE agent_logins SET prev_refresh_hash = refresh_hash, rotated_at = :now, access_hash = :access,
+			UPDATE agent_logins SET prev_refresh_hash = :first, rotated_at = :now, access_hash = :access,
 			  access_expires_at = :accessExpiresAt, refresh_hash = :refresh, refresh_expires_at = :refreshExpiresAt,
 			  last_used_at = GREATEST(COALESCE(last_used_at, 0), :now)
 			WHERE id = :id AND revoked_at IS NULL
 			""")
-	int rotate(@Param("id") long id, @Param("access") String accessHash, @Param("accessExpiresAt") long accessExpiresAt,
-			@Param("refresh") String refreshHash, @Param("refreshExpiresAt") long refreshExpiresAt, @Param("now") long now);
+	int rotate(@Param("id") long id, @Param("first") String firstRefreshHash, @Param("access") String accessHash,
+			@Param("accessExpiresAt") long accessExpiresAt, @Param("refresh") String refreshHash, @Param("refreshExpiresAt") long refreshExpiresAt, @Param("now") long now);
 
 	@Modifying(flushAutomatically = true, clearAutomatically = true)
 	@Query("update AgentLoginEntity a set a.revokedAt = :now, a.revokedBy = :by, a.revokeReason = :reason "

@@ -2,12 +2,13 @@ package garlic.agentlogin.service;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 
 import garlic.agentlogin.dto.HeldAgentLoginDto;
 import garlic.agentlogin.dto.IssuedCodeDto;
 import garlic.agentlogin.dto.IssuedTokensDto;
-import garlic.agentlogin.dto.RotatedAgentLoginDto;
 import garlic.agentlogin.dto.TakenCodeDto;
 import garlic.agentlogin.repository.AgentClientRepository;
 import garlic.agentlogin.repository.AgentLoginRepository;
@@ -40,6 +41,12 @@ public class AgentLoginService {
 	private final Clock clock;
 
 	private final long rotationGrace;
+
+	private record JustRotated(String refreshHash, long at) {
+	}
+
+	/** 연결마다 방금 바꾼 갱신 토큰. 유예 시간만큼만 메모리에 둔다. 서버가 한 대라는 것이 전제다. */
+	private final Map<Long, JustRotated> justRotated = new HashMap<>();
 
 	public AgentLoginService(AgentLoginRepository logins, AgentClientRepository clients, SeatRepository people, IssuedCodes codes,
 			TransactionTemplate transaction, Clock clock,
@@ -126,7 +133,8 @@ public class AgentLoginService {
 	}
 
 	/**
-	 * 갱신 토큰으로 두 토큰을 새것으로 바꾼다. 이미 바꾼 토큰이 유예 시간 뒤에 다시 오거나 다른 프로그램이 보내면 연결을 끊는다.
+	 * 갱신 토큰으로 두 토큰을 새것으로 바꾼다. 이미 바꾼 토큰이 다시 오거나 다른 프로그램이 보내면 연결을 끊는다. 몇 번 전의 토큰이든
+	 * 같다. 바로 전 토큰만 유예 시간 동안 끊지 않는다.
 	 *
 	 * @param refreshToken 갱신 토큰
 	 * @param clientId 프로그램 번호
@@ -137,16 +145,16 @@ public class AgentLoginService {
 	 */
 	public IssuedTokensDto refresh(String refreshToken, String clientId, String resource, String issuer) {
 		String hash = Tokens.hash(refreshToken);
+		String firstHash = Tokens.hash(OAuthRules.firstRefresh(refreshToken));
 		long now = this.clock.millis();
 		// 거절해도 연결 끊기는 커밋돼야 해서, 트랜잭션 안에서 던지지 않고 이유를 들고 나온다
 		Refreshed result = this.transaction.execute(status -> {
 			Optional<HeldAgentLoginDto> found = this.logins.lockByRefresh(hash);
 			if (found.isEmpty()) {
 				// 유예 시간 안의 것은 같은 요청을 두 번 보낸 것으로 보고 끊지 않는다
-				Optional<RotatedAgentLoginDto> reused = this.logins.liveByPreviousRefresh(hash)
-					.filter(r -> now - r.rotatedAt() >= this.rotationGrace);
-				reused.ifPresent(r -> this.logins.revoke(r.id(), "server", "reuse", now));
-				return new Refreshed(null, reused.map(RotatedAgentLoginDto::id).orElse(null),
+				Optional<Long> reused = this.logins.liveByFirstRefresh(firstHash).filter(id -> !rotatedJustNow(id, hash, now));
+				reused.ifPresent(id -> this.logins.revoke(id, "server", "reuse", now));
+				return new Refreshed(null, reused.orElse(null),
 						"갱신 토큰을 모르거나 이미 바꿨어요. 다시 로그인해 주세요.");
 			}
 			HeldAgentLoginDto held = found.get();
@@ -164,11 +172,13 @@ public class AgentLoginService {
 				return new Refreshed(null, null, "이 프로젝트의 자리가 없어졌어요. 프로젝트 주인에게 확인해 주세요.");
 			}
 			String access = OAuthRules.ACCESS_PREFIX + Tokens.random();
-			String refresh = OAuthRules.REFRESH_PREFIX + Tokens.random();
+			String refresh = OAuthRules.nextRefresh(refreshToken);
 			long accessExpiresAt = Math.min(now + OAuthRules.ACCESS_LIFE, held.endsAt());
 			long refreshExpiresAt = Math.min(now + OAuthRules.REFRESH_IDLE, held.endsAt());
-			this.logins.rotate(held.id(), Tokens.hash(access), accessExpiresAt, Tokens.hash(refresh), refreshExpiresAt,
-					now);
+			// 커밋을 기다리던 같은 요청이 바로 볼 수 있게 바꾸기 전에 적는다
+			rememberRotated(held.id(), hash, now);
+			this.logins.rotate(held.id(), firstHash, Tokens.hash(access), accessExpiresAt, Tokens.hash(refresh),
+					refreshExpiresAt, now);
 			return new Refreshed(new IssuedTokensDto(access, refresh, (accessExpiresAt - now) / 1000, held.scope()), null, null);
 		});
 		if (result.reusedLoginId() != null) {
@@ -179,6 +189,20 @@ public class AgentLoginService {
 		}
 		this.clients.touch(clientId, now);
 		return result.issued();
+	}
+
+	private void rememberRotated(long id, String refreshHash, long now) {
+		synchronized (this.justRotated) {
+			this.justRotated.values().removeIf(old -> now - old.at() >= this.rotationGrace);
+			this.justRotated.put(id, new JustRotated(refreshHash, now));
+		}
+	}
+
+	private boolean rotatedJustNow(long id, String refreshHash, long now) {
+		synchronized (this.justRotated) {
+			JustRotated last = this.justRotated.get(id);
+			return last != null && last.refreshHash().equals(refreshHash) && now - last.at() < this.rotationGrace;
+		}
 	}
 
 	/** 프로그램이 로그아웃할 때 그 토큰의 연결을 끊는다. 모르는 토큰이거나 다른 프로그램의 것이면 조용히 넘어간다. */

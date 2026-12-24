@@ -17,6 +17,7 @@ import garlic.login.repository.UserRepository;
 import garlic.member.dto.MyProjectDto;
 import garlic.member.dto.SeatDto;
 import garlic.member.entity.SeatRole;
+import garlic.member.repository.InviteRepository;
 import garlic.member.repository.SeatRepository;
 
 import org.slf4j.Logger;
@@ -35,6 +36,8 @@ public class AccountService {
 
 	private final SeatRepository people;
 
+	private final InviteRepository invites;
+
 	private final LoginSessionRepository sessions;
 
 	private final TransactionTemplate transaction;
@@ -43,18 +46,19 @@ public class AccountService {
 
 	private final DailyLimits limits;
 
-	public AccountService(UserRepository users, SeatRepository people, LoginSessionRepository sessions,
-			TransactionTemplate transaction, Clock clock, DailyLimits limits) {
+	public AccountService(UserRepository users, SeatRepository people, InviteRepository invites,
+			LoginSessionRepository sessions, TransactionTemplate transaction, Clock clock, DailyLimits limits) {
 		this.limits = limits;
 		this.users = users;
 		this.people = people;
+		this.invites = invites;
 		this.sessions = sessions;
 		this.transaction = transaction;
 		this.clock = clock;
 	}
 
 	/**
-	 * 탈퇴한다. 들어간 프로젝트에서 모두 나가고, 로그인을 끊고, 계정의 개인 정보를 지운다.
+	 * 탈퇴한다. 들어간 프로젝트에서 모두 나가고, 로그인을 끊고, 계정과 초대 기록의 개인 정보를 지운다.
 	 *
 	 * @param me 로그인한 사람
 	 * @throws ApiError 주인인 열린 프로젝트가 있거나, 이미 탈퇴했을 때
@@ -80,6 +84,9 @@ public class AccountService {
 				this.people.leave(seat.project(), seat.id(), seat.name(), now);
 			}
 			this.sessions.endAllOf(me.userId(), now);
+			this.users.byId(me.userId())
+				.map(UserDto::email)
+				.ifPresent(email -> this.invites.eraseEmail(email, me.userId(), now));
 			if (!this.users.erase(me.userId(), now)) {
 				throw new ApiError(ErrorCode.LEFT_ALREADY, "이미 탈퇴한 계정이에요. 다시 로그인해 주세요.");
 			}

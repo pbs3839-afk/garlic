@@ -91,13 +91,14 @@ export default defineConfig(({ mode }) =>
         builder: { buildApp: buildWithPrerenderedPages },
         server: {
           proxy: Object.fromEntries(
-            ['^/api/', '^/auth/', '^/invite/.+', '^/oauth/', '^/\\.well-known/', '^/p/[^/]+/mcp'].map((path) => [path, process.env.GARLIC_SERVER ?? 'http://localhost:8080']),
+            ['^/api/', '^/auth/', '^/invite/.+', '^/oauth/', '^/\\.well-known/', '^/p/[^/]+/mcp'].map((path) => [path, process.env.GARLIC_DEV_SERVER ?? 'http://localhost:8080']),
           ),
         },
         test: {
           environment: 'jsdom',
           setupFiles: ['./src/test/setup.ts'],
           restoreMocks: true,
+          unstubEnvs: true,
         },
       },
 );
