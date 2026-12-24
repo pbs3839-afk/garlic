@@ -53,6 +53,20 @@ public final class OAuthRules {
 	private OAuthRules() {
 	}
 
+	/**
+	 * 바꿔 줄 새 갱신 토큰. 연결의 첫 갱신 토큰 뒤에 새 무작위 값을 붙인다. 그래서 언제 준 토큰이든 어느 연결의 것인지 알 수 있고,
+	 * 이미 몇 번 바꾼 옛 토큰이 와도 그 연결을 끊는다.
+	 */
+	public static String nextRefresh(String refreshToken) {
+		return firstRefresh(refreshToken) + "." + Tokens.random();
+	}
+
+	/** 그 연결의 첫 갱신 토큰. 점이 없는 토큰은 그것이 첫 토큰이다(이 모양을 쓰기 전에 준 토큰도 그렇게 본다). */
+	public static String firstRefresh(String refreshToken) {
+		int dot = refreshToken.indexOf('.');
+		return (dot < 0) ? refreshToken : refreshToken.substring(0, dot);
+	}
+
 	/** 프로젝트의 MCP 주소. */
 	public static String resource(String issuer, String project) {
 		return issuer + "/p/" + project + "/mcp";
