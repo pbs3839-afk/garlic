@@ -260,7 +260,7 @@ class BriefToolTest {
 		assertThat(working).startsWith("## 지금 작업 중인 영역 (1건)")
 			.contains("내 브랜치의 표시가 아니면 그 영역을 고치지 않는다")
 			.contains("표시(#" + live + ") | 2시간 전 시작 | lee(frontend) | 브랜치: feat/login-page | 로그인 화면 만들기")
-			.contains("  영역: web/src/api/auth.ts, web/src/login")
+			.contains("  | 영역: web/src/api/auth.ts, web/src/login")
 			.doesNotContain("끝난 작업")
 			.doesNotContain("만료된 작업")
 			.doesNotContain("다른 프로젝트의 작업");
