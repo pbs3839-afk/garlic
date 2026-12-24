@@ -37,6 +37,11 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+/**
+ * 검토 대기 항목을 사람이 승인, 반려, 고치는 일.
+ *
+ * <p>쓰기는 프로젝트 줄을 잠그고 승인자 자격을 다시 본 뒤에 한다. {@code by}를 받는 메서드는 승인자를 확인하지 않으므로 부르는 쪽이 먼저 확인한다.
+ */
 @Service
 public class ApprovalService {
 
@@ -86,11 +91,22 @@ public class ApprovalService {
 		return new ReviewListResponse(new ReviewWaitingResponse(waiting.size(), oldest), waiting);
 	}
 
+	/**
+	 * 검토 대기 항목을 승인해 유효로 바꾼다. 다른 항목을 바꾸는 제안이면 옛 항목은 폐기한다.
+	 *
+	 * @param me 로그인한 사람. 승인자나 주인이어야 한다
+	 * @param project 프로젝트 키
+	 * @param id 항목 번호
+	 * @param request 화면이 읽은 updatedAt과, 세팅이면 처음 쓰임
+	 * @return 승인한 항목과 폐기한 옛 항목 번호(없으면 null)
+	 * @throws ApiError 승인자가 아니거나, 읽은 뒤에 바뀌었거나, 옛 항목이 이미 바뀌었거나, 제목이 같은 유효 항목이 있을 때
+	 */
 	public ReviewApproveResponse approve(SignedIn me, String project, long id, ReviewApproveRequest request) {
 		approverName(project, me);
 		return approve(project, id, request, () -> approverName(project, me));
 	}
 
+	/** 승인자 확인 없이 {@code by} 이름으로 승인한다. 나머지는 {@link #approve(SignedIn, String, long, ReviewApproveRequest)}와 같다. */
 	public ReviewApproveResponse approve(String project, long id, ReviewApproveRequest request, String by) {
 		return approve(project, id, request, () -> by);
 	}
@@ -102,11 +118,13 @@ public class ApprovalService {
 		Long retired;
 		try {
 			retired = this.transaction.execute(tx -> {
+				// 프로젝트 줄을 잠근 뒤 승인자와 항목을 다시 확인한다
 				this.people.lockProject(project);
 				String by = approver.get();
 				ItemDto item = reviewItem(project, id, readAt);
 				boolean setting = this.choices.isSetting(project, id);
 				long now = this.clock.millis();
+				// 바꾸려는 옛 항목을 먼저 폐기한다
 				if (item.replaces() != null
 						&& this.items.retireForReplacement(project, item.replaces(), id, by, now) == 0) {
 					throw new ApiError(ErrorCode.REPLACED_ALREADY,
@@ -115,6 +133,7 @@ public class ApprovalService {
 				if (this.items.approve(project, id, readAt, by, now) == 0) {
 					throw new ApiError(ErrorCode.CHANGED, CHANGED);
 				}
+				// 세팅이면 처음 쓰임도 같은 트랜잭션에서 정한다
 				if (setting) {
 					this.choices.onApprove(project, id, item.replaces(), startingUse(project, item, use), by, now);
 				}
@@ -136,11 +155,22 @@ public class ApprovalService {
 		return new ReviewApproveResponse(id, ItemStatus.VALID, retired);
 	}
 
+	/**
+	 * 검토 대기 항목을 반려해 폐기로 바꾼다.
+	 *
+	 * @param me 로그인한 사람. 승인자나 주인이어야 한다
+	 * @param project 프로젝트 키
+	 * @param id 항목 번호
+	 * @param stamp 화면이 읽은 updatedAt
+	 * @return 반려한 항목 번호와 상태
+	 * @throws ApiError 승인자가 아니거나, 없는 항목이거나, 읽은 뒤에 바뀌었을 때
+	 */
 	public ReviewRejectResponse reject(SignedIn me, String project, long id, ReviewStampRequest stamp) {
 		approverName(project, me);
 		return reject(project, id, stamp, () -> approverName(project, me));
 	}
 
+	/** 승인자 확인 없이 {@code by} 이름으로 반려한다. */
 	public ReviewRejectResponse reject(String project, long id, ReviewStampRequest stamp, String by) {
 		return reject(project, id, stamp, () -> by);
 	}
@@ -158,11 +188,23 @@ public class ApprovalService {
 		return new ReviewRejectResponse(id, ItemStatus.RETIRED);
 	}
 
+	/**
+	 * 검토 대기 항목의 제목, 요약, 받는 파트를 고친다. 상태는 검토 대기 그대로다.
+	 *
+	 * @param me 로그인한 사람. 승인자나 주인이어야 한다
+	 * @param project 프로젝트 키
+	 * @param id 항목 번호
+	 * @param edit 새 제목, 요약, 파트와 화면이 읽은 updatedAt
+	 * @return 고친 항목
+	 * @throws ApiError 승인자가 아니거나, 읽은 뒤에 바뀌었거나, 제목이 같은 유효 항목이 있을 때
+	 * @throws garlic.common.Rejection 길이나 파트가 틀렸거나 비밀 값처럼 보이는 글이 있을 때
+	 */
 	public ReviewItemResponse edit(SignedIn me, String project, long id, ReviewEditRequest edit) {
 		approverName(project, me);
 		return edit(project, id, edit, () -> approverName(project, me));
 	}
 
+	/** 승인자 확인 없이 {@code by} 이름으로 고친다. */
 	public ReviewItemResponse edit(String project, long id, ReviewEditRequest edit, String by) {
 		return edit(project, id, edit, () -> by);
 	}
@@ -199,6 +241,7 @@ public class ApprovalService {
 		return this.people.requireSeat(key, me).requireApprover().name();
 	}
 
+	/** 검토 대기이고 화면이 읽은 그대로인 항목만 준다. */
 	private ItemDto reviewItem(String project, long id, long readAt) {
 		ItemDto item = this.items.find(project, id)
 			.orElseThrow(() -> ApiError.notFound("이 프로젝트에 없는 항목 번호예요(#" + id + ")."));
