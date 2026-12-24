@@ -1,3 +1,7 @@
+location ^~ /admin-app/assets/ {
+	include /etc/nginx/conf.d/assets.conf;
+	alias /srv/web/assets/;
+}
 location ^~ /admin-app/ {
 	include /etc/nginx/conf.d/headers.conf;
 	alias /srv/web/;
@@ -7,7 +11,7 @@ location = /preview {
 	return 308 /preview/;
 }
 location ^~ /preview/assets/ {
-	include /etc/nginx/conf.d/headers.conf;
+	include /etc/nginx/conf.d/assets.conf;
 	add_header X-Robots-Tag "noindex, nofollow" always;
 	root /srv;
 }
