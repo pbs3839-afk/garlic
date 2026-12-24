@@ -58,7 +58,12 @@ beforeEach(() => {
   fs.mkdirSync(dir, { recursive: true });
   fs.copyFileSync(SCRIPT, path.join(dir, 'status.sh'));
   write(path.join(dir, '.env'), `GARLIC_BACKUP_DISCORD_WEBHOOK=${HOOK}\n`);
+  backedUp(6);
 });
+
+function backedUp(hours) {
+  write(path.join(dir, 'backups/last-success'), `${Math.floor(Date.now() / 1000) - hours * 3600 - 60}\n`);
+}
 
 test('괜찮은 날은 수치만 담아 백업 알림 채널로 보낸다', () => {
   fakes({ logs: '2026-12-09T00:05:16.420Z  INFO 1 --- [garlic] Started\n2026-12-09T01:00:00.000Z  WARN 1 --- [garlic] 거절: 메일=a@b.c\n' });
@@ -67,7 +72,7 @@ test('괜찮은 날은 수치만 담아 백업 알림 채널로 보낸다', () =
   const body = sent();
   assert.deepEqual(body.allowed_mentions, { parse: [] });
   assert.match(body.content, /^갈릭 서버 하루 상태: 괜찮아요 \(/);
-  assert.match(body.content, /\n- 디스크: 43% 썼어요\n- 남은 메모리: 600MB\n- mysql: running, 다시 뜬 횟수 0\n/);
+  assert.match(body.content, /\n- 디스크: 43% 썼어요\n- 남은 메모리: 600MB\n- 마지막 백업: 6시간 전\n- mysql: running, 다시 뜬 횟수 0\n/);
   assert.match(body.content, /지난 24시간 서버 오류 0건, 경고 1건\(지금 컨테이너가 뜬 뒤만 셌어요\)$/);
   assert.doesNotMatch(body.content, /a@b\.c|거절/);
   assert.equal(fs.readFileSync(path.join(home, 'url.txt'), 'utf8').trim(), HOOK);
@@ -90,6 +95,46 @@ test('오류, 꽉 찬 디스크, 멈춘 컨테이너, 없는 컨테이너가 있
     assert.equal(result.status, 0, result.stderr);
     assert.match(sent().content, /확인할 것이 있어요/, JSON.stringify(options));
     assert.doesNotMatch(sent().content, /secret|터졌다/);
+  }
+});
+
+test('마지막 백업이 26시간 넘게 지났거나 성공한 기록이 없으면 확인할 것이 있다고 쓴다', () => {
+  fakes();
+  backedUp(25);
+  assert.equal(run().status, 0);
+  assert.match(sent().content, /괜찮아요/);
+
+  backedUp(30);
+  assert.equal(run().status, 0);
+  assert.match(sent().content, /확인할 것이 있어요[^]*- 마지막 백업: 30시간 전/);
+
+  for (const text of ['', '깨진 값\n']) {
+    write(path.join(dir, 'backups/last-success'), text);
+    assert.equal(run().status, 0);
+    assert.match(sent().content, /확인할 것이 있어요[^]*- 마지막 백업: 성공한 기록이 없어요/);
+  }
+});
+
+test('backup.sh는 S3까지 올렸을 때만 성공한 때를 남긴다', () => {
+  fs.copyFileSync(path.join(path.dirname(SCRIPT), 'backup.sh'), path.join(dir, 'backup.sh'));
+  const marker = path.join(dir, 'backups/last-success');
+  write(path.join(bin, 'docker'), '#!/bin/bash\nif [ "$2" = ps ]; then echo mysql; else echo "-- Dump completed on x"; fi\n', 0o755);
+  write(path.join(bin, 'curl'), '#!/bin/bash\n', 0o755);
+  const backup = (bucket, awsStatus) => {
+    fs.rmSync(marker, { force: true });
+    write(path.join(bin, 'aws'), `#!/bin/bash\nexit ${awsStatus}\n`, 0o755);
+    return spawnSync('bash', [path.join(dir, 'backup.sh')], {
+      encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin`, GARLIC_BACKUP_BUCKET: bucket },
+    });
+  };
+
+  assert.notEqual(backup('bucket', 1).status, 0);
+  assert.equal(fs.existsSync(marker), false);
+
+  for (const bucket of ['bucket', '']) {
+    const result = backup(bucket, 0);
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(Math.abs(Number(fs.readFileSync(marker, 'utf8')) - Date.now() / 1000) < 60);
   }
 });
 
