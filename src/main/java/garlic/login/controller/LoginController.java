@@ -194,7 +194,7 @@ public class LoginController {
 
 	private ResponseEntity<String> failed(HttpServletRequest request, String reason, String title, String message) {
 		log.warn("로그인 실패: 이유={} 보낸 곳={}", reason, request.getRemoteAddr());
-		if (this.attempts.failed(request.getRemoteAddr())) {
+		if (this.attempts.failed(request)) {
 			log.warn("로그인을 여러 번 틀린 곳을 막기 시작: 보낸 곳={}", request.getRemoteAddr());
 		}
 		return clearLogin(LoginPages.message(HttpStatus.BAD_REQUEST, title, message));
