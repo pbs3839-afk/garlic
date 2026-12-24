@@ -55,7 +55,7 @@ public class InviteLinkController {
 		InviteDto invite = this.invites.find(value).orElse(null);
 		if (invite == null) {
 			log.warn("모르는 초대 링크: 보낸 곳={}", source);
-			if (this.attempts.failed(source)) {
+			if (this.attempts.failed(request)) {
 				log.warn("틀린 값을 여러 번 보낸 곳을 막기 시작: 보낸 곳={}", source);
 			}
 			return LoginPages.message(HttpStatus.NOT_FOUND, "초대를 찾지 못했어요", "링크가 틀렸어요. 받은 링크를 그대로 열었는지 확인해 주세요.");

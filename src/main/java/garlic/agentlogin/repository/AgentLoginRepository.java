@@ -5,7 +5,6 @@ import java.util.Optional;
 
 import garlic.agentlogin.dto.AgentLoginRowDto;
 import garlic.agentlogin.dto.HeldAgentLoginDto;
-import garlic.agentlogin.dto.RotatedAgentLoginDto;
 import garlic.agentlogin.entity.AgentLoginEntity;
 
 import org.springframework.stereotype.Repository;
@@ -33,10 +32,10 @@ public class AgentLoginRepository {
 		return this.logins.lockByRefresh(refreshHash).map(AgentLoginEntity::toHeld);
 	}
 
+	/** 첫 갱신 토큰의 해시로, 갱신 토큰을 한 번이라도 바꾼 살아 있는 연결을 찾는다. */
 	@Transactional(readOnly = true)
-	public Optional<RotatedAgentLoginDto> liveByPreviousRefresh(String refreshHash) {
-		return this.logins.findFirstByPrevRefreshHashAndRevokedAtIsNull(refreshHash)
-			.map(login -> new RotatedAgentLoginDto(login.id(), login.rotatedAt()));
+	public Optional<Long> liveByFirstRefresh(String firstRefreshHash) {
+		return this.logins.findFirstByPrevRefreshHashAndRevokedAtIsNull(firstRefreshHash).map(AgentLoginEntity::id);
 	}
 
 	@Transactional(readOnly = true)
@@ -56,10 +55,11 @@ public class AgentLoginRepository {
 				accessExpiresAt, refreshHash, refreshExpiresAt, now, endsAt)).id();
 	}
 
+	/** 두 토큰을 바꾼다. prev_refresh_hash에는 바로 전 토큰이 아니라 그 연결의 첫 갱신 토큰을 적는다. */
 	@Transactional
-	public void rotate(long id, String accessHash, long accessExpiresAt, String refreshHash, long refreshExpiresAt,
-			long now) {
-		this.logins.rotate(id, accessHash, accessExpiresAt, refreshHash, refreshExpiresAt, now);
+	public void rotate(long id, String firstRefreshHash, String accessHash, long accessExpiresAt, String refreshHash,
+			long refreshExpiresAt, long now) {
+		this.logins.rotate(id, firstRefreshHash, accessHash, accessExpiresAt, refreshHash, refreshExpiresAt, now);
 	}
 
 	@Transactional

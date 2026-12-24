@@ -45,6 +45,17 @@ describe('목록', () => {
     expect(screen.queryByRole('listitem', { name: '배포 문서 쓰기' })).not.toBeInTheDocument();
   });
 
+  test('할 일이 100건을 넘으면 전체 가운데 몇 건만 보이는지 알린다', async () => {
+    const { api, user } = openAt('/p/game/tasks');
+    await screen.findByRole('listitem', { name: 'HUD 그림을 새 글꼴로 바꾸기' });
+    expect(screen.queryByRole('note')).not.toBeInTheDocument();
+    for (let i = 0; i < 98; i++) await api.createTask('game', { title: `새 일 ${i}`, body: '', role: null, startOn: null, dueOn: null });
+
+    await user.click(screen.getByRole('button', { name: '끝남' }));
+    expect(await screen.findByRole('note')).toHaveTextContent('102건 가운데 100건만 보여요.');
+    expect(shownTitles()).toHaveLength(100);
+  });
+
   test('파트로 묶지 않고 마감이 가까운 일부터 한 목록으로 보인다', async () => {
     openAt('/p/game/tasks');
     await screen.findByRole('listitem', { name: 'HUD 그림을 새 글꼴로 바꾸기' });

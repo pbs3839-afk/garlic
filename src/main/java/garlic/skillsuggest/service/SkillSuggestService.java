@@ -19,6 +19,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import garlic.common.DailyLimits;
+import garlic.common.HiddenLetters;
 import garlic.common.Inputs;
 import garlic.common.Rejection;
 import garlic.common.Secrets;
@@ -194,9 +195,9 @@ public class SkillSuggestService {
 		SkillSource source = SkillSource.parse(request.repo(), request.path())
 			.orElseThrow(() -> new Rejection("repo나 path가 GitHub 스킬 파일 모양이 아니다.",
 					"repo는 owner/name, path는 저장소 안에서 SKILL.md로 끝나는 경로로 적는다. find_skills가 준 값을 그대로 쓴다."));
-		String title = Inputs.text(request.title());
-		String summary = Inputs.text(request.summary());
-		String reason = Inputs.text(request.reason());
+		String title = HiddenLetters.text(request.title());
+		String summary = HiddenLetters.text(request.summary());
+		String reason = HiddenLetters.text(request.reason());
 		ItemRules.checkLengths(title, summary);
 		if (reason.isEmpty() || Inputs.length(reason) > REASON_MAX) {
 			throw new Rejection("추천 이유는 1~" + REASON_MAX + "자다.", "reason에 이 팀의 일에 왜 맞는지 적어 다시 부른다.");
