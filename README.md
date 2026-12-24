@@ -140,7 +140,7 @@ License: MIT (see `LICENSE`, with the listed exceptions).
 
 ## 실행
 
-2026-11-16에 JDK 21, macOS, MySQL 8.4.13에서 확인했다.
+2026-12-24에 JDK 21, 리눅스, 빈 `mysql:8.4` 컨테이너에서 아래 순서대로 해서(빌드만 `mvnw` 대신 깔려 있던 Maven으로) 가짜 로그인과 프로젝트 만들기까지 확인했다. 2026-11-16에는 macOS, MySQL 8.4.13에서 서버만 띄워 봤다.
 
 서버를 패키지한다. 화면은 서버 실행 파일에 들어가지 않는다(결정 #25). 로컬에서 화면은 `web/`에서 `npm run dev`로 띄우고(`web/README.md`), 서버에 올릴 때는 `deploy/ship.sh`로 서버와 같이 올리고 Nginx가 같은 주소에서 내보낸다(`docs/deploy.md`의 "새 판 올리기").
 
@@ -148,19 +148,30 @@ License: MIT (see `LICENSE`, with the listed exceptions).
 ./mvnw -B -DskipTests package
 ```
 
-MySQL에 빈 데이터베이스를 하나 만든다. 글자 비교가 대소문자를 구분해야 해서 정렬 방식을 꼭 적는다.
+빈 MySQL 8.4를 띄운다. 이미 쓰는 MySQL 8.4가 있으면 건너뛴다.
+
+```bash
+docker run -d --name garlic-mysql -p 127.0.0.1:3306:3306 -e MYSQL_ROOT_PASSWORD='<비밀번호>' mysql:8.4
+```
+
+빈 데이터베이스와 역할을 만든다. 글자 비교가 대소문자를 구분해야 해서 정렬 방식을 꼭 적는다. 역할은 서버 계정의 권한을 담는 곳이고, 계정 하나로 띄울 때도 있어야 한다. `docker exec -it garlic-mysql mysql -uroot -p`로 들어가 아래 두 문장을 돌린다. 처음 뜰 때는 몇 초 기다려야 들어가진다.
 
 ```sql
 CREATE DATABASE garlic CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_bin;
+CREATE ROLE IF NOT EXISTS 'garlic_app_role';
 ```
 
 DB 주소와 계정을 환경 변수에 넣고 띄운다. 테이블은 서버가 뜰 때 만들어진다.
 
 ```bash
-GARLIC_DB_URL='jdbc:mysql://127.0.0.1:3306/garlic' GARLIC_DB_USER='<계정>' GARLIC_DB_PASSWORD='<비밀번호>' java -jar target/garlic-0.0.1-SNAPSHOT.jar --server.port=18080
+GARLIC_DB_URL='jdbc:mysql://127.0.0.1:3306/garlic' GARLIC_DB_USER='root' GARLIC_DB_PASSWORD='<비밀번호>' GARLIC_FAKE_LOGIN=true GARLIC_PUBLIC_URL='http://localhost:5173' java -jar target/garlic-0.0.1-SNAPSHOT.jar
 ```
 
-그 계정은 테이블을 만들고 권한을 줄 수 있어야 한다. 변경 파일 0001~0023이 트리거를 만들었다가 0024가 지우므로, MySQL이 바이너리 로그를 쓰고 있으면 `SUPER` 권한이나 `log_bin_trust_function_creators=1` 설정이 필요하다. 서버 계정의 권한을 담는 역할도 먼저 만들어 둔다(`CREATE ROLE IF NOT EXISTS 'garlic_app_role';`). 로컬에서는 root 계정 하나로 띄워도 된다.
+서버는 8080에 뜬다. 다른 터미널의 `web/`에서 `npm ci`와 `npm run dev`를 돌리고 `http://localhost:5173`을 연다. `GARLIC_FAKE_LOGIN`은 구글 대신 메일만 적는 가짜 로그인 화면을 켜고, `GARLIC_PUBLIC_URL`은 브라우저에서 여는 주소와 같아야 한다. 화면 없이 서버만 볼 때는 둘 다 빼도 된다.
+
+역할 없이 띄우면 마지막 변경 파일(`R_app_grants.sql`)에서 `There is no such grant defined`로 멈춘다. 그 뒤에는 역할을 만들어도 `Migrations have failed validation`으로 다시 멈춘다. `DROP DATABASE garlic;`으로 지우고 위의 두 문장부터 다시 한다.
+
+root 말고 다른 계정으로 띄우려면 그 계정이 테이블을 만들고 권한을 줄 수 있어야 한다. 변경 파일 0001~0023이 트리거를 만들었다가 0024가 지우므로, MySQL이 바이너리 로그를 쓰고 있으면 `SUPER` 권한이나 `log_bin_trust_function_creators=1` 설정이 필요하다.
 
 배포할 때는 계정을 둘로 나눈다. 변경 파일을 적용하는 계정은 `GARLIC_DB_MIGRATION_USER`와 `GARLIC_DB_MIGRATION_PASSWORD`에, 서버가 평소에 쓰는 계정은 `GARLIC_DB_USER`와 `GARLIC_DB_PASSWORD`에 넣는다. 앞의 둘을 넣지 않으면 뒤의 계정으로 변경 파일도 적용한다. 계정 둘을 만드는 문장은 `scripts/db_accounts.sql`에 있다. 서버가 쓰는 계정은 역할 `garlic_app_role`이 받은 표와 열의 권한만 쓴다(`migrations/R_app_grants.sql`). 2026-11-17에 로컬의 MySQL 8.4.13에서 이 스크립트로 계정을 만들어 실행 파일을 띄워 봤다. 순서와 걸리는 곳은 `docs/deploy.md`에 있다.
 
@@ -229,14 +240,14 @@ kim@example.com에게 줄 주인 자리 초대 링크다. 지금 한 번만 보�
 
 ## Claude Code에서 붙이기
 
-프로젝트는 주소로 고른다. 아래는 `game` 프로젝트에 붙는 설정이다. 토큰은 적지 않는다. Claude Code가 401을 받으면 `/mcp`에서 브라우저로 로그인한다(`docs/agent-login.md`).
+프로젝트는 주소로 고른다. 아래는 위 "실행"대로 띄운 로컬의 `game` 프로젝트에 붙는 설정이다. 주소의 앞부분은 `GARLIC_PUBLIC_URL`과 같아야 로그인된다. 토큰은 적지 않는다. Claude Code가 401을 받으면 `/mcp`에서 브라우저로 로그인한다(`docs/agent-login.md`).
 
 ```json
 {
   "mcpServers": {
     "garlic": {
       "type": "http",
-      "url": "http://localhost:18080/p/game/mcp"
+      "url": "http://localhost:5173/p/game/mcp"
     }
   }
 }
