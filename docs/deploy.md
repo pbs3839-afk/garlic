@@ -37,7 +37,7 @@ deploy/ship.sh --rollback
 
 설정 파일이 바뀐 판과, 이 문서에 그 판만의 순서가 적힌 판(아래 "Caddy에서 Nginx로 바꾼 뒤 처음 올릴 때", "트리거를 권한으로 바꾼 뒤 처음 올릴 때", "로그 보관 기간을 넣은 뒤 처음 올릴 때" 같은 것)은 자동으로 올리지 않는다. 그 순서대로 사람이 올린다.
 
-서버 쪽 일은 `deploy/on-server.sh`가 한다. 시험은 `node --test deploy/on-server.test.mjs`이고 가짜 `docker`로 돈다. CI 판단 시험은 `node --test deploy/ci-gate.test.mjs`이고 가짜 `gh`로 돈다. 가동 확인과 하루 상태의 시험은 `node --test deploy/uptime.test.mjs deploy/status.test.mjs`다.
+서버 쪽 일은 `deploy/on-server.sh`가 한다. 시험은 `node --test deploy/on-server.test.mjs`이고 가짜 `docker`로 돈다. CI 판단 시험은 `node --test deploy/ci-gate.test.mjs`이고 가짜 `gh`로 돈다. 가동 확인과 하루 상태의 시험은 `node --test deploy/uptime.test.mjs deploy/status.test.mjs`다. 앞단 설정의 시험은 `node --test deploy/nginx.test.mjs`이고 Docker로 진짜 Nginx를 띄운다.
 
 ## 정한 것
 
