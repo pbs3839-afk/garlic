@@ -1,20 +1,16 @@
 package garlic.task.tool;
 
-import java.time.Clock;
-import java.util.List;
-
 import garlic.auth.Caller;
-import garlic.common.DailyLimits;
 import garlic.common.Inputs;
 import garlic.common.Rejection;
 import garlic.common.Replies;
 import garlic.common.Secrets;
 import garlic.common.ToolNames;
 import garlic.item.service.ItemRules;
-import garlic.member.dto.SeatDto;
-import garlic.member.repository.SeatRepository;
-import garlic.project.repository.ProjectRepository;
-import garlic.task.repository.TaskRepository;
+import garlic.task.service.CreateTaskService;
+import garlic.task.service.CreateTaskService.Created;
+import garlic.task.service.CreateTaskService.Refused;
+import garlic.task.service.CreateTaskService.Request;
 import garlic.task.service.TaskDates;
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult;
 
@@ -26,24 +22,10 @@ import org.springframework.stereotype.Component;
 @Component
 public class CreateTaskTool {
 
-	static final int BODY_MAX = 4000;
+	private final CreateTaskService creating;
 
-	private final TaskRepository tasks;
-
-	private final SeatRepository people;
-
-	private final ProjectRepository settings;
-
-	private final Clock clock;
-
-	private final DailyLimits limits;
-
-	public CreateTaskTool(TaskRepository tasks, SeatRepository people, ProjectRepository settings, Clock clock, DailyLimits limits) {
-		this.limits = limits;
-		this.tasks = tasks;
-		this.people = people;
-		this.settings = settings;
-		this.clock = clock;
+	public CreateTaskTool(CreateTaskService creating) {
+		this.creating = creating;
 	}
 
 	@McpTool(name = "create_task",
@@ -59,54 +41,50 @@ public class CreateTaskTool {
 			@McpToolParam(description = "마감 날짜. 2026-12-01 모양. 비워도 된다. 시작일보다 앞이면 거절된다", required = false) String due_on) {
 		Caller caller = Caller.from(context.transportContext());
 		String tool = ToolNames.of(context.clientInfo());
-		return Replies.run(() -> create(caller, tool, Inputs.text(agent_role), Inputs.text(title), Inputs.text(role),
-				Inputs.text(body), Inputs.optional(start_on), Inputs.optional(due_on)));
+		return Replies.run(() -> create(caller, tool, Inputs.text(agent_role), new Request(Inputs.text(title), Inputs.text(body),
+				Inputs.text(role), Inputs.optional(start_on), Inputs.optional(due_on))));
 	}
 
-	private String create(Caller caller, String tool, String agentRole, String title, String role, String body, String startText,
-			String dueText) {
-		String project = caller.project();
-		List<String> roles = this.settings.roleKeys(project);
-		Inputs.requireRole(agentRole, roles, "agent_role");
-		Inputs.requireRole(role, roles, "role");
-		SeatDto seat = this.people.seatByName(project, caller.member())
-			.filter(SeatDto::active)
-			.orElse(null);
-		if (seat == null || !seat.approves()) {
-			throw new Rejection("내 주인(" + caller.member() + ")은 이 프로젝트의 주인이나 승인자가 아니라서 할 일을 만들지 못한다.",
-					"필요한 일은 사람에게 알리거나, 주인이나 승인자에게 화면이나 그 사람의 에이전트로 만들어 달라고 한다.");
+	private String create(Caller caller, String tool, String agentRole, Request request) {
+		Created made;
+		try {
+			made = this.creating.byAgent(caller.project(), caller.member(), tool, agentRole, request);
 		}
-		int titleLength = Inputs.length(title);
-		if (titleLength < 1 || titleLength > ItemRules.TITLE_MAX) {
-			throw new Rejection("제목은 1~" + ItemRules.TITLE_MAX + "자다(지금 " + titleLength + "자).",
-					"title에 무엇을 할지 한 줄로 적어 다시 부른다.");
+		catch (Refused refused) {
+			throw rejection(refused, caller, agentRole, request);
 		}
-		if (Inputs.length(body) > BODY_MAX) {
-			throw new Rejection("설명은 " + BODY_MAX + "자까지다.", "body를 줄이거나 긴 내용은 문서에 적고 위치만 남긴다.");
+		catch (TaskDates.Invalid e) {
+			throw rejection(e.problem(), request.startOn(), request.dueOn());
 		}
-		TaskDates dates = dates(startText, dueText);
-		Secrets.checkNoSecrets(title, body);
-		this.limits.forAgent(DailyLimits.Kind.TASKS, since -> this.tasks.countCreatedSince(project, since));
-		long id = this.tasks.insert(project, title, body, role, dates.startOn(), dates.dueOn(), caller.member(), "agent", tool,
-				this.clock.millis());
-		return "만든 할 일: #" + id + ". 파트 " + role + "에 맡겼다.\n- 제목: " + title
+		TaskDates dates = made.dates();
+		return "만든 할 일: #" + made.id() + ". 파트 " + request.role() + "에 맡겼다.\n- 제목: " + request.title()
 				+ (dates.startOn() == null ? "" : "\n- 시작: " + dates.startOn())
 				+ (dates.dueOn() == null ? "" : "\n- 마감: " + dates.dueOn())
 				+ "\n그 파트의 에이전트가 brief에서 보고 take_task로 가져간다. 화면에는 \"에이전트가 만듦\"으로 보인다.";
 	}
 
-	private static TaskDates dates(String startText, String dueText) {
-		try {
-			return TaskDates.parse(startText, dueText);
-		}
-		catch (TaskDates.Invalid e) {
-			throw switch (e.problem()) {
-				case START_FORMAT -> new Rejection("시작 날짜를 읽지 못했다(" + startText + ").", "start_on을 2026-12-01 모양으로 적거나 비운다.");
-				case DUE_FORMAT -> new Rejection("마감 날짜를 읽지 못했다(" + dueText + ").", "due_on을 2026-12-01 모양으로 적거나 비운다.");
-				case ORDER -> new Rejection("시작일(" + startText + ")이 마감(" + dueText + ")보다 늦다.",
-						"사람에게 날짜를 확인하고 start_on이 due_on보다 늦지 않게 다시 부른다.");
-			};
-		}
+	/** 까닭마다 에이전트가 읽고 스스로 고칠 문장. */
+	private static Rejection rejection(Refused refused, Caller caller, String agentRole, Request request) {
+		return switch (refused.problem()) {
+			case UNKNOWN_AGENT_ROLE -> Inputs.unknownRole(agentRole, refused.known(), "agent_role");
+			case UNKNOWN_ROLE -> Inputs.unknownRole(request.role(), refused.known(), "role");
+			case NOT_APPROVER -> new Rejection("내 주인(" + caller.member() + ")은 이 프로젝트의 주인이나 승인자가 아니라서 할 일을 만들지 못한다.",
+					"필요한 일은 사람에게 알리거나, 주인이나 승인자에게 화면이나 그 사람의 에이전트로 만들어 달라고 한다.");
+			case TITLE -> new Rejection(
+					"제목은 1~" + ItemRules.TITLE_MAX + "자다(지금 " + Inputs.length(request.title()) + "자).",
+					"title에 무엇을 할지 한 줄로 적어 다시 부른다.");
+			case BODY -> new Rejection("설명은 " + CreateTaskService.BODY_MAX + "자까지다.", "body를 줄이거나 긴 내용은 문서에 적고 위치만 남긴다.");
+			case SECRET -> Secrets.rejection();
+		};
+	}
+
+	private static Rejection rejection(TaskDates.Problem problem, String startText, String dueText) {
+		return switch (problem) {
+			case START_FORMAT -> new Rejection("시작 날짜를 읽지 못했다(" + startText + ").", "start_on을 2026-12-01 모양으로 적거나 비운다.");
+			case DUE_FORMAT -> new Rejection("마감 날짜를 읽지 못했다(" + dueText + ").", "due_on을 2026-12-01 모양으로 적거나 비운다.");
+			case ORDER -> new Rejection("시작일(" + startText + ")이 마감(" + dueText + ")보다 늦다.",
+					"사람에게 날짜를 확인하고 start_on이 due_on보다 늦지 않게 다시 부른다.");
+		};
 	}
 
 }
