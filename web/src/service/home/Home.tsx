@@ -12,7 +12,7 @@ import { Feed } from '../parts/History';
 import { Icon, type IconName } from '../parts/Icon';
 import { useMissing } from '../parts/NotOnServer';
 import { PageHead, PageTitle, useDocumentTitle } from '../parts/Page';
-import { Link, projectPath } from '../app/router';
+import { Link, projectPath, reviewPath } from '../app/router';
 import { HomeChart } from './HomeChart';
 import { HomeEmpty, setupSteps } from './HomeEmpty';
 import { HomeWeekly } from './HomeWeekly';
@@ -283,7 +283,7 @@ export function Home({ project }: { project: ProjectDetail }) {
             <ul className="dash-rows">
               {data.waiting.items.map((item) => (
                 <li key={item.id}>
-                  <Link className="row-link" to={review}>
+                  <Link className="row-link" to={reviewPath(project.key, item.id)}>
                     <Kind kind={item.kind}>{kindLabel(item.kind)}</Kind>
                     <span className="row-title">{item.title}</span>
                     <span className="row-meta">
