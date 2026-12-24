@@ -10,6 +10,7 @@ import java.util.Map;
 import garlic.common.ApiError;
 import garlic.common.ErrorCode;
 import garlic.common.DailyLimits;
+import garlic.common.HiddenLetters;
 import garlic.common.Inputs;
 import garlic.common.Secrets;
 import garlic.item.service.ItemRules;
@@ -134,8 +135,8 @@ public class TaskService {
 	 */
 	public TaskResponse create(SignedIn me, String key, TaskCreateRequest request) {
 		SeatDto seat = seat(key, me);
-		String title = Inputs.text(request.title());
-		String body = Inputs.text(request.body());
+		String title = HiddenLetters.text(request.title());
+		String body = HiddenLetters.text(request.body());
 		String role = Inputs.optional(request.role());
 		TaskDates dates = dates(request.startOn(), request.dueOn());
 		// 길이, 파트, 비밀 값을 확인한다
