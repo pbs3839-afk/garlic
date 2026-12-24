@@ -87,7 +87,7 @@ public class TaskService {
 	 * @param status 쉼표로 여럿 적은 상태. 비우면 열린 일과 맡은 일만 준다
 	 * @param assignees 담당자 이름들. 비우면 담당자로 거르지 않는다
 	 * @param unassigned 담당자 없는 일도 고를지
-	 * @return 할 일(100개까지)과 고를 수 있는 담당자 이름
+	 * @return 할 일(100개까지)과 전체 수, 고를 수 있는 담당자 이름
 	 * @throws ApiError 없는 상태를 적었거나, 담당자가 50명을 넘거나, 이 프로젝트에 자리가 없을 때
 	 */
 	public TaskListResponse list(SignedIn me, String key, String status, List<String> assignees, boolean unassigned) {
@@ -119,8 +119,11 @@ public class TaskService {
 		// 고를 수 있는 담당자: 지금 팀원과, 나갔지만 아직 맡은 일이 있는 사람
 		List<String> people = new ArrayList<>(this.people.active(key).stream().map(PersonDto::name).toList());
 		this.tasks.takenAssignees(key).stream().filter(name -> !people.contains(name)).forEach(people::add);
-		List<TaskDto> found = this.tasks.list(key, statuses, new TaskPeople(names, unassigned), LIST_MAX);
-		return new TaskListResponse(seat.name(), seat.approves(), people, views(key, found));
+		TaskPeople chosen = new TaskPeople(names, unassigned);
+		List<TaskDto> found = this.tasks.list(key, statuses, chosen, LIST_MAX);
+		// 한도에 닿은 때만 전체 수를 센다
+		int total = found.size() < LIST_MAX ? found.size() : this.tasks.countList(key, statuses, chosen);
+		return new TaskListResponse(seat.name(), seat.approves(), people, total, views(key, found));
 	}
 
 	/**
