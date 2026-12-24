@@ -10,6 +10,7 @@ import garlic.login.dto.PendingLoginDto;
 
 import org.springframework.stereotype.Component;
 
+/** 구글에 보내고 아직 돌아오지 않은 로그인. 메모리에만 10분 둔다. */
 @Component
 public class PendingLogins {
 
@@ -27,6 +28,11 @@ public class PendingLogins {
 		this.clock = clock;
 	}
 
+	/**
+	 * 시작한 로그인을 담는다.
+	 *
+	 * @return 전체나 보낸 곳마다의 한도에 닿아 담지 못했으면 false
+	 */
 	public synchronized boolean put(String source, String state, String browserHash, String nonce, String codeVerifier,
 			String next, String redirectUri) {
 		long now = this.clock.millis();
@@ -43,6 +49,7 @@ public class PendingLogins {
 		return true;
 	}
 
+	/** state로 찾아 꺼낸다. 한 번만 쓸 수 있고, 10분이 지났으면 빈 값이다. */
 	public synchronized Optional<PendingLoginDto> take(String state) {
 		if (state == null || state.length() > 100) {
 			return Optional.empty();

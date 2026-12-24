@@ -18,6 +18,7 @@ import garlic.login.dto.IdentityDto;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+/** 로그인 제공자가 준 id_token의 서명과 내용을 확인한다. 하나라도 어긋나면 {@link Refused}를 던진다. */
 public final class IdTokens {
 
 	public static final class Refused extends RuntimeException {
@@ -49,6 +50,14 @@ public final class IdTokens {
 		this.clock = clock;
 	}
 
+	/**
+	 * id_token을 확인하고 신원을 꺼낸다.
+	 *
+	 * @param idToken 제공자가 준 토큰
+	 * @param expectedNonce 로그인을 시작할 때 만든 nonce
+	 * @return 사람 번호(sub), 소문자로 바꾼 메일, 이름
+	 * @throws Refused 모양, 서명, 발급자, 받는 곳, 시각, nonce, 메일 확인 가운데 하나라도 틀렸을 때
+	 */
 	public IdentityDto verify(String idToken, String expectedNonce) {
 		if (idToken == null || idToken.isEmpty() || idToken.length() > MAX_LENGTH) {
 			throw new Refused("id_token이 없거나 너무 길다");
@@ -57,6 +66,7 @@ public final class IdTokens {
 		if (parts.length != 3) {
 			throw new Refused("id_token의 모양이 틀렸다");
 		}
+		// 서명: RS256과 아는 키만 받는다
 		JsonNode header = decode(parts[0], "머리");
 		if (!"RS256".equals(text(header, "alg"))) {
 			throw new Refused("서명 방식이 RS256이 아니다");
@@ -71,6 +81,7 @@ public final class IdTokens {
 		}
 
 		JsonNode claims = decode(parts[1], "본문");
+		// 발급자와 받는 곳
 		String issuer = text(claims, "iss");
 		if (issuer == null || !this.issuers.contains(issuer)) {
 			throw new Refused("발급자가 다르다");
@@ -82,6 +93,7 @@ public final class IdTokens {
 		if (audience.size() > 1 && !this.clientId.equals(text(claims, "azp"))) {
 			throw new Refused("받는 곳이 여럿인데 azp가 우리 클라이언트가 아니다");
 		}
+		// 시각. 시계 차이를 2분까지 봐준다
 		long now = this.clock.millis() / 1000;
 		JsonNode exp = claims.get("exp");
 		if (exp == null || !exp.isNumber() || exp.asLong() + SKEW_SECONDS < now) {
@@ -91,10 +103,12 @@ public final class IdTokens {
 		if (iat == null || !iat.isNumber() || iat.asLong() - SKEW_SECONDS > now) {
 			throw new Refused("발급 시각이 미래다");
 		}
+		// 이 로그인에서 시작한 토큰인지
 		String nonce = text(claims, "nonce");
 		if (expectedNonce == null || nonce == null || !constantEquals(nonce, expectedNonce)) {
 			throw new Refused("nonce가 다르다");
 		}
+		// 확인된 메일만 받는다
 		JsonNode verified = claims.get("email_verified");
 		boolean emailVerified = verified != null
 				&& (verified.isBoolean() ? verified.asBoolean() : "true".equals(verified.asString()));
@@ -164,6 +178,7 @@ public final class IdTokens {
 		return (value != null && value.isString()) ? value.asString() : null;
 	}
 
+	/** 두 글이 같은지 본다. 걸리는 시간으로 어디까지 맞았는지 알 수 없게 비교한다. */
 	public static boolean constantEquals(String a, String b) {
 		return MessageDigest.isEqual(a.getBytes(StandardCharsets.UTF_8), b.getBytes(StandardCharsets.UTF_8));
 	}

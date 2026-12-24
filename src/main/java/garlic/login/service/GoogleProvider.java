@@ -23,6 +23,7 @@ import tools.jackson.databind.json.JsonMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+/** 구글 로그인(OpenID Connect, PKCE). */
 public final class GoogleProvider implements LoginProvider {
 
 	private static final Logger log = LoggerFactory.getLogger(GoogleProvider.class);
@@ -119,6 +120,7 @@ public final class GoogleProvider implements LoginProvider {
 		return "google";
 	}
 
+	/** 서명 키를 찾는다. 모르는 번호면 구글에서 다시 받되 1분에 한 번까지만 받는다. */
 	private Optional<RSAPublicKey> key(String kid) {
 		RSAPublicKey key = this.keys.get(kid);
 		if (key == null && this.clock.millis() - this.fetchedAt > 60_000) {
@@ -177,6 +179,7 @@ public final class GoogleProvider implements LoginProvider {
 		}
 	}
 
+	/** 값들을 주소나 폼 본문에 넣는 key=value 글로 잇는다. */
 	public static String form(Map<String, String> values) {
 		return values.entrySet()
 			.stream()
