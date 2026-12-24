@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Optional;
 
+import garlic.common.HttpCalls;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -20,6 +21,8 @@ import tools.jackson.databind.json.JsonMapper;
 public class GithubApi {
 
 	private static final JsonMapper JSON = JsonMapper.builder().build();
+
+	private static final Duration TIMEOUT = Duration.ofSeconds(10);
 
 	private final HttpClient http;
 
@@ -54,7 +57,6 @@ public class GithubApi {
 	/** 200이면 본문, 404면 빈 값. 그 밖은 {@link GithubFailure}나 {@link GithubRateLimit}을 던진다. */
 	public Optional<String> get(String pathAndQuery) {
 		HttpRequest.Builder builder = HttpRequest.newBuilder(this.base.resolve(pathAndQuery))
-			.timeout(Duration.ofSeconds(10))
 			.header("User-Agent", this.agent)
 			.header("Accept", "application/vnd.github+json")
 			.header("X-GitHub-Api-Version", "2022-11-28")
@@ -64,7 +66,7 @@ public class GithubApi {
 		}
 		HttpResponse<String> response;
 		try {
-			response = this.http.send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+			response = HttpCalls.send(this.http, builder.build(), TIMEOUT);
 		}
 		catch (IOException e) {
 			throw new GithubFailure(0);
