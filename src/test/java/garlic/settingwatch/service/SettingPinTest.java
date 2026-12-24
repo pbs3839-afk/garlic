@@ -3,6 +3,8 @@ package garlic.settingwatch.service;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class SettingPinTest {
 
@@ -29,6 +31,25 @@ class SettingPinTest {
 		SettingPin pin = SettingPin.parse("https://github.com/acme/skill/releases/tag/v0.4.1").orElseThrow();
 
 		assertThat(pin.pinnedRaw()).isEqualTo("v0.4.1");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = {
+			"출처: `https://github.com/acme/skill`\n버전: 1.2.3",
+			"출처: **https://github.com/acme/skill**\n버전: 1.2.3",
+			"https://github.com/acme/skill에서 받는다.\n버전: 1.2.3",
+			"https://github.com/acme/skill: 리뷰 스킬\n버전: 1.2.3",
+			"https://github.com/acme/skill\n**버전**: 1.2.3",
+			"https://github.com/acme/skill\n**버전:** 1.2.3",
+			"https://github.com/acme/skill\n버전: `1.2.3`",
+			"https://github.com/acme/skill/releases/tag/1.2.3로 고정한다",
+			"[skill](https://github.com/acme/skill)\n버전: 1.2.3",
+			"https://github.com/Acme/Skill\nhttps://github.com/acme/skill\n버전: 1.2.3" })
+	void 마크다운이나_조사가_붙어도_읽는다(String body) {
+		SettingPin pin = SettingPin.parse(body).orElseThrow();
+
+		assertThat(pin.owner() + "/" + pin.repo()).isEqualTo("acme/skill");
+		assertThat(pin.pinnedRaw()).isEqualTo("1.2.3");
 	}
 
 	@Test
