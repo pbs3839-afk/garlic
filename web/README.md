@@ -29,7 +29,7 @@ npm run dev:mock
 | 명령 | 하는 일 |
 | --- | --- |
 | `npm run dev:mock` | 가짜 구현으로 띄운다(`vite --mode mock`, `VITE_API=mock`). 서버가 없어도 된다 |
-| `npm run dev` | 진짜 구현으로 띄운다. 서버 주소(`/api/`, `/auth/`, `/oauth/`, `/.well-known/`, `/invite/{값}`, `/p/{프로젝트 키}/mcp`)를 `http://localhost:8080`으로 넘긴다(`vite.config.ts`의 `proxy`). 서버를 다른 포트로 띄웠으면 `GARLIC_SERVER=http://localhost:18080 npm run dev`처럼 넣는다 |
+| `npm run dev` | 진짜 구현으로 띄운다. 서버 주소(`/api/`, `/auth/`, `/oauth/`, `/.well-known/`, `/invite/{값}`, `/p/{프로젝트 키}/mcp`)를 `http://localhost:8080`으로 넘긴다(`vite.config.ts`의 `proxy`). 서버를 다른 포트로 띄웠으면 `GARLIC_DEV_SERVER=http://localhost:18080 npm run dev`처럼 넣는다. 훅이 쓰는 `GARLIC_SERVER`는 보지 않는다 |
 | `npm test` | 시험을 돌린다. 2026-11-25에 20개 파일, 170건이다 |
 | `npm run build` | 타입을 검사하고 `dist/`에 빌드한다. 첫 화면과 개인정보처리방침은 같은 React 부품으로 HTML을 미리 그려 `dist/landing.html`, `dist/privacy.html`에 넣는다(`src/service/app/prerender.tsx`) |
 | `npm run build:preview` | 가짜 구현으로 도는 미리보기를 `dist-preview/`에 만든다. `/preview/` 아래에서 돌고 검색에 걸리지 않게 `noindex`를 넣는다 |

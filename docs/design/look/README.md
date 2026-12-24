@@ -55,7 +55,7 @@ java -jar target/garlic-0.0.1-SNAPSHOT.jar --server.port=18081
 
 `http://localhost:18081/`을 열고 시작하기 → 개인 계정으로 → Google 계정으로 계속 → 가짜 로그인 화면에 `kim@garlic.test`(프로젝트를 만들 수 있는 메일)를 적는다. 다른 메일은 초대를 받아야 들어온다. 세션 쿠키 이름은 `__Host-`로 시작하고 `Secure`인데, 이 브라우저(Claude 앱 안의 Chromium)는 `http://localhost`를 안전한 곳으로 봐서 쿠키가 붙었다. 다른 브라우저에서는 확인하지 않았다. `GARLIC_PUBLIC_URL`은 브라우저 주소창의 주소와 같아야 한다(서버가 바꾸는 요청의 `Origin`을 이 값과 맞춰 본다).
 
-`npm run dev`(가짜가 아닌 개발 서버)도 `/api`, `/auth`, `/invite/`, `/oauth/`, `/.well-known/`, `/p/{키}/mcp`를 `GARLIC_SERVER`(기본 `http://localhost:8080`)로 넘기게 해 두었다. 이때는 서버를 `GARLIC_PUBLIC_URL=http://localhost:5173`으로 띄워야 한다. 이 길은 해 보지 않았다.
+`npm run dev`(가짜가 아닌 개발 서버)도 `/api`, `/auth`, `/invite/`, `/oauth/`, `/.well-known/`, `/p/{키}/mcp`를 `GARLIC_DEV_SERVER`(기본 `http://localhost:8080`)로 넘기게 해 두었다. 이때는 서버를 `GARLIC_PUBLIC_URL=http://localhost:5173`으로 띄워야 한다. 이 길은 해 보지 않았다.
 
 배포한 서버의 `/preview/`에 올리는 정적 묶음은 `npm run build:preview`가 `web/dist-preview/`에 만든다. 올리고 내리는 법은 `docs/deploy.md`의 "화면 미리보기"다.
 
