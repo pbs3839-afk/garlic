@@ -37,6 +37,17 @@ public class ItemSearch {
 		this.server = server;
 	}
 
+	/**
+	 * 항목을 찾는다.
+	 *
+	 * @param project 프로젝트 키
+	 * @param query 찾을 글
+	 * @param kind 분류 키. null이면 모두
+	 * @param role 파트 키. null이면 모두
+	 * @param status 상태
+	 * @param limit 돌려줄 최대 수
+	 * @return 맞는 순서로 놓은 항목
+	 */
 	public ItemSearchDto search(String project, String query, String kind, String role, String status, int limit) {
 		if (this.server.enabled()) {
 			List<ItemTextDto> candidates = this.items.searchCandidates(project, kind, role, status, CANDIDATES_MAX);
@@ -45,9 +56,21 @@ public class ItemSearch {
 				return new ItemSearchDto(ranked.get(), true, List.of(), true);
 			}
 		}
+		// 검색 서버를 못 썼으면 낱말 검색으로 찾는다
 		return this.items.search(project, query, kind, role, status, limit);
 	}
 
+	/**
+	 * 새로 적은 항목과 비슷한 유효 항목을 찾는다.
+	 *
+	 * @param project 프로젝트 키
+	 * @param kind 분류 키
+	 * @param title 새 항목의 제목
+	 * @param summary 새 항목의 요약
+	 * @param exceptId 뺄 항목(새 항목 자신)
+	 * @param limit 돌려줄 최대 수
+	 * @return 비슷한 순서로 놓은 유효 항목
+	 */
 	public List<ItemLineDto> similarValid(String project, String kind, String title, String summary, long exceptId,
 			int limit) {
 		if (this.server.enabled()) {
@@ -60,6 +83,7 @@ public class ItemSearch {
 		return this.items.similarValid(project, kind, ItemRules.titleWords(title), exceptId, limit);
 	}
 
+	/** 후보를 검색 서버에 보내 순서를 받는다. 서버가 답하지 못하면 빈 값이다. */
 	private Optional<List<ItemLineDto>> ranked(Purpose purpose, String query, List<ItemTextDto> candidates, int limit,
 			boolean withBody) {
 		Map<String, ItemLineDto> lines = new HashMap<>();

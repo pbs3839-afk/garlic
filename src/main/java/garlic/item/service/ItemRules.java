@@ -22,6 +22,11 @@ public final class ItemRules {
 	private ItemRules() {
 	}
 
+	/**
+	 * 제목과 요약의 길이를 본다.
+	 *
+	 * @throws Rejection 비었거나 한도를 넘었을 때
+	 */
 	public static void checkLengths(String title, String summary) {
 		int titleLength = Inputs.length(title);
 		if (titleLength < 1 || titleLength > TITLE_MAX) {
@@ -50,6 +55,7 @@ public final class ItemRules {
 		}
 	}
 
+	/** 비슷한 항목을 찾을 낱말. 제목에서 두 글자 이상인 낱말을 겹치지 않게 앞에서부터 5개까지 고른다. */
 	public static List<String> titleWords(String title) {
 		List<String> words = new ArrayList<>();
 		for (String word : title.split("[\\s\\p{Punct}]+")) {

@@ -40,6 +40,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+/** 웹의 팀 지식 화면: 항목 목록과 상세, 사람이 적기, 폐기, 지키는 수단 정하기, 규칙 알림. */
 @Service
 public class ItemService {
 
@@ -74,6 +75,20 @@ public class ItemService {
 		this.clock = clock;
 	}
 
+	/**
+	 * 항목 목록을 한 쪽씩 준다. 최근에 바뀐 것부터다.
+	 *
+	 * @param me 로그인한 사람
+	 * @param project 프로젝트 키
+	 * @param status 상태. 비우면 모두
+	 * @param kind 분류 키. 비우면 모두
+	 * @param role 파트 키. 비우면 모두
+	 * @param q 찾을 낱말. 비우면 거르지 않는다
+	 * @param offset 건너뛸 수
+	 * @param limit 한 쪽의 수
+	 * @return 조건에 맞는 전체 수와 이번 쪽의 항목
+	 * @throws ApiError 이 프로젝트에 자리가 없거나, 없는 상태·분류·파트를 적었을 때
+	 */
 	public ItemListResponse items(SignedIn me, String project, String status, String kind, String role, String q,
 			Integer offset, Integer limit) {
 		this.people.requireSeat(project, me);
@@ -94,6 +109,15 @@ public class ItemService {
 		return new ItemListResponse(page.total(), from, count, page.items());
 	}
 
+	/**
+	 * 항목 하나를 바꾼 이력, 대신한 항목과 함께 준다.
+	 *
+	 * @param me 로그인한 사람
+	 * @param project 프로젝트 키
+	 * @param id 항목 번호
+	 * @return 항목 상세
+	 * @throws ApiError 이 프로젝트에 자리가 없거나 없는 항목일 때
+	 */
 	public ItemDetailResponse item(SignedIn me, String project, long id) {
 		this.people.requireSeat(project, me);
 		ItemDto item = this.items.find(project, id)
@@ -104,6 +128,15 @@ public class ItemService {
 				this.items.changes(item.id()), item.guard());
 	}
 
+	/**
+	 * 사람이 화면에서 항목을 적는다. 승인이 필요한 분류면 검토 대기로, 아니면 바로 유효로 들어간다.
+	 *
+	 * @param me 로그인한 사람
+	 * @param key 프로젝트 키
+	 * @param request 분류, 제목, 요약, 본문, 이유, 받는 파트
+	 * @return 만든 항목 번호와 상태
+	 * @throws ApiError 입력이 틀렸거나, 비밀 값처럼 보이거나, 하루 한도에 닿았거나, 제목이 같은 유효 항목이 있을 때
+	 */
 	public ItemCreateResponse add(SignedIn me, String key, ItemCreateRequest request) {
 		SeatDto seat = this.people.requireSeat(key, me);
 		String kindKey = Inputs.text(request.kind());
@@ -111,6 +144,7 @@ public class ItemService {
 		String summary = Inputs.text(request.summary());
 		String body = Inputs.text(request.body());
 		String reason = Inputs.optional(request.reason());
+		// 분류, 파트, 길이, 이유, 비밀 값을 확인한다
 		KindRuleDto kind = this.settings.kind(key, kindKey)
 			.orElseThrow(() -> ApiError.invalid("이 프로젝트에 없거나 꺼 둔 분류예요(" + kindKey + "). 분류를 다시 골라 주세요."));
 		List<String> roles = roles(key, request.roles());
@@ -122,6 +156,7 @@ public class ItemService {
 			throw new ApiError(ErrorCode.SECRET, "비밀 값처럼 보이는 것이 있어요. 토큰과 비밀번호는 적지 말고 지운 뒤 다시 해 주세요.");
 		}
 
+		// 분류의 규칙이 처음 상태를 정한다
 		String status = kind.needsApproval() ? ItemStatus.REVIEW : ItemStatus.VALID;
 		long id;
 		try {
@@ -137,12 +172,23 @@ public class ItemService {
 			});
 		}
 		catch (DuplicateKeyException e) {
+			// 확인과 저장 사이에 같은 제목이 들어온 경우다
 			throw titleTaken(null);
 		}
 		log.info("항목 적음: 프로젝트={} 항목={} 상태={} 사람={}", key, id, status, me.userId());
 		return new ItemCreateResponse(id, status);
 	}
 
+	/**
+	 * 항목을 폐기한다. 유효 항목은 승인자와 주인만, 검토 대기 항목은 적은 사람도 거둘 수 있다.
+	 *
+	 * @param me 로그인한 사람
+	 * @param key 프로젝트 키
+	 * @param id 항목 번호
+	 * @param request 화면이 읽은 updatedAt
+	 * @return 폐기한 항목 번호와 상태
+	 * @throws ApiError 권한이 없거나, 이미 폐기됐거나, 읽은 뒤에 바뀌었을 때
+	 */
 	public Map<String, Object> retire(SignedIn me, String key, long id, ItemRetireRequest request) {
 		if (request.updatedAt() == null) {
 			throw ApiError.invalid("updatedAt이 없어요. 목록을 다시 불러온 뒤에 해 주세요.");
@@ -152,6 +198,7 @@ public class ItemService {
 			SeatDto seat = this.people.requireSeat(key, me);
 			ItemDto item = this.items.find(key, id)
 				.orElseThrow(() -> ApiError.notFound("이 프로젝트에 없는 항목이에요(#" + id + "). 목록을 다시 불러 주세요."));
+			// 상태마다 폐기할 수 있는 사람이 다르다
 			if (ItemStatus.RETIRED.equals(item.status())) {
 				throw new ApiError(ErrorCode.RETIRED_ALREADY, "이미 폐기된 항목이에요. 목록을 다시 불러 주세요.");
 			}
