@@ -89,3 +89,14 @@ test('저장소 맨 위의 파일과 폴더는 모두 규칙에 있다', () => {
     });
   assert.deepEqual(unknown, []);
 });
+
+test('changes 잡이 성공하지 않으면 나머지 잡은 건너뛰지 않고 모두 돈다', () => {
+  const yml = fs.readFileSync(path.join(REPO, '.github/workflows/test.yml'), 'utf8');
+  for (const area of AREAS) {
+    const job = new RegExp(`^  ${area}:\\n((?: {4}.*\\n|\\n)+)`, 'm').exec(yml)?.[1] ?? '';
+    assert.match(job, /^ {4}needs: changes$/m, area);
+    // !cancelled() 같은 상태 함수가 없으면 GitHub은 needs가 실패한 잡을 조건과 관계없이 건너뛴다.
+    const condition = `if: \${{ !cancelled() && (needs.changes.result != 'success' || needs.changes.outputs.${area} == 'true') }}`;
+    assert.ok(job.split('\n').includes(`    ${condition}`), `${area}: ${condition}`);
+  }
+});
