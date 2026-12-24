@@ -59,14 +59,18 @@ public class TaskService {
 
 	private final CreateTaskService creating;
 
+	private final TakeTaskService taking;
+
 	private final TransactionTemplate transaction;
 
 	private final Clock clock;
 
-	public TaskService(SeatRepository people, TaskRepository tasks, CreateTaskService creating, TransactionTemplate transaction, Clock clock) {
+	public TaskService(SeatRepository people, TaskRepository tasks, CreateTaskService creating, TakeTaskService taking,
+			TransactionTemplate transaction, Clock clock) {
 		this.people = people;
 		this.tasks = tasks;
 		this.creating = creating;
+		this.taking = taking;
 		this.transaction = transaction;
 		this.clock = clock;
 	}
@@ -155,16 +159,11 @@ public class TaskService {
 		long readAt = readAt(request);
 		this.transaction.executeWithoutResult(tx -> {
 			SeatDto seat = seat(key, me);
-			TaskDto task = task(key, id);
-			if (TaskStatus.TAKEN.equals(task.status())) {
-				String who = task.assignee().equals(seat.name()) ? "이미 내가 맡은 일이에요." : "이미 다른 사람이 맡은 일이에요(담당 " + task.assignee() + ").";
-				throw new ApiError(ErrorCode.TAKEN, who + " 넘겨받으려면 담당자에게 내려놓아 달라고 하거나 주인, 승인자에게 담당을 풀어 달라고 말해 주세요.");
+			try {
+				this.taking.byPerson(key, seat.name(), id, readAt);
 			}
-			requireOpen(task);
-			requireSame(task, readAt);
-			// 고칠 때도 updatedAt을 조건으로 걸어, 동시에 맡으면 한 사람만 된다
-			if (this.tasks.take(key, id, seat.name(), null, readAt, this.clock.millis()) == 0) {
-				throw changed();
+			catch (TakeTaskService.Refused refused) {
+				throw refusal(refused, seat);
 			}
 		});
 		return view(key, id);
@@ -298,7 +297,11 @@ public class TaskService {
 	}
 
 	private TaskDto task(String key, long id) {
-		return this.tasks.find(key, id).orElseThrow(() -> ApiError.notFound("이 프로젝트에 없는 할 일이에요. 목록을 다시 불러 주세요."));
+		return this.tasks.find(key, id).orElseThrow(TaskService::noTask);
+	}
+
+	private static ApiError noTask() {
+		return ApiError.notFound("이 프로젝트에 없는 할 일이에요. 목록을 다시 불러 주세요.");
 	}
 
 	private SeatDto seat(String key, SignedIn me) {
@@ -320,9 +323,30 @@ public class TaskService {
 
 	private static void requireOpen(TaskDto task) {
 		if (task.closed()) {
-			String what = TaskStatus.DONE.equals(task.status()) ? "끝낸" : "취소한";
-			throw new ApiError(ErrorCode.CLOSED, "이미 " + what + " 일이에요(" + task.closedBy() + "). 다시 할 일이면 새로 만들어 주세요.");
+			throw closed(task);
 		}
+	}
+
+	private static ApiError closed(TaskDto task) {
+		String what = TaskStatus.DONE.equals(task.status()) ? "끝낸" : "취소한";
+		return new ApiError(ErrorCode.CLOSED, "이미 " + what + " 일이에요(" + task.closedBy() + "). 다시 할 일이면 새로 만들어 주세요.");
+	}
+
+	/** 맡지 못한 까닭마다 사람이 화면에서 읽을 문장. */
+	private static ApiError refusal(TakeTaskService.Refused refused, SeatDto seat) {
+		TaskDto task = refused.task();
+		return switch (refused.problem()) {
+			case NOT_FOUND -> noTask();
+			case CLOSED -> closed(task);
+			case TAKEN -> {
+				String who = task.assignee().equals(seat.name()) ? "이미 내가 맡은 일이에요." : "이미 다른 사람이 맡은 일이에요(담당 " + task.assignee() + ").";
+				yield new ApiError(ErrorCode.TAKEN, who + " 넘겨받으려면 담당자에게 내려놓아 달라고 하거나 주인, 승인자에게 담당을 풀어 달라고 말해 주세요.");
+			}
+			case CHANGED -> changed();
+			// 에이전트가 가져갈 때만 보는 것이다
+			case UNKNOWN_AGENT_ROLE, NO_ID, NO_ROLE, OTHER_ROLE, NOT_SEATED ->
+				throw new IllegalStateException("화면에서 나올 수 없는 거절: " + refused.problem());
+		};
 	}
 
 	private static void requireMineOrManager(SeatDto seat, TaskDto task, String what) {
