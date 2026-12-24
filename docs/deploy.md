@@ -39,6 +39,37 @@ deploy/ship.sh --rollback
 
 서버 쪽 일은 `deploy/on-server.sh`가 한다. 시험은 `node --test deploy/on-server.test.mjs`이고 가짜 `docker`로 돈다. CI 판단 시험은 `node --test deploy/ci-gate.test.mjs`이고 가짜 `gh`로 돈다. 가동 확인과 하루 상태의 시험은 `node --test deploy/uptime.test.mjs deploy/status.test.mjs`다.
 
+### DB 변경이 실패했을 때
+
+`ship.sh`가 "DB 변경 파일이 실패해 DB가 반만 바뀌어 있을 수 있다"로 멈췄을 때 한다. 직전 실행 파일로 돌아와 서버는 떠 있지만, MySQL은 표를 바꾸는 문장을 되돌리지 않는다. 실패한 파일의 앞 문장이 만든 것과 Flyway의 실패 기록이 DB에 남고, 그 기록이 있는 동안은 고친 판도 뜨지 않는다. 아래에서 하나를 골라 정리한 뒤 고친 판을 올린다. 데이터를 지우는 일이라 사람이 한다.
+
+서버의 `~/garlic-deploy`에서 실패한 파일을 본다.
+
+```bash
+docker compose exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot garlic -t -e "SELECT version, script, success FROM flyway_schema_history WHERE success = 0"'
+```
+
+- 손으로 정리한다. 배포 뒤에 쓴 데이터가 남는다. 실패한 파일을 위에서부터 읽고, 실패한 문장 앞의 것이 만든 표나 열을 반대 순서로 지운다. 데이터를 고치거나 지운 문장이 있으면 이 방법을 쓰지 않는다. 다 되돌린 뒤 실패 기록을 지운다.
+
+```bash
+./backup.sh
+docker compose exec mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -uroot garlic'
+```
+
+```sql
+-- 예: 실패한 파일의 앞 문장이 CREATE TABLE new_table 이었을 때
+DROP TABLE new_table;
+DELETE FROM flyway_schema_history WHERE success = 0;
+```
+
+- 배포 직전 백업으로 되살린다. 쉽지만 그 백업 뒤에 쓴 데이터가 사라진다. `backups/`에서 처음 실패한 배포가 만든 파일을 고른다. 그 뒤에 다시 올려 봤으면 가장 최근 파일은 이미 반만 바뀐 DB다.
+
+```bash
+./restore.sh backups/garlic-시각.sql.gz --replace-current-data
+```
+
+2026-12-24에 로컬 Docker에서 두 방법을 다 해 봤다. 정리하기 전에는 고친 판이 `Detected failed migration`으로 실패했고, 정리한 뒤에는 둘 다 끝까지 올라갔다.
+
 ## 정한 것
 
 2026-11-17에 사람이 정했다. 기준은 직접 내는 돈이 없는 쪽이고, 틀어지면 나중에 바꾼다.
