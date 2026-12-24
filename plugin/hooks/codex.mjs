@@ -27,6 +27,12 @@ import * as start from './session-start.mjs';
 /** 패치를 막을 때 앞 파일의 알림 앞에 붙인다. 그 알림의 "수정은 막지 않았다"는 그 파일만 볼 때의 말이다. */
 const EARLIER = '패치 전체가 막혔다. 아래는 막히기 전에 본 파일의 알림이고, "막지 않았다"는 그 파일만 볼 때의 말이다.';
 
+/**
+ * 패치 하나에서 파일마다 묻는 일을 이만큼만 한다. 파일 하나가 오래 걸리면 25초쯤(잠금 12초, 갱신 10초, 확인 3초)이라,
+ * 마감 직전에 시작한 파일이 있어도 .codex/hooks.json의 60초 안에 답을 낸다. 60초에 끊기면 막는 답과 경고가 모두 사라진다.
+ */
+const PATCH_MS = 15_000;
+
 const FILE_LINE = /^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/;
 
 /** 패치 글에 든 파일 경로. 같은 경로는 한 번만 넣는다. */
@@ -47,15 +53,24 @@ export function patchFiles(patch) {
 /**
  * 파일 수정 전. 막는 답이 하나라도 있으면 그것을 돌려준다. 그 앞 파일에서 받은 에이전트용 문장(표시 밖 알림처럼
  * 영역마다 다르다)은 막는 이유 뒤에 붙인다. 알림은 한 번만 나오므로 버리면 다시 오지 않는다.
+ * PATCH_MS가 지나면 남은 파일은 묻지 않고, 몇 개를 확인하지 못했는지 경고한다.
  * 막지 않으면 처음 나온 경고(systemMessage)와 에이전트용 문장을 겹치지 않게 이어 붙여 돌려준다. 통과면 null.
  */
-export async function claimCheck(input, env = process.env, fetchFn = fetch) {
+export async function claimCheck(input, env = process.env, fetchFn = fetch, patchMs = PATCH_MS) {
   if (input?.tool_name !== 'apply_patch') {
     return null;
   }
   let systemMessage;
   const context = [];
-  for (const file of patchFiles(input.tool_input?.command)) {
+  const files = patchFiles(input.tool_input?.command);
+  const start = performance.now();
+  for (const [i, file] of files.entries()) {
+    if (i > 0 && performance.now() - start >= patchMs) {
+      const late = `패치의 파일 ${files.length}개 가운데 뒤의 ${files.length - i}개(${claim.clean(file, '')}부터)는 시간이 모자라 작업 중 표시를 확인하지 못했다. 수정은 막지 않았다. 다른 에이전트가 같은 곳을 고치고 있을 수 있다.`;
+      systemMessage = systemMessage ? `${systemMessage}\n${late}` : late;
+      context.push(late);
+      break;
+    }
     const output = await claim.decide(
       { tool_name: 'Write', tool_input: { file_path: file }, cwd: input.cwd, session_id: input.session_id },
       env,
