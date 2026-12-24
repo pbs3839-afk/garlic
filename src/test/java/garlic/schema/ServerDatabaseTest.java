@@ -77,7 +77,8 @@ class ServerDatabaseTest {
 					"0029 0029_setting_watches.sql", "0030 0030_task_start_on.sql", "0031 0031_project_paths.sql",
 					"0032 0032_setting_choices.sql", "0033 0033_skill_suggest.sql", "0034 0034_item_guards.sql",
 					"0035 0035_rule_slips.sql", "0036 0036_github_webhook.sql",
-					"0037 0037_daily_limit_indexes.sql", "0038 0038_history_changed_at.sql", "R R_app_grants.sql");
+					"0037 0037_daily_limit_indexes.sql", "0038 0038_history_changed_at.sql",
+					"0039 0039_invite_email_erase.sql", "R R_app_grants.sql");
 		assertThat(this.jdbc.queryForObject("SELECT count(*) FROM information_schema.tables "
 				+ "WHERE table_schema = database() AND table_name <> 'flyway_schema_history'", Long.class))
 			.isEqualTo(28);

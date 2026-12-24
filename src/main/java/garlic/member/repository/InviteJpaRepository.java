@@ -41,4 +41,17 @@ interface InviteJpaRepository extends JpaRepository<InviteEntity, Long> {
 	int cancel(@Param("project") String project, @Param("id") long id, @Param("userId") long userId,
 			@Param("now") long now);
 
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("update InviteEntity i set i.status = 'canceled', i.endedAt = greatest(:now, i.createdAt), i.endedByUser = :userId "
+			+ "where i.email = :email and i.status = 'pending'")
+	int cancelSentTo(@Param("email") String email, @Param("userId") long userId, @Param("now") long now);
+
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("update InviteEntity i set i.email = null where i.email = :email")
+	int eraseEmail(@Param("email") String email);
+
+	@Modifying(flushAutomatically = true, clearAutomatically = true)
+	@Query("update InviteEntity i set i.email = null where i.endedByUser = :userId and i.status = 'accepted'")
+	int eraseAcceptedEmail(@Param("userId") long userId);
+
 }
