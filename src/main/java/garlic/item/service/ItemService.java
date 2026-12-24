@@ -7,6 +7,7 @@ import java.util.Map;
 import garlic.common.ApiError;
 import garlic.common.ErrorCode;
 import garlic.common.DailyLimits;
+import garlic.common.HiddenLetters;
 import garlic.common.Inputs;
 import garlic.common.Pages;
 import garlic.common.Secrets;
@@ -140,10 +141,10 @@ public class ItemService {
 	public ItemCreateResponse add(SignedIn me, String key, ItemCreateRequest request) {
 		SeatDto seat = this.people.requireSeat(key, me);
 		String kindKey = Inputs.text(request.kind());
-		String title = Inputs.text(request.title());
-		String summary = Inputs.text(request.summary());
-		String body = Inputs.text(request.body());
-		String reason = Inputs.optional(request.reason());
+		String title = HiddenLetters.text(request.title());
+		String summary = HiddenLetters.text(request.summary());
+		String body = HiddenLetters.text(request.body());
+		String reason = HiddenLetters.optional(request.reason());
 		// 분류, 파트, 길이, 이유, 비밀 값을 확인한다
 		KindRuleDto kind = this.settings.kind(key, kindKey)
 			.orElseThrow(() -> ApiError.invalid("이 프로젝트에 없거나 꺼 둔 분류예요(" + kindKey + "). 분류를 다시 골라 주세요."));
@@ -264,7 +265,7 @@ public class ItemService {
 
 	private static GuardDto webGuard(String kind, String check) {
 		String k = Inputs.text(kind);
-		String c = Inputs.text(check);
+		String c = HiddenLetters.text(check);
 		if (k.isEmpty() && c.isEmpty()) {
 			return null;
 		}

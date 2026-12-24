@@ -169,9 +169,13 @@ public class CimdClients {
 				stored.map(AgentClientDto::createdAt).orElse(now), stored.map(AgentClientDto::lastUsedAt).orElse(now)), null);
 	}
 
-	/** 사람이 동의한 프로그램을 DB에 적는다. 이미 있으면 그대로 둔다. */
+	/** 사람이 동의한 프로그램을 DB에 적는다. 이미 있으면 쓴 때만 새로 적는다. 그래야 30일 넘게 쓰지 않은 프로그램도 토큰을 받는다. */
 	public void remember(String id, String name, String redirect, long now) {
-		if (!isCimd(id) || this.clients.find(id).isPresent()) {
+		if (!isCimd(id)) {
+			return;
+		}
+		if (this.clients.find(id).isPresent()) {
+			this.clients.touch(id, now);
 			return;
 		}
 		try {

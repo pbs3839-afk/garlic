@@ -18,6 +18,7 @@
 //     다른 사용자가 같은 이름을 먼저 만들 수 있어서 자격 파일과 같은 0700 폴더를 쓴다. 세션 번호(session_id)가 없으면
 //     적을 곳이 없어 매번 알린다. 하루 넘게 된 파일은 지운다.
 //  7. 서버에 닿지 않으면 통과시키고 경고를 남긴다. 이 동작은 아직 확정이 아니다.
+//     시간 제한까지 답이 없었으면 1분 동안은 묻지 않고 바로 통과시킨다(outage.mjs). 그동안에도 수정마다 확인하지 못했다고 경고한다.
 //
 // 서버 주소는 저장소 루트의 .mcp.json에서 읽는다. /p/프로젝트 키/mcp 로 끝나는 주소를 찾아 /claims/check 로 바꾼다.
 // 환경 변수 GARLIC_CHECK_URL이 있으면 그 주소를 쓴다.
@@ -47,6 +48,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { credentialsDir, find, fresh, LOOPBACK, moved, movedMessage, refresh, target, unsafeOrigin } from './credentials.mjs';
+import { noteAnswer, noteFailure, sinceOutage, SKIP_MS } from './outage.mjs';
 
 const TIMEOUT_MS = 3000;
 
@@ -168,11 +170,28 @@ async function byToken(url, token, body, env, fetchFn) {
   if (refused) {
     return warn(`${refused} 토큰을 보내지 않았고 작업 중 표시를 확인하지 못했다.`);
   }
+  const { origin } = new URL(url);
+  const skip = afterOutage(origin, env);
+  if (skip) {
+    return skip;
+  }
   try {
-    return verdict(await ask(url, token, body, fetchFn, AbortSignal.timeout(TIMEOUT_MS)));
+    const answer = await ask(url, token, body, fetchFn, AbortSignal.timeout(TIMEOUT_MS));
+    noteAnswer(credentialsDir(env), origin);
+    return verdict(answer);
   } catch (error) {
+    noteFailure(credentialsDir(env), origin, error);
     return warn(`Garlic 서버에 닿지 않아 작업 중 표시를 확인하지 못했다(${reason(error)}).`);
   }
+}
+
+/** 조금 전 이 서버가 답하지 않았으면 묻지 않고 낼 경고. 물어야 하면 null. */
+function afterOutage(origin, env) {
+  const age = sinceOutage(credentialsDir(env), origin);
+  if (age === null) {
+    return null;
+  }
+  return warn(`Garlic 서버가 ${Math.floor(age / 1000)}초 전에 답하지 않아 이번에는 묻지 않았고 작업 중 표시를 확인하지 못했다. ${Math.ceil((SKIP_MS - age) / 1000)}초 뒤의 수정부터 다시 묻는다.`);
 }
 
 /**
@@ -197,16 +216,20 @@ export function missingLogin(url, env) {
 
 /**
  * 훅 전용 로그인의 자격으로 묻는다. 경로 확인 요청마다 TIMEOUT_MS, 갱신은 그와 따로 REFRESH_MS(credentials.mjs)를 기다린다.
- * 갱신이 응답 없이 끊기면 항목을 그대로 두고 다음 호출에서 다시 갱신한다.
+ * 갱신이 응답 없이 끊기면 항목을 그대로 두고 뒤의 호출에서 다시 갱신한다.
  */
 async function byLogin(where, first, body, env, fetchFn) {
+  const skip = afterOutage(where.origin, env);
+  if (skip) {
+    return skip;
+  }
   let entry = first;
   const renew = async () => {
     let result;
     try {
       result = await refresh(env, where.resource, entry, { fetchFn });
     } catch (error) {
-      return warn(`Garlic 로그인 토큰을 갱신하지 못해 작업 중 표시를 확인하지 못했다(${reason(error)}). 자격은 그대로 두고 다음 수정 때 다시 갱신한다.`);
+      return warn(`Garlic 로그인 토큰을 갱신하지 못해 작업 중 표시를 확인하지 못했다(${reason(error)}). 자격은 그대로 두고 뒤의 수정에서 다시 갱신한다.`);
     }
     if (result.gone) {
       return warn(`Garlic 로그인이 끝났다(${clean(result.gone, '거절')})${result.fromServer ? ` ${SERVER_SAID}` : ''}. 자격 파일에서 이 서버의 항목을 지웠다. garlic:login 스킬로 다시 로그인한다.`);
@@ -215,15 +238,18 @@ async function byLogin(where, first, body, env, fetchFn) {
       return warn(`${result.refused} 자격 파일에서 이 서버의 항목을 지웠다. 작업 중 표시를 확인하지 못했다. 사람에게 알린다.`);
     }
     if (result.failed) {
-      return warn(`Garlic 로그인 토큰을 갱신하지 못해 작업 중 표시를 확인하지 못했다(${clean(result.failed, '알 수 없음')})${result.fromServer ? ` ${SERVER_SAID}` : ''}. 자격은 그대로 두고 다음 수정 때 다시 갱신한다.`);
+      return warn(`Garlic 로그인 토큰을 갱신하지 못해 작업 중 표시를 확인하지 못했다(${clean(result.failed, '알 수 없음')})${result.fromServer ? ` ${SERVER_SAID}` : ''}. 자격은 그대로 두고 뒤의 수정에서 다시 갱신한다.`);
     }
     entry = result.entry;
     return null;
   };
   const check = async () => {
     try {
-      return { answer: await ask(where.checkUrl, entry.accessToken, body, fetchFn, AbortSignal.timeout(TIMEOUT_MS)) };
+      const answer = await ask(where.checkUrl, entry.accessToken, body, fetchFn, AbortSignal.timeout(TIMEOUT_MS));
+      noteAnswer(credentialsDir(env), where.origin);
+      return { answer };
     } catch (error) {
+      noteFailure(credentialsDir(env), where.origin, error);
       return { stop: warn(`Garlic 서버에 닿지 않아 작업 중 표시를 확인하지 못했다(${reason(error)}).`) };
     }
   };
