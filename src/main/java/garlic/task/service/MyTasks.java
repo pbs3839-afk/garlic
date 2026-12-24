@@ -6,6 +6,7 @@ import garlic.task.repository.TaskRepository;
 
 import org.springframework.stereotype.Component;
 
+/** 에이전트 도구가 할 일 번호를 받을 때, 그 주인이 맡은 살아 있는 할 일인지 확인한다. */
 @Component
 public class MyTasks {
 
@@ -15,6 +16,15 @@ public class MyTasks {
 		this.tasks = tasks;
 	}
 
+	/**
+	 * 주인이 맡은 할 일을 준다. 확인한 뒤 바뀌지 않게 줄을 공유 잠금으로 읽으므로 트랜잭션 안에서 부른다.
+	 *
+	 * @param project 프로젝트 키
+	 * @param owner 에이전트의 주인 이름
+	 * @param taskId 할 일 번호
+	 * @return 주인이 맡은 할 일
+	 * @throws Rejection 없는 번호이거나, 닫힌 일이거나, 만료로 풀렸거나, 주인이 맡은 일이 아닐 때
+	 */
 	public TaskDto requireTaken(String project, String owner, long taskId) {
 		TaskDto task = this.tasks.findForShare(project, taskId)
 			.orElseThrow(() -> new Rejection("이 프로젝트에 없는 할 일 번호다(#" + taskId + ").",

@@ -38,6 +38,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+/**
+ * 웹 화면의 할 일: 목록, 만들기, 맡기, 내려놓기, 날짜 고치기, 끝내기와 취소.
+ *
+ * <p>바꾸는 일은 화면이 읽은 updatedAt을 받아, 그 사이 다른 사람이 바꿨으면 거절한다.
+ */
 @Service
 public class TaskService {
 
@@ -74,8 +79,20 @@ public class TaskService {
 		this.clock = clock;
 	}
 
+	/**
+	 * 할 일 목록을 상태와 담당자로 골라 준다.
+	 *
+	 * @param me 로그인한 사람
+	 * @param key 프로젝트 키
+	 * @param status 쉼표로 여럿 적은 상태. 비우면 열린 일과 맡은 일만 준다
+	 * @param assignees 담당자 이름들. 비우면 담당자로 거르지 않는다
+	 * @param unassigned 담당자 없는 일도 고를지
+	 * @return 할 일(100개까지)과 고를 수 있는 담당자 이름
+	 * @throws ApiError 없는 상태를 적었거나, 담당자가 50명을 넘거나, 이 프로젝트에 자리가 없을 때
+	 */
 	public TaskListResponse list(SignedIn me, String key, String status, List<String> assignees, boolean unassigned) {
 		SeatDto seat = seat(key, me);
+		// 상태를 하나씩 확인하고 겹친 것은 뺀다
 		List<String> statuses = new ArrayList<>();
 		if (status != null && !status.isBlank()) {
 			for (String one : status.split(",")) {
@@ -88,6 +105,7 @@ public class TaskService {
 				}
 			}
 		}
+		// 담당자 이름을 다듬는다
 		List<String> names = new ArrayList<>();
 		for (String name : assignees == null ? List.<String>of() : assignees) {
 			String n = Inputs.text(name);
@@ -98,18 +116,29 @@ public class TaskService {
 		if (names.size() > PEOPLE_MAX) {
 			throw ApiError.invalid("담당자는 한 번에 " + PEOPLE_MAX + "명까지 골라 주세요.");
 		}
+		// 고를 수 있는 담당자: 지금 팀원과, 나갔지만 아직 맡은 일이 있는 사람
 		List<String> people = new ArrayList<>(this.people.active(key).stream().map(PersonDto::name).toList());
 		this.tasks.takenAssignees(key).stream().filter(name -> !people.contains(name)).forEach(people::add);
 		List<TaskDto> found = this.tasks.list(key, statuses, new TaskPeople(names, unassigned), LIST_MAX);
 		return new TaskListResponse(seat.name(), seat.approves(), people, views(key, found));
 	}
 
+	/**
+	 * 사람이 화면에서 할 일을 만든다. 담당자 없이 열린 상태로 들어간다.
+	 *
+	 * @param me 로그인한 사람
+	 * @param key 프로젝트 키
+	 * @param request 제목, 설명, 파트, 시작일, 마감
+	 * @return 만든 할 일
+	 * @throws ApiError 길이나 날짜가 틀렸거나, 없는 파트이거나, 비밀 값처럼 보이는 글이 있거나, 하루 한도에 닿았을 때
+	 */
 	public TaskResponse create(SignedIn me, String key, TaskCreateRequest request) {
 		SeatDto seat = seat(key, me);
 		String title = Inputs.text(request.title());
 		String body = Inputs.text(request.body());
 		String role = Inputs.optional(request.role());
 		TaskDates dates = dates(request.startOn(), request.dueOn());
+		// 길이, 파트, 비밀 값을 확인한다
 		if (title.isEmpty() || Inputs.length(title) > ItemRules.TITLE_MAX) {
 			throw ApiError.invalid("제목은 1~" + ItemRules.TITLE_MAX + "자예요. 무엇을 할지 한 줄로 적어 주세요.");
 		}
@@ -122,12 +151,23 @@ public class TaskService {
 		if (Secrets.looksLikeSecret(title, body)) {
 			throw new ApiError(ErrorCode.SECRET, "비밀 값처럼 보이는 것이 있어요. 토큰과 비밀번호는 적지 말고 지운 뒤 다시 해 주세요.");
 		}
+		// 하루 한도를 보고 저장한다
 		this.limits.forPerson(DailyLimits.Kind.TASKS, since -> this.tasks.countCreatedSince(key, since));
 		long id = this.tasks.insert(key, title, body, role, dates.startOn(), dates.dueOn(), seat.name(), "human", null, this.clock.millis());
 		log.info("할 일 만듦: 프로젝트={} 할 일={} 사람={}", key, id, me.userId());
 		return view(key, id);
 	}
 
+	/**
+	 * 열린 할 일을 내가 맡는다.
+	 *
+	 * @param me 로그인한 사람
+	 * @param key 프로젝트 키
+	 * @param id 할 일 번호
+	 * @param request 화면이 읽은 할 일의 updatedAt
+	 * @return 맡은 뒤의 할 일
+	 * @throws ApiError 이미 누가 맡았거나, 끝난 일이거나, 읽은 뒤에 바뀌었을 때
+	 */
 	public TaskResponse take(SignedIn me, String key, long id, TaskChangeRequest request) {
 		long readAt = readAt(request);
 		this.transaction.executeWithoutResult(tx -> {
@@ -139,6 +179,7 @@ public class TaskService {
 			}
 			requireOpen(task);
 			requireSame(task, readAt);
+			// 고칠 때도 updatedAt을 조건으로 걸어, 동시에 맡으면 한 사람만 된다
 			if (this.tasks.take(key, id, seat.name(), null, readAt, this.clock.millis()) == 0) {
 				throw changed();
 			}
@@ -146,6 +187,16 @@ public class TaskService {
 		return view(key, id);
 	}
 
+	/**
+	 * 맡은 할 일을 내려놓아 다시 열린 상태로 돌린다.
+	 *
+	 * @param me 로그인한 사람
+	 * @param key 프로젝트 키
+	 * @param id 할 일 번호
+	 * @param request 화면이 읽은 할 일의 updatedAt
+	 * @return 내려놓은 뒤의 할 일
+	 * @throws ApiError 아무도 맡지 않았거나, 담당자·주인·승인자가 아니거나, 끝난 일이거나, 읽은 뒤에 바뀌었을 때
+	 */
 	public TaskResponse release(SignedIn me, String key, long id, TaskChangeRequest request) {
 		long readAt = readAt(request);
 		this.transaction.executeWithoutResult(tx -> {
@@ -166,6 +217,16 @@ public class TaskService {
 		return view(key, id);
 	}
 
+	/**
+	 * 시작일과 마감을 고친다.
+	 *
+	 * @param me 로그인한 사람
+	 * @param key 프로젝트 키
+	 * @param id 할 일 번호
+	 * @param request 새 시작일과 마감, 화면이 읽은 updatedAt
+	 * @return 고친 뒤의 할 일
+	 * @throws ApiError 날짜가 틀렸거나, 담당자·만든 사람·주인·승인자가 아니거나, 끝난 일이거나, 읽은 뒤에 바뀌었을 때
+	 */
 	public TaskResponse dates(SignedIn me, String key, long id, TaskDatesRequest request) {
 		long readAt = readAt(request.updatedAt());
 		TaskDates dates = dates(request.startOn(), request.dueOn());
@@ -182,10 +243,29 @@ public class TaskService {
 		return view(key, id);
 	}
 
+	/**
+	 * 할 일을 끝낸다.
+	 *
+	 * @param me 로그인한 사람
+	 * @param key 프로젝트 키
+	 * @param id 할 일 번호
+	 * @param request 화면이 읽은 할 일의 updatedAt
+	 * @return 끝낸 할 일
+	 * @throws ApiError 담당자·만든 사람·주인·승인자가 아니거나, 이미 닫힌 일이거나, 읽은 뒤에 바뀌었을 때
+	 */
 	public TaskResponse done(SignedIn me, String key, long id, TaskChangeRequest request) {
 		return close(me, key, id, request, TaskStatus.DONE);
 	}
 
+	/**
+	 * 할 일을 취소한다. 할 수 있는 사람과 거절은 {@link #done}과 같다.
+	 *
+	 * @param me 로그인한 사람
+	 * @param key 프로젝트 키
+	 * @param id 할 일 번호
+	 * @param request 화면이 읽은 할 일의 updatedAt
+	 * @return 취소한 할 일
+	 */
 	public TaskResponse drop(SignedIn me, String key, long id, TaskChangeRequest request) {
 		return close(me, key, id, request, TaskStatus.DROPPED);
 	}
@@ -210,6 +290,7 @@ public class TaskService {
 		return views(key, List.of(task(key, id))).get(0);
 	}
 
+	/** 할 일마다 살아 있는 작업 중 표시와 최근 작업 기록(할 일마다 3개까지)을 붙인다. */
 	private List<TaskResponse> views(String key, List<TaskDto> list) {
 		long now = this.clock.millis();
 		Map<Long, List<TaskClaimResponse>> claims = new HashMap<>();
