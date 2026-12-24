@@ -21,7 +21,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { checkUrl, clean, refuseToSend, SERVER_SAID } from './claim-check.mjs';
-import { credentialsDir, find, fresh, refresh, target, unsafeOrigin } from './credentials.mjs';
+import { credentialsDir, find, fresh, readJson, refresh, target, unsafeOrigin } from './credentials.mjs';
 import { noteAnswer, sinceOutage } from './outage.mjs';
 
 const TIMEOUT_MS = 2000;
@@ -161,15 +161,16 @@ async function post(url, check, body, env, fetchFn) {
 }
 
 async function ask(url, token, body, fetchFn) {
+  const signal = AbortSignal.timeout(TIMEOUT_MS);
   const response = await fetchFn(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
     body,
     // 서버가 다른 주소로 넘기면 따라가지 않는다. 토큰이 든 요청이 엉뚱한 곳으로 가지 않게 한다.
     redirect: 'error',
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal,
   });
-  const parsed = await response.json().catch(() => ({}));
+  const parsed = await readJson(response, signal);
   return { ok: response.ok, status: response.status, body: parsed };
 }
 
