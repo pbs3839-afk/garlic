@@ -101,6 +101,14 @@ public class SettingChoiceService {
 				this.choices.picksOf(project, person)));
 	}
 
+	/**
+	 * 세팅의 쓰임, 묶음, 고른 사람을 준다.
+	 *
+	 * @param me 로그인한 사람
+	 * @param project 프로젝트 키
+	 * @return 화면에 보일 쓰임과 묶음
+	 * @throws ApiError 이 프로젝트에 자리가 없을 때
+	 */
 	public SettingChoicesResponse choices(SignedIn me, String project) {
 		SeatDto seat = this.people.requireSeat(project, me);
 		return response(project, seat);
@@ -224,6 +232,15 @@ public class SettingChoiceService {
 		}
 	}
 
+	/**
+	 * 승인자가 선택 세팅의 묶음을 만든다.
+	 *
+	 * @param me 로그인한 사람. 승인자나 주인이어야 한다
+	 * @param project 프로젝트 키
+	 * @param request 묶음 이름과 고르는 규칙
+	 * @return 만든 뒤의 쓰임과 묶음
+	 * @throws ApiError 승인자가 아니거나, 값이 틀렸거나, 같은 이름의 묶음이 있을 때
+	 */
 	public SettingChoicesResponse createGroup(SignedIn me, String project, SettingGroupRequest request) {
 		SeatDto seat = this.people.requireSeat(project, me).requireApprover();
 		String label = label(request == null ? null : request.label());
@@ -243,6 +260,16 @@ public class SettingChoiceService {
 		return response(project, seat);
 	}
 
+	/**
+	 * 승인자가 묶음의 이름과 고르는 규칙을 바꾼다. 택1로 바꾸면 사람마다 가장 최근에 고른 것만 남긴다.
+	 *
+	 * @param me 로그인한 사람. 승인자나 주인이어야 한다
+	 * @param project 프로젝트 키
+	 * @param id 묶음 번호
+	 * @param request 새 이름과 고르는 규칙
+	 * @return 바꾼 뒤의 쓰임과 묶음
+	 * @throws ApiError 승인자가 아니거나, 없는 묶음이거나, 값이 틀렸거나, 같은 이름의 묶음이 있을 때
+	 */
 	public SettingChoicesResponse updateGroup(SignedIn me, String project, long id, SettingGroupRequest request) {
 		SeatDto seat = this.people.requireSeat(project, me).requireApprover();
 		String label = label(request == null ? null : request.label());
