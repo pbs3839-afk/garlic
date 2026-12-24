@@ -103,7 +103,7 @@ public class AddItemTool {
 					});
 				}
 				if (replaces != null) {
-					checkReplaceable(project, replaces);
+					checkReplaceable(project, replaces, kind);
 				}
 				return this.items.insert(new NewItemDto(project, title, kindKey, status, summary, body,
 						reason, caller.member(), replaces, roles,
@@ -141,7 +141,7 @@ public class AddItemTool {
 		return reply.toString();
 	}
 
-	private void checkReplaceable(String project, long replaces) {
+	private void checkReplaceable(String project, long replaces, KindRuleDto kind) {
 		ItemDto old = this.items.find(project, replaces)
 			.orElseThrow(() -> new Rejection("대신할 항목이 이 프로젝트에 없다(#" + replaces + ").",
 					"search_items로 지금 유효한 항목의 번호를 찾아 replaces에 적는다."));
@@ -150,9 +150,21 @@ public class AddItemTool {
 			throw new Rejection("대신할 항목이 유효가 아니다(#" + replaces + ", " + Replies.status(old.status()) + ")." + next,
 					"지금 유효한 항목의 번호를 replaces에 적어 다시 부른다.");
 		}
+		// 승인 없이 바로 유효가 되는 항목이 사람만 바꾸는 항목의 자리를 차지하면, 그 뒤의 정식 제안이 막힌다. retire_item과 같은
+		// 두 조건을 본다.
+		if (!kind.needsApproval() && (old.approvedBy() != null || needsApproval(project, old.kind()))) {
+			throw new Rejection("사람이 승인하는 항목(#" + replaces + ")은 승인 없이 들어가는 종류(" + kind.label() + ")로 대신하지 못한다.",
+					"바꾸자는 제안이면 kind에 사람이 승인하는 종류(예: rule)를 적어 다시 부르고, 따로 알릴 사실이면 replaces를 비운다.");
+		}
 		this.items.validReplacing(project, replaces).ifPresent(existing -> {
 			throw alreadyReplaced(replaces, existing);
 		});
+	}
+
+	private boolean needsApproval(String project, String kindKey) {
+		return this.settings.kindEvenIfOff(project, kindKey)
+			.orElseThrow(() -> new IllegalStateException("항목의 종류가 프로젝트에 없다: " + kindKey))
+			.needsApproval();
 	}
 
 	private static Rejection alreadyReplaced(long replaces, long existing) {
