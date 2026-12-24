@@ -362,6 +362,7 @@ export async function refresh(env, resource, used, { fetchFn = fetch } = {}) {
     }
     let response;
     let body;
+    const signal = AbortSignal.timeout(REFRESH_MS);
     try {
       response = await fetchFn(`${current.origin}/oauth/token`, {
         method: 'POST',
@@ -373,9 +374,9 @@ export async function refresh(env, resource, used, { fetchFn = fetch } = {}) {
           resource,
         }).toString(),
         redirect: 'error',
-        signal: AbortSignal.timeout(REFRESH_MS),
+        signal,
       });
-      body = await response.json().catch(() => ({}));
+      body = await readJson(response, signal);
     } catch (error) {
       // 응답을 받지 못했다. 서버가 처리했는지 모르니 항목은 지우지 않고 뒤의 호출에서 다시 갱신한다.
       noteFailure(dir, current.origin, error);
@@ -407,6 +408,43 @@ export async function refresh(env, resource, used, { fetchFn = fetch } = {}) {
     save(env, resource, entry);
     return { entry };
   });
+}
+
+/**
+ * 답의 본문을 JSON으로 읽는다. JSON이 아니면 빈 객체다. signal의 제한 안에 다 오지 않으면 그 오류를 던진다.
+ * fetch에 준 signal만으로는 모자란다. 머리가 온 뒤 가비지 수집이 돌면 Node의 fetch(undici)가 제한을 놓쳐서,
+ * 본문을 조금씩 끝없이 보내는 서버에서 훅이 끝나지 않는다. 그래서 본문을 읽는 쪽에서도 제한을 본다.
+ */
+export async function readJson(response, signal) {
+  try {
+    const reader = response.body?.getReader();
+    return reader ? JSON.parse(await readText(reader, signal)) : await response.json();
+  } catch (error) {
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+      throw error;
+    }
+    return {};
+  }
+}
+
+async function readText(reader, signal) {
+  const stop = () => reader.cancel().catch(() => {}); // 연결도 닫힌다. 열려 있으면 프로세스가 끝나지 않는다.
+  signal.addEventListener('abort', stop, { once: true });
+  const decoder = new TextDecoder();
+  let text = '';
+  try {
+    for (;;) {
+      signal.throwIfAborted();
+      const { done, value } = await reader.read();
+      if (done) {
+        signal.throwIfAborted(); // stop이 끊은 것이면 다 읽은 것이 아니다.
+        return text + decoder.decode();
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    signal.removeEventListener('abort', stop);
+  }
 }
 
 /** 토큰을 끊는다(RFC 7009). 실패해도 넘어간다. 주소는 origin에서 만든다. */

@@ -47,7 +47,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { credentialsDir, find, fresh, LOOPBACK, moved, movedMessage, refresh, target, unsafeOrigin } from './credentials.mjs';
+import { credentialsDir, find, fresh, LOOPBACK, moved, movedMessage, readJson, refresh, target, unsafeOrigin } from './credentials.mjs';
 import { noteAnswer, noteFailure, sinceOutage, SKIP_MS } from './outage.mjs';
 
 const TIMEOUT_MS = 3000;
@@ -282,7 +282,7 @@ async function ask(url, token, body, fetchFn, signal) {
     redirect: 'error',
     signal,
   });
-  const answer = await response.json().catch(() => ({}));
+  const answer = await readJson(response, signal);
   return { ok: response.ok, status: response.status, answer };
 }
 
@@ -317,8 +317,10 @@ function verdict({ ok, status, answer: raw }) {
     if (Number.isSafeInteger(id) && Number.isFinite(left) && left < ENDING_MS) {
       return { [ENDING]: { id, minutes: Math.max(0, Math.ceil(left / 60_000)) } };
     }
+    return null;
   }
-  return null;
+  // 200이지만 아는 답이 아니다(프록시의 점검 화면, 끊긴 본문). 조용히 통과시키면 내 표시 안인 것과 구별되지 않는다.
+  return warn('Garlic 서버의 답을 읽지 못해 작업 중 표시를 확인하지 못했다.');
 }
 
 const TAKEN = '이 파일은 다른 사람의 작업 중 표시 안에 있다. 이 파일을 고치지 않고 사람에게 알린다.';

@@ -9,6 +9,8 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import v8 from 'node:v8';
+import vm from 'node:vm';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
 
 import { decide, SERVER_SAID } from './claim-check.mjs';
@@ -727,6 +729,37 @@ test('바로 끝나는 실패는 기억하지 않고 수정마다 다시 묻는�
   await decide(edit(), env, refused);
   await decide(edit(), env, refused);
   assert.equal(calls, 2);
+});
+
+test('본문이 조금씩 끝없이 와도 제한 시간에 끊는다', { timeout: 10_000 }, async () => {
+  // 가비지 수집이 돈 뒤에는 fetch에 준 제한이 본문에 듣지 않는다. 그 때를 일부러 만든다.
+  v8.setFlagsFromString('--expose-gc');
+  const gc = vm.runInNewContext('gc');
+  const timers = new Set();
+  const server = http.createServer((request, response) => {
+    response.writeHead(200, { 'Content-Type': 'application/json' });
+    const timer = setInterval(() => response.write(' '), 50);
+    timers.add(timer);
+    response.on('close', () => timers.delete(timer) && clearInterval(timer));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  writeMcp(origin);
+  save(env, `${origin}/p/game/mcp`, { ...garlic.seed(), origin });
+  const collecting = setInterval(gc, 100);
+  try {
+    const output = await decide(edit(), env, fetch);
+    assert.match(output.systemMessage, /작업 중 표시를 확인하지 못했다\(3초 안에 답이 없다\)/);
+    assert.match((await decide(edit(), env, fetch)).systemMessage, /이번에는 묻지 않았고/);
+    // 연결도 닫혀야 훅 프로세스가 끝난다.
+    while (timers.size > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  } finally {
+    clearInterval(collecting);
+    server.closeAllConnections?.();
+    server.close();
+  }
 });
 
 test('로그인과 갱신 모두 받은 범위가 정확히 claims일 때만 저장한다', async () => {

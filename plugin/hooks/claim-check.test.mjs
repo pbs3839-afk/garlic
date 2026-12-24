@@ -311,6 +311,38 @@ test('서버에 닿지 않거나 서버가 거절하면 통과시키고 경고�
   assert.match(output.systemMessage, /Garlic 서버가 작업 중 표시 확인을 받지 않았다\(토큰이 틀렸다\.\)/);
 });
 
+test('200이어도 답을 읽지 못하면 통과시키고 확인하지 못했다고 경고한다', async () => {
+  const file = edit(path.join(repo, 'src', 'server', 'auth.ts'));
+  const html = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => {
+      throw new SyntaxError('Unexpected token <');
+    },
+  });
+  for (const fetchFn of [html, server(200, {}).fetchFn, server(200, null).fetchFn, server(200, { result: 'later' }).fetchFn]) {
+    const output = await decide(file, ENV, fetchFn);
+    assert.match(output.systemMessage, /Garlic 서버의 답을 읽지 못해 작업 중 표시를 확인하지 못했다/);
+    assert.equal(output.hookSpecificOutput.permissionDecision, undefined);
+  }
+
+  // 머리만 오고 본문이 제한 안에 오지 않는다. 다른 시험과 홈 폴더를 나눠 쓰지 않는다.
+  const stalled = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => {
+      throw Object.assign(new Error('끊겼다'), { name: 'TimeoutError' });
+    },
+  });
+  const own = fs.mkdtempSync(path.join(os.tmpdir(), 'garlic-hook-home-'));
+  try {
+    const output = await decide(file, { ...ENV, HOME: own }, stalled);
+    assert.match(output.systemMessage, /작업 중 표시를 확인하지 못했다\(3초 안에 답이 없다\)/);
+  } finally {
+    fs.rmSync(own, { recursive: true, force: true });
+  }
+});
+
 test('토큰도 로그인 자격도 없으면 서버를 부르지 않고 로그인하라고 경고한다', async () => {
   const { calls, fetchFn } = server(200, { result: 'free' });
 
