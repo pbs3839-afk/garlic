@@ -186,7 +186,7 @@ export function ProjectLayout({ projectKey, tab, children }: ProjectLayoutProps)
         >
           {(close) => (
             <ul>
-              {NAV.filter((x) => x.group === 'setup').map((x) => (
+              {NAV.filter((x) => !TABBAR.includes(x.tab)).map((x) => (
                 <li key={x.tab}>
                   <Link to={projectPath(projectKey, x.tab)} onClick={close} aria-current={tab === x.tab ? 'page' : undefined}>
                     <span className="row-icon">

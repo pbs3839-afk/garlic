@@ -34,6 +34,13 @@ export function Knowledge({ project }: { project: ProjectDetail }) {
   const [role, setRole] = useState('');
   const [q, setQ] = useState(urlQ);
   const [typed, setTyped] = useState(urlQ);
+  // 주소가 바뀐 때만 그리는 중에 맞춘다. 효과로 맞추면 첫 그리기 뒤에도 돌아 그 사이에 친 글자를 되돌린다.
+  const [syncedQ, setSyncedQ] = useState(urlQ);
+  if (urlQ !== syncedQ) {
+    setSyncedQ(urlQ);
+    setQ(urlQ);
+    setTyped(urlQ);
+  }
   const [selected, setSelected] = useState<number | null>(null);
   const [detail, setDetail] = useState<ItemDetail | null>(null);
   const [detailError, setDetailError] = useState('');
@@ -68,11 +75,6 @@ export function Knowledge({ project }: { project: ProjectDetail }) {
       live = false;
     };
   }, [api, project.key, list.items]);
-
-  useEffect(() => {
-    setQ(urlQ);
-    setTyped(urlQ);
-  }, [urlQ]);
 
   useEffect(() => {
     if (!list.loading) setSelected(list.items?.[0]?.id ?? null);

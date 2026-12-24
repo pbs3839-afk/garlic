@@ -26,7 +26,7 @@ From the Garlic repo root:
 - Isolation: one active verify run via `/tmp/garlic-verify-active`. Launch refuses if the chosen port returns any HTTP status. A failed launch stops the Vite it started and clears that active run. Do **not** attach to a Vite/dev server you did not start with `control-garlic launch`.
 - Teardown: `./.cursor/skills/verify-garlic/bin/control-garlic cleanup` (kills only the recorded pid).
 
-Optional live stack (not covered by `control-garlic`; only when a proof explicitly needs real sessions): dedicated MySQL container on a non-shared port, `GARLIC_FAKE_LOGIN=true`, `GARLIC_PUBLIC_URL` matching the browser origin, jar on a free port, then `GARLIC_SERVER=… npm run dev`. Never reuse the developer's everyday MySQL on `:3306`.
+Optional live stack (not covered by `control-garlic`; only when a proof explicitly needs real sessions): dedicated MySQL container on a non-shared port, `GARLIC_FAKE_LOGIN=true`, `GARLIC_PUBLIC_URL` matching the browser origin, jar on a free port, then `GARLIC_DEV_SERVER=… npm run dev`. Never reuse the developer's everyday MySQL on `:3306`.
 
 ## Doctor
 

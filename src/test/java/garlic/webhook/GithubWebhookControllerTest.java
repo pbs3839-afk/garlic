@@ -7,12 +7,16 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
 
 import javax.sql.DataSource;
 
+import garlic.McpTestClient;
 import garlic.TestDb;
 import garlic.TestItems;
 import garlic.claim.repository.ClaimRepository;
+import garlic.project.dto.ProjectPathsDto;
 import garlic.project.repository.ProjectRepository;
 import garlic.task.repository.TaskRepository;
 import garlic.webhook.service.GithubSignature;
@@ -26,7 +30,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
+@SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT, properties = "garlic.tokens=kim:test-token-kim:game|demo")
 class GithubWebhookControllerTest {
 
 	@DynamicPropertySource
@@ -95,6 +99,45 @@ class GithubWebhookControllerTest {
 
 		assertThat(event("game", "closed", true, 73)).isEqualTo(204);
 		assertThat(status(split)).isEqualTo("done");
+	}
+
+	@Test
+	void 머지된_뒤에_PR을_적어도_맡은_일이_끝난다() throws Exception {
+		TestItems.twoProjects(this.jdbc, this.dataSource);
+		person("kim");
+		this.projects.setWebhookSecret("game", SECRET, "test", System.currentTimeMillis());
+		assertThat(event("game", "closed", true, 91)).isEqualTo(204);
+		assertThat(event("game", "closed", false, 92)).isEqualTo(204);
+
+		long late = taken("머지 뒤에 적은 일");
+		assertThat(logWork(late, "#91")).contains("이미 머지돼서 할 일을 끝냈다").doesNotContain("끝내기를 눌러");
+		assertThat(this.jdbc.queryForMap("SELECT status, closed_by FROM tasks WHERE id = ?", late))
+			.containsEntry("status", "done").containsEntry("closed_by", "머지");
+
+		long open = taken("아직 머지되지 않은 일");
+		assertThat(logWork(open, "https://github.com/team/game/pull/92")).contains("끝내기를 눌러");
+		assertThat(logWork(open, "PR 91, 92")).as("하나만 머지됐다").contains("끝내기를 눌러");
+		assertThat(logWork(open, "https://github.com/team/other/pull/91")).as("다른 저장소").contains("끝내기를 눌러");
+		assertThat(status(open)).isEqualTo("taken");
+
+		// 저장소가 여럿이면 번호만으로는 어느 저장소의 PR인지 모른다
+		this.projects.setPaths("game", new ProjectPathsDto(List.of("team/game", "team/other"), List.of()), "test",
+				System.currentTimeMillis());
+		try {
+			assertThat(logWork(open, "91")).contains("끝내기를 눌러");
+			assertThat(logWork(open, "https://github.com/Team/Game/pull/91")).contains("할 일을 끝냈다");
+		}
+		finally {
+			this.projects.setPaths("game", ProjectPathsDto.EMPTY, "test", System.currentTimeMillis());
+		}
+	}
+
+	private String logWork(long task, String pr) throws Exception {
+		McpTestClient mcp = new McpTestClient(this.port);
+		McpTestClient.ToolResult result = mcp.callTool("game", "test-token-kim", mcp.openSession("game", "test-token-kim"), "log_work",
+				Map.of("agent_role", "backend", "summary", "기록", "changed", "바꾼 것", "task_id", task, "pr", pr));
+		assertThat(result.isError()).as(result.text()).isFalse();
+		return result.text();
 	}
 
 	private int event(String project, String action, boolean merged, long number) throws Exception {

@@ -4,7 +4,7 @@
 
 끝내기 전에 `.github/workflows/test.yml`의 잡과 같은 시험을 돌리고, 돌린 명령과 결과를 남긴다. 확인하지 못한 것은 확인하지 못했다고 적는다. 플러그인 스킬을 바꿨고 Claude CLI가 있으면 `claude plugin validate ./plugin`도 돌린다.
 
-배포와 데이터 삭제는 사람만 한다. 머지는 사람이 하거나, 사람이 그 PR을 짚어 맡겼을 때만 에이전트가 한다. 맡기지 않은 PR은 CI와 교차 리뷰가 통과해도 머지하지 않는다. `main`에는 직접 푸시하지 않는다. 머지와 `main` 푸시를 막는 훅은 Claude Code의 Bash 훅(`.claude/settings.json`)뿐이고, 맡긴 PR의 머지도 막는다. 막히면 돌아가지 않고 사람에게 알린다. 이 훅은 Cursor, Codex, Gemini CLI와 Claude 프로젝트의 클라우드 스레드에서는 돌지 않는다. 규칙은 같다. PR을 올린 뒤 `node .claude/skills/cross-review/review.mjs`를 돌린다. 사람이 머지하려면 다른 회사 리뷰어(Gemini, Codex, Grok) 가운데 하나가 성공해야 한다. Grok은 `grok`이 깔려 있고 `GARLIC_REVIEW_GROK=1`로 켠 컴퓨터에서만 돈다. Claude 리뷰는 그 조건에 세지 않는다. 다만 돌린 다른 회사 리뷰어가 모두 사용량 한도로만 실패했으면 Claude 리뷰를 센다(한도 예외, 리뷰 댓글에 적힌다). Grok의 한도 문장은 아직 몰라서, Grok이 돈 컴퓨터에서는 이 예외가 서지 않는다. 사람 머지는 GitHub 화면이라 이 훅을 타지 않는다.
+배포와 데이터 삭제는 사람만 한다. 머지는 사람이 하거나, 사람이 그 PR을 짚어 맡겼을 때만 에이전트가 한다. 맡기지 않은 PR은 CI와 교차 리뷰가 통과해도 머지하지 않는다. `main`에는 직접 푸시하지 않는다. 머지와 `main` 푸시를 막는 훅은 Claude Code의 셸 명령 훅(`.claude/settings.json`)뿐이고, 맡긴 PR의 머지도 막는다. 막히면 돌아가지 않고 사람에게 알린다. 이 훅은 Cursor, Codex, Gemini CLI와 Claude 프로젝트의 클라우드 스레드에서는 돌지 않는다. 규칙은 같다. PR을 올린 뒤 `node .claude/skills/cross-review/review.mjs`를 돌린다. 사람이 머지하려면 다른 회사 리뷰어(Gemini, Codex, Grok) 가운데 하나가 성공해야 한다. Grok은 `grok`이 깔려 있고 `GARLIC_REVIEW_GROK=1`로 켠 컴퓨터에서만 돈다. Claude 리뷰는 그 조건에 세지 않는다. 다만 돌린 다른 회사 리뷰어가 모두 사용량 한도로만 실패했으면 Claude 리뷰를 센다(한도 예외, 리뷰 댓글에 적힌다). Grok의 한도 문장은 아직 몰라서, Grok이 돈 컴퓨터에서는 이 예외가 서지 않는다. 사람 머지는 GitHub 화면이라 이 훅을 타지 않는다.
 
 PR 하나는 한 가지 일만 한다. API 하나 추가, 버튼 하나 연결, 버그 하나 수정 정도다. 제목에 "그리고"가 필요하면 PR을 둘로 나눈다. 사람이 10분 안에 읽고 시험 하나로 "됐다"를 확인할 수 있는 크기로 한다. Garlic 할 일 하나에 PR 하나를 잇고, 큰 일은 할 일부터 나눈다.
 

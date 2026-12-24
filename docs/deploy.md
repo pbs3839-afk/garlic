@@ -23,9 +23,9 @@ deploy/ship.sh
 3. 새로 들어가는 PR과 DB 변경 파일을 보여 준다. `y`를 눌러야 이어 간다.
 4. `origin/main`을 임시 폴더에 꺼내 화면과 서버를 빌드하고 묶는다. 내 작업 폴더와 브랜치는 건드리지 않는다. JDK 17 이상과 Node 22가 있어야 한다.
 5. 묶음을 서버로 보낸다.
-6. 서버에서 DB를 백업하고, 설정 파일(`compose.yaml`, `Dockerfile`, `.dockerignore`, `mysql-init.sh`, `db_accounts.sql`, `backup.sh`, `status.sh`, `restore.sh`, `env.example`)이 그대로인지 본다. 하나라도 바뀌었으면 아무것도 바꾸지 않고 멈춘다.
+6. 서버에서 DB를 백업하고, 설정 파일(`compose.yaml`, `Dockerfile`, `.dockerignore`, `mysql-init.sh`, `db_accounts.sql`, `backup.sh`, `status.sh`, `restore.sh`, `env.example`)이 그대로인지 본다. 하나라도 바뀌었으면 아무것도 바꾸지 않고 멈춘다. Nginx 설정이 바뀌었으면 임시 컨테이너에서 `nginx -t`로 확인하고, 통과하지 못하면 역시 멈춘다.
 7. 직전 판(실행 파일, `release.properties`, 화면, Nginx 설정)을 서버의 `~/garlic-prev`에 남기고 실행 파일을 바꿔 서버를 다시 띄운다. 3분 안에 `Started GarlicApplication`이 나오지 않으면 직전 실행 파일로 스스로 되돌리고 멈춘다.
-8. 화면(`web/`)을 맞추고, Nginx 설정이 바뀌었으면 맞춘 뒤 Nginx를 다시 띄운다.
+8. 화면(`web/`)을 맞추고, Nginx 설정이 바뀌었으면 맞춘 뒤 Nginx를 다시 띄운다. 끝으로 서버 안에서 Nginx를 거쳐 `/healthz`가 200인지 본다. 새 Nginx 설정으로 30초 안에 200이 나오지 않으면 Nginx 설정만 직전 것으로 되돌리고 실패로 끝난다.
 
 서버가 다시 뜨는 10~20초 동안 서버 주소는 502다. 화면만 바뀐 판도 같은 명령으로 올린다. 미리보기(`/preview/`)까지 바꾸려면 `deploy/ship.sh --preview`로 올린다.
 
@@ -37,7 +37,7 @@ deploy/ship.sh --rollback
 
 설정 파일이 바뀐 판과, 이 문서에 그 판만의 순서가 적힌 판(아래 "Caddy에서 Nginx로 바꾼 뒤 처음 올릴 때", "트리거를 권한으로 바꾼 뒤 처음 올릴 때", "로그 보관 기간을 넣은 뒤 처음 올릴 때" 같은 것)은 자동으로 올리지 않는다. 그 순서대로 사람이 올린다.
 
-서버 쪽 일은 `deploy/on-server.sh`가 한다. 시험은 `node --test deploy/on-server.test.mjs`이고 가짜 `docker`로 돈다. CI 판단 시험은 `node --test deploy/ci-gate.test.mjs`이고 가짜 `gh`로 돈다. 가동 확인과 하루 상태의 시험은 `node --test deploy/uptime.test.mjs deploy/status.test.mjs`다.
+서버 쪽 일은 `deploy/on-server.sh`가 한다. 시험은 `node --test deploy/on-server.test.mjs`이고 가짜 `docker`로 돈다. CI 판단 시험은 `node --test deploy/ci-gate.test.mjs`이고 가짜 `gh`로 돈다. 가동 확인과 하루 상태의 시험은 `node --test deploy/uptime.test.mjs deploy/status.test.mjs`다. 앞단 설정의 시험은 `node --test deploy/nginx.test.mjs`이고 Docker로 진짜 Nginx를 띄운다.
 
 ## 정한 것
 
@@ -86,7 +86,7 @@ DuckDNS에 로그인하면 계정 토큰이 나온다. 이 토큰으로 이름�
 | 파일 | 하는 일 |
 | --- | --- |
 | `compose.yaml` | 컨테이너 셋을 정한다. 밖에서 닿는 포트는 Nginx의 80과 443뿐이다 |
-| `nginx/` | 앞단 설정. `nginx.conf`와 `templates/`(서버 블록, 화면·서버 경로 나누기, 보안 헤더). HTTPS를 받아 화면 주소는 `web/`의 파일로, 나머지는 서버로 넘긴다. 공식 이미지(`nginx:1.29`)에 든 ACME 모듈(`ngx_http_acme_module`)로 Let's Encrypt 인증서를 받고 갱신한다. 80으로 온 요청은 443으로 넘긴다 |
+| `nginx/` | 앞단 설정. `nginx.conf`와 `templates/`(서버 블록, 화면·서버 경로 나누기, 보안 헤더). HTTPS를 받아 화면 주소는 `web/`의 파일로, 나머지는 서버로 넘긴다. 공식 이미지(`nginx:1.30`)에 든 ACME 모듈(`ngx_http_acme_module`)로 Let's Encrypt 인증서를 받고 갱신한다. 80으로 온 요청은 443으로 넘긴다 |
 | `Dockerfile`, `garlic.jar` | 서버. 실행 파일은 개발 컴퓨터에서 만들어 넣는다. 화면은 들어 있지 않다 |
 | `web/` | 화면(`npm --prefix web run build`의 결과). Nginx가 내보낸다. 화면만 바뀐 판도 `deploy/ship.sh`로 올린다 |
 | `mysql-init.sh`, `db_accounts.sql` | MySQL이 처음 뜰 때 데이터베이스와 계정 둘을 만든다 |
@@ -229,7 +229,7 @@ openssl rand -hex 24
 
 `GARLIC_CREATOR_EMAILS`는 2026-11-26부터 쓰지 않는다(결정 항목 #33). 2026-11-27에 `deploy/compose.yaml`과 `deploy/env.example`에서 지웠다.
 
-승인된 세팅의 GitHub 새 버전 확인은 토큰 없이 공개 저장소만 본다. 그래서 `compose.yaml`과 `env.example`에는 넣지 않았다. 토큰을 넣으려면 공개 저장소 읽기만 되는 토큰을 쓴다. 비공개 저장소를 읽는 토큰을 넣으면 누구나 자기 프로젝트의 세팅으로 그 저장소의 최신 태그를 볼 수 있다.
+`GARLIC_GITHUB_TOKEN`은 스킬 추천(`find_skills`, `recommend_setting`)이 GitHub를 읽을 때 쓴다. 비우면 스킬 추천은 거절되고, 승인된 세팅의 새 버전 확인은 토큰 없이 공개 저장소만 본다. 토큰을 넣으려면 공개 저장소 읽기만 되는 토큰을 쓴다. 비공개 저장소를 읽는 토큰을 넣으면 누구나 자기 프로젝트의 세팅으로 그 저장소의 최신 태그를 볼 수 있다.
 
 띄운다.
 
@@ -282,7 +282,7 @@ cron은 명령을 찾는 곳(PATH)이 `/usr/bin:/bin`뿐이다. `backup.sh`는 `
 
 백업이 실패하면 디스코드 채널에 글이 올라온다. `backup.sh`가 0이 아닌 값으로 끝날 때 `.env`의 `GARLIC_BACKUP_DISCORD_WEBHOOK`으로 "갈릭 백업이 실패했다(시각, 종료 코드)" 한 줄을 보낸다. 성공한 날은 보내지 않는다. 글에는 DB 내용을 넣지 않고, `@everyone` 같은 호출은 막아 둔다. 알리지 못해도 백업의 결과는 바뀌지 않고, 못 알린 이유가 `backups/backup.log`에 남는다.
 
-서버가 꺼졌거나 cron이 아예 돌지 않은 날은 `backup.sh`가 돌지 않아서 알림도 오지 않는다. 그런 날은 한 달에 한 번 백업 파일을 내려받을 때 `backups/`의 날짜로 알아챈다.
+cron 줄이 사라지는 등으로 `backup.sh`가 아예 돌지 않은 날은 이 알림이 오지 않는다. 대신 `backup.sh`가 끝까지 간 때를 `backups/last-success`에 남기고, 매일 오는 하루 상태(`status.sh`)가 26시간 넘게 새 백업이 없으면 "확인할 것이 있어요"로 알린다. 하루 상태 글까지 오지 않으면 서버나 cron이 멈춘 것이다.
 
 1. 주인이 알림을 받을 디스코드 채널의 설정에서 연동 > 웹후크 > 새 웹후크를 만들고 웹후크 URL을 복사한다.
 2. 그 주소를 서버 `.env`의 `GARLIC_BACKUP_DISCORD_WEBHOOK`에 넣는다. 주소를 아는 사람은 누구나 그 채널에 글을 올릴 수 있으니 `.env`에만 둔다. `https://discord.com/api/webhooks/`로 시작하지 않으면 알리지 않는다.
@@ -461,6 +461,19 @@ deploy/ship.sh
 
 4. 아래 "서버가 멈추면 알린다"의 1~5를 한다.
 
+## 백업을 거른 날을 알리게 한 뒤 처음 올릴 때
+
+2026-12-24에 `backup.sh`가 성공한 때를 남기고 `status.sh`가 그것을 보게 했다. 두 파일이 바뀌어서 `deploy/ship.sh`가 서버에서 한 번 멈춘다. 처음 한 번은 이렇게 올린다. 다른 파일이 같이 적혀 있으면 그 파일의 순서가 이 문서에 있는지 먼저 본다.
+
+1. 개발 컴퓨터에서 `deploy/ship.sh`를 돌린다. "설정 파일이 바뀌었다: backup.sh status.sh"로 멈춘다.
+2. 서버에 접속해 새 파일을 놓는다.
+
+```bash
+cp ~/garlic-new/garlic-deploy/backup.sh ~/garlic-new/garlic-deploy/status.sh ~/garlic-deploy/ && chmod +x ~/garlic-deploy/backup.sh ~/garlic-deploy/status.sh
+```
+
+3. 개발 컴퓨터에서 `deploy/ship.sh`를 다시 돌린다. 먼저 백업이 돌아 `backups/last-success`가 생긴다. 이 파일이 없으면 하루 상태가 "성공한 기록이 없어요"로 알린다.
+
 ## 서버가 멈추면 알린다
 
 2026-12-09에 정했다(노션 "AI로 서버 운영 돕기 (AIOps 설계)"의 1단계). 알림은 백업 실패 알림과 같은 디스코드 채널로 간다.
@@ -468,7 +481,7 @@ deploy/ship.sh
 | 무엇 | 언제 | 어디서 |
 | --- | --- | --- |
 | 서버가 답하지 않는다 / 다시 답한다 | 5분마다 보고, 바뀔 때만 | GitHub Actions(`.github/workflows/uptime.yml`, `deploy/uptime.mjs`) |
-| 하루 상태: 디스크, 남은 메모리, 컨테이너 셋의 상태와 다시 뜬 횟수, 지난 24시간의 서버 오류·경고 수 | 매일 한 번 | 서버의 cron(`status.sh`) |
+| 하루 상태: 디스크, 남은 메모리, 마지막 백업이 언제였는지, 컨테이너 셋의 상태와 다시 뜬 횟수, 지난 24시간의 서버 오류·경고 수 | 매일 한 번 | 서버의 cron(`status.sh`) |
 
 - 상태 주소 `/healthz`는 로그인 없이 열린다. 서버가 DB에 `SELECT 1`을 물어 답하면 200과 `{"status":"ok"}`, 아니면 503과 `{"status":"down"}`을 준다. DB에는 한 번에 하나만 묻는다. 답을 받은 뒤 5초 안에 다시 오거나 다른 요청이 묻는 중에 오면 DB에 묻지 않고 직전 답을 준다. DB가 닿지 않으면 묻는 요청 하나가 커넥션을 기다리는 동안(기본 30초) 다른 요청은 직전 답을 받는다. 판 번호나 오류 내용은 주지 않는다.
 - 가동 확인은 30초 간격으로 두 번 불러 둘 다 200이 아니면 멈췄다고 본다. 실행 결과는 마지막으로 알린 상태다. 멈췄다고 알렸으면 그 실행의 `health` 스텝이 실패로 끝나고, 다음 실행은 직전 실행의 결과로 상태가 바뀌었는지 안다. 그래서 멈춰 있는 동안 글은 한 번만 온다. 디스코드에 보내다 실패하면 직전 상태를 그대로 남겨 다음 실행이 다시 보낸다. 직전 실행 목록을 읽지 못한 실행은 멈췄을 때만 알린다. 저장소가 공개라 실행 기록은 누구나 본다. 기록에는 응답 코드만 찍는다.
@@ -476,7 +489,7 @@ deploy/ship.sh
 - 예약 실행은 `GARLIC_UPTIME`이 꺼져 있어도 5분마다 시작해 바로 건너뛰고, 그때마다 main 커밋에 검사 기록을 남긴다. 그래서 `deploy/ship.sh`는 커밋의 검사 목록을 읽지 않고, `test` 워크플로의 이 커밋 실행을 찾아 그 잡(`hooks`, `server`, `web`)을 읽는다. 검사 목록은 쌓인 기록 때문에 잘리고, 1000개를 넘으면 오래된 `test` 검사가 빠진다.
 - 스크립트가 예상하지 못한 예외로 죽으면 실행을 실패로 두지 않고 실행 화면에 오류 표시만 남긴다. 실패는 "멈췄다고 알렸다"는 뜻이라서다.
 - GitHub의 예약 실행은 몇 분씩 늦을 수 있고, 공개 저장소에 60일 동안 활동이 없으면 예약이 꺼진다. 꺼지면 Actions 화면에서 다시 켠다.
-- 하루 상태에는 오류의 수만 넣고 내용은 넣지 않는다. 오류에는 사용자가 보낸 값이 섞일 수 있다(개인정보처리방침의 "서버 로그"). 디스크 80% 이상, 남은 메모리 150MB 미만, 멈춘 컨테이너, 오류 1건 이상 가운데 하나라도 있으면 첫 줄이 "확인할 것이 있어요"가 된다.
+- 하루 상태에는 오류의 수만 넣고 내용은 넣지 않는다. 오류에는 사용자가 보낸 값이 섞일 수 있다(개인정보처리방침의 "서버 로그"). 디스크 80% 이상, 남은 메모리 150MB 미만, 26시간 넘게 없는 백업, 멈춘 컨테이너, 오류 1건 이상 가운데 하나라도 있으면 첫 줄이 "확인할 것이 있어요"가 된다.
 - 오류·경고 수는 지금 컨테이너의 로그만 센다. 배포로 서버 컨테이너를 다시 만든 날은 그 전 로그가 빠져서 적게 나온다. 로그를 읽지 못하면 "서버 로그를 읽지 못했어요"로 적는다.
 - 서버가 통째로 멈춘 날은 하루 상태가 오지 않는다. 그건 가동 확인이 알린다.
 
@@ -496,6 +509,27 @@ deploy/ship.sh
 ```bash
 cd ~/garlic-deploy && env -i HOME="$HOME" PATH=/usr/bin:/bin ./status.sh
 ```
+
+## Nginx를 1.30으로 올린 뒤 처음 올릴 때
+
+2026-12-24에 앞단 이미지를 `nginx:1.29`에서 `nginx:1.30`으로 바꿨다. 1.29는 끝난 가지라 HTTP/2 메모리 오류(CVE-2026-123007, CVE-2026-123633)가 고쳐지지 않는다. 고친 판은 1.30.7부터다. `compose.yaml`이 바뀌어서 `deploy/ship.sh`가 서버에서 한 번 멈춘다. 처음 한 번은 이렇게 올린다.
+
+1. 개발 컴퓨터에서 `deploy/ship.sh`를 돌린다. 서버에서 "설정 파일이 바뀌었다"로 멈춘다. `compose.yaml` 말고 다른 파일도 적혀 있으면 그 파일의 순서가 이 문서에 있는지 먼저 본다.
+2. 서버에 접속해 새 `compose.yaml`을 놓고 Nginx만 새 이미지로 다시 띄운다. 그동안 몇 초 접속이 끊긴다.
+
+```bash
+cd ~/garlic-deploy
+cp compose.yaml compose.yaml.prev-nginx129
+cp ~/garlic-new/garlic-deploy/compose.yaml .
+docker compose pull nginx
+docker compose up -d --no-deps nginx
+docker compose exec nginx nginx -v
+```
+
+3. 마지막 줄이 `nginx/1.30.7`보다 낮지 않은지 보고, 밖에서 `https://서버주소/healthz`가 200인지 본다. 안 되면 `cp compose.yaml.prev-nginx129 compose.yaml`로 되돌리고 `docker compose up -d --no-deps nginx`를 돌린다. 인증서는 `nginx-cache` 볼륨에 있어 다시 받지 않는다.
+4. 개발 컴퓨터에서 `deploy/ship.sh`를 다시 돌려 나머지를 올린다.
+
+이 판을 바로 올리지 못하면 서버의 `nginx/templates/garlic.conf.template`에서 `http2 on;`을 `http2 off;`로 바꾸고 `docker compose up -d --force-recreate --no-deps nginx`를 돌린다. 두 오류는 HTTP/2를 끄면 닿지 않는다.
 
 ## 모니터링을 넣은 뒤 처음 올릴 때
 
@@ -531,6 +565,24 @@ deploy/ship.sh
 
 4. 아래 "서버 지표와 그래프"의 "켜는 순서"를 한다. `status.sh`를 이번에 처음 놓은 서버라면 위 "서버가 멈추면 알린다"의 1~5도 한다.
 
+## GitHub 토큰과 하루 한도를 넣은 뒤 처음 올릴 때
+
+2026-12-24에 `compose.yaml`이 `GARLIC_GITHUB_TOKEN`과 하루 한도(`GARLIC_ITEMS_PER_DAY` 등)를 서버에 넘기게 했다. `compose.yaml`과 `env.example`이 바뀌어서 `deploy/ship.sh`가 서버에서 한 번 멈춘다. 처음 한 번은 이렇게 올린다. 다른 파일이 같이 적혀 있으면 그 파일의 순서가 이 문서에 있는지 먼저 본다.
+
+1. 개발 컴퓨터에서 `deploy/ship.sh`를 돌린다. "설정 파일이 바뀌었다: compose.yaml env.example"로 멈춘다.
+2. 서버에 접속해 새 파일을 놓는다. 스킬 추천을 쓰려면 `.env`에 `GARLIC_GITHUB_TOKEN=`과 토큰을 한 줄로 더한다. 한도는 바꿀 때만 넣는다.
+
+```bash
+cd ~/garlic-deploy
+cp compose.yaml compose.yaml.prev-env
+cp ~/garlic-new/garlic-deploy/compose.yaml ~/garlic-new/garlic-deploy/env.example .
+docker compose config -q
+```
+
+3. 개발 컴퓨터에서 `deploy/ship.sh`를 다시 돌린다. 서버가 새 `compose.yaml`로 다시 뜬다.
+
+나중에 `.env`의 값만 바꿨으면 서버에서 `docker compose up -d garlic`을 돌린다.
+
 ## 서버 지표와 그래프
 
 2026-12-09에 사람이 정했다. AIOps 설계의 "서버 안에 Prometheus, Grafana를 올리지 않는다"를 바꿔, 지표 주소를 열고 모니터링 구성을 저장소에 넣되 평소에는 꺼 둔다. 남는 메모리가 1GB쯤이라서다.
@@ -548,12 +600,12 @@ deploy/ship.sh
 - Grafana는 서버 컴퓨터 안(`127.0.0.1:3000`)에서만 열린다. 보안 그룹을 열지 않는다. 내 컴퓨터에서는 SSH 터널로 본다.
 - 서버가 통째로 멈춘 것은 같은 컴퓨터의 Prometheus가 알릴 수 없다. 그건 지금처럼 GitHub Actions의 가동 확인이 알린다(위 "서버가 멈추면 알린다").
 
-알림 규칙은 `deploy/monitoring/rules.yml`에 있다. 같은 알림은 12시간마다 한 번만 다시 오고, 풀리면 "풀림"이 온다.
+알림 규칙은 `deploy/monitoring/rules.yml`에 있다. 시험은 `deploy/rules.test.yml`이고 CI가 `promtool`로 돌린다. 같은 알림은 12시간마다 한 번만 다시 오고, 풀리면 "풀림"이 온다.
 
 | 알림 | 조건 |
 | --- | --- |
 | 서버 지표가 들어오지 않아요 | 3분 넘게 서버의 지표를 읽지 못함. 배포로 다시 뜨는 20초쯤은 알리지 않는다 |
-| 서버 오류(5xx)가 늘었어요 | 10분 동안 5xx 응답 5번 이상 |
+| 서버 오류(5xx)가 늘었어요 | 10분 동안 5xx 응답 5번 이상. 서버가 뜬 뒤 처음 난 오류도 센다 |
 | 응답이 느려졌어요 | MCP 연결을 뺀 요청 가운데 3초 넘게 걸린 것이 10분 넘게 10% 초과. MCP의 오래 열린 연결(GET)은 원래 길어서 뺀다 |
 | DB 연결을 기다리는 요청이 있어요 | 5분 넘게 연결 풀에 기다리는 요청이 있음 |
 | 서버 메모리가 거의 찼어요 | 힙이 10분 넘게 90% 초과 |
@@ -654,7 +706,7 @@ curl -sS -H "Authorization: Bearer $GARLIC_TOKEN" https://garlics.duckdns.org/p/
 
 `./backup.sh`는 DB를 `backups/garlic-시각.sql.gz`로 내보낸다. 끝까지 내보냈는지 확인한 뒤에 이름을 붙인다. `.env`에 버킷 이름이 있으면 그 버킷의 `garlic/` 아래에 올린다. 서버에는 사흘치만 남기고, S3의 14일 보관은 버킷의 수명 주기 규칙이 한다. DB에는 토큰의 해시만 있다.
 
-한 달에 한 번, 그리고 2027-03-04 전에 가장 최근 파일을 AWS 밖으로 내려받는다. AWS 계정이 끝나면 S3도 같이 끝난다. 내려받는 것은 사람이 AWS 화면에서 한다. 백업이 실패하면 디스코드 채널에 글이 올라온다(위 7번). 서버가 꺼져 백업이 돌지 않은 날은 알림이 없으니, 그때 `backups/backup.log`의 날짜도 본다.
+한 달에 한 번, 그리고 2027-03-04 전에 가장 최근 파일을 AWS 밖으로 내려받는다. AWS 계정이 끝나면 S3도 같이 끝난다. 내려받는 것은 사람이 AWS 화면에서 한다. 백업이 실패하면 디스코드 채널에 글이 올라온다(위 7번). 백업이 하루를 거르면 하루 상태가 알린다. 그때 `backups/backup.log`의 날짜도 본다.
 
 되살릴 때는 파일과 확인 표시를 같이 적는다. 지금 DB의 내용이 모두 지워지니 먼저 `./backup.sh`로 지금 것을 내보낸다.
 
@@ -669,6 +721,22 @@ curl -sS -H "Authorization: Bearer $GARLIC_TOKEN" https://garlics.duckdns.org/p/
 - 같은 서버: 프로젝트를 만들고 `./backup.sh`로 내보낸 뒤 프로젝트를 하나 더 만들고 `./restore.sh`를 돌렸다. 1초 만에 끝났고, 표마다의 줄 수, 프로젝트 목록, 초대, 이력, Flyway 기록이 내보낸 때와 같았다. 서버가 다시 떠 Flyway 확인을 통과했고, 되살린 뒤 서버 명령으로 새 프로젝트를 만들었다.
 - 다른 서버: 빈 볼륨으로 다른 비밀번호를 넣고 띄운 뒤 같은 파일을 되살렸다. 데이터가 같았고 서버가 떴다. 서버 계정(`garlic_app`)은 표를 읽고, DELETE는 여전히 거절됐다.
 - 해 보지 않은 것: 진짜 EC2 서버, S3에서 내려받은 파일, 화면으로 로그인해 보는 것.
+
+## 닫은 프로젝트 지우기
+
+닫은 지 30일이 지난 프로젝트는 서버를 맡은 사람이 지운다(결정 #35, `docs/leaving.md`). 저절로 지워지지 않고 알림도 없으니 한 달에 한 번 백업을 내려받을 때 같이 본다. 서버 배포 폴더에서 돌린다. 아래는 지울 수 있는 프로젝트와 표마다의 줄 수를 보여 주기만 한다.
+
+```bash
+docker compose run --rm garlic owner --purge-closed
+```
+
+지울 때는 키를 두 번 적는다. 한 번에 하나만 지운다. 되돌릴 수 없으니 먼저 `./backup.sh`를 돌린다.
+
+```bash
+docker compose run --rm garlic owner --purge-closed --project game --confirm game
+```
+
+열려 있는 프로젝트와 30일이 지나지 않은 프로젝트는 거절한다. 중간에 실패하면 아무것도 지우지 않는다. 서버 계정(`garlic_app`)에는 DELETE가 없어서, 이 명령만 `compose.yaml`이 넘기는 `garlic_migrate`로 붙는다. 권한을 더 줄 것은 없다. 서버를 멈추지 않아도 된다. 지운 내용은 백업 파일에 14일까지 남는다.
 
 ## 자체 도메인으로 옮기기 (할 일 #52)
 
@@ -713,6 +781,13 @@ Compose로 띄우면 `.env`의 여섯 개를 넣는다. 나머지는 `compose.ya
 | `GARLIC_CLIENT_IP_HEADER` | 앞단의 서버가 보낸 곳을 적어 주는 헤더의 이름 | 직접 연결한 주소로 센다 | `X-Forwarded-For` |
 | `GARLIC_LIMIT_MAX_FAILURES` | 같은 곳에서 토큰을 몇 번 틀리면 막을지. 0이면 끈다 | 30 | `.env`에 넣으면 그 값. 없으면 30 |
 | `GARLIC_REQUESTS_PER_MINUTE` | 에이전트 토큰 하나가 1분에 보낼 수 있는 요청 수. 넘으면 429. 0이면 끈다 | 300 | `.env`에 넣으면 그 값. 없으면 300 |
+| `GARLIC_SIGNUPS_PER_DAY` | 최근 24시간에 새로 만들 수 있는 수: 서버 전체의 새 가입. 0이면 끈다 | 300 | `.env`에 넣으면 그 값. 없으면 300 |
+| `GARLIC_PROJECTS_PER_DAY` | 최근 24시간에 새로 만들 수 있는 수: 한 사람이 만드는 프로젝트. 0이면 끈다 | 5 | `.env`에 넣으면 그 값. 없으면 5 |
+| `GARLIC_ITEMS_PER_DAY` | 최근 24시간에 새로 만들 수 있는 수: 한 프로젝트의 항목. 0이면 끈다 | 300 | `.env`에 넣으면 그 값. 없으면 300 |
+| `GARLIC_LOGS_PER_DAY` | 최근 24시간에 새로 만들 수 있는 수: 한 프로젝트의 작업 기록. 0이면 끈다 | 500 | `.env`에 넣으면 그 값. 없으면 500 |
+| `GARLIC_TASKS_PER_DAY` | 최근 24시간에 새로 만들 수 있는 수: 한 프로젝트의 할 일. 0이면 끈다 | 300 | `.env`에 넣으면 그 값. 없으면 300 |
+| `GARLIC_CLAIMS_PER_DAY` | 최근 24시간에 새로 만들 수 있는 수: 한 프로젝트의 작업 중 표시. 0이면 끈다 | 500 | `.env`에 넣으면 그 값. 없으면 500 |
+| `GARLIC_GITHUB_TOKEN` | 스킬 추천이 GitHub를 읽는 토큰. 공개 저장소 읽기만 되는 것 | 스킬 추천을 거절한다 | `.env`의 값 |
 | `GARLIC_LIMIT_WINDOW` | 그 횟수를 세는 시간 | 15m | 기본값 |
 | `GARLIC_LIMIT_BLOCK` | 막아 두는 시간 | 15m | 기본값 |
 

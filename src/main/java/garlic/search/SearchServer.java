@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
+import garlic.common.HttpCalls;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -130,11 +131,10 @@ public class SearchServer {
 		body.put("documents", sent);
 		try {
 			HttpRequest request = HttpRequest.newBuilder(this.rank)
-				.timeout(this.timeout)
 				.header("Content-Type", "application/json")
 				.POST(HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(body), StandardCharsets.UTF_8))
 				.build();
-			HttpResponse<String> response = this.http.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+			HttpResponse<String> response = HttpCalls.send(this.http, request, this.timeout);
 			if (response.statusCode() != 200) {
 				return down("응답 코드 " + response.statusCode());
 			}

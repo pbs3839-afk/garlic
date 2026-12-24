@@ -115,6 +115,11 @@ export function projectPath(key: string, tab: ProjectTab = 'home'): string {
   return tab === 'home' ? base : `${base}/${tab}`;
 }
 
+/** 승인 화면에서 그 제안 하나를 바로 여는 주소. */
+export function reviewPath(key: string, itemId: number): string {
+  return `${projectPath(key, 'review')}?item=${itemId}`;
+}
+
 export function landingFor(account: Account, next: string | null): string {
   if (next) return next;
   const open = account.projects.filter((p) => !p.closed);
@@ -176,6 +181,16 @@ export function useRoute(): Route {
 export function useSearchParam(name: string): string | null {
   useLocation();
   return new URLSearchParams(window.location.search).get(name);
+}
+
+/** 지금 주소의 검색 값 하나만 바꾼다. null이면 뺀다. 방문 기록을 늘리지 않고 화면도 위로 올리지 않는다. */
+export function replaceSearchParam(name: string, value: string | null) {
+  const query = new URLSearchParams(window.location.search);
+  if (value === null) query.delete(name);
+  else query.set(name, value);
+  const search = query.toString();
+  window.history.replaceState(null, '', window.location.pathname + (search ? `?${search}` : ''));
+  notify();
 }
 
 interface LinkProps extends AnchorHTMLAttributes<HTMLAnchorElement> {

@@ -40,7 +40,8 @@ case "$webhook" in
 esac
 
 # 실패하고 끝나면 디스코드 채널에 알린다. 성공한 날은 알리지 않는다.
-# 서버가 꺼졌거나 cron이 아예 돌지 않은 날은 이 스크립트가 돌지 않으니 알림도 없다.
+# 서버가 꺼졌거나 cron이 아예 돌지 않은 날은 이 스크립트가 돌지 않으니 여기서는 알리지 못한다. 끝까지 간 때를
+# backups/last-success 에 남겨서, 하루 상태(status.sh)가 26시간 넘게 새 백업이 없으면 알린다.
 # 글에는 종료 코드와 시각만 넣고 DB 내용은 넣지 않는다. 알리지 못해도 백업의 결과는 바꾸지 않는다.
 report() {
 	local code=$?
@@ -86,6 +87,7 @@ echo "내보냈다: $file ($(wc -c < "$file" | tr -d ' ')바이트)"
 find backups -name 'garlic-*.sql.gz' -mtime +3 -delete
 
 if [ -z "$bucket" ]; then
+	date +%s > backups/last-success
 	echo "GARLIC_BACKUP_BUCKET 이 없어서 S3에는 올리지 않았다."
 	exit 0
 fi
@@ -98,4 +100,5 @@ if ! aws s3 cp "$file" "s3://$bucket/garlic/$(basename "$file")" --only-show-err
 	echo "S3에 올리지 못했다. 파일은 서버의 $file 에만 있다. 버킷 이름과 서버에 붙인 역할의 권한(s3:PutObject)을 확인한다." >&2
 	exit 1
 fi
+date +%s > backups/last-success
 echo "S3에 올렸다: s3://$bucket/garlic/$(basename "$file")"
