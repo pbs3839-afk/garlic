@@ -1,6 +1,7 @@
 package garlic.login.repository;
 
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.Optional;
 
 import jakarta.persistence.EntityManager;
@@ -46,7 +47,9 @@ public class UserRepository {
 
 	@Transactional
 	public void lock(long id) {
-		this.users.lock(id).orElseThrow();
+		if (this.users.lock(id).isEmpty()) {
+			throw new NoSuchElementException("No value present");
+		}
 	}
 
 	@Transactional
