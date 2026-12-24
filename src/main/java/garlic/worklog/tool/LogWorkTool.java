@@ -8,6 +8,7 @@ import garlic.claim.dto.ClaimDto;
 import garlic.claim.repository.ClaimRepository;
 import garlic.claim.service.ClaimRules;
 import garlic.common.DailyLimits;
+import garlic.common.HiddenLetters;
 import garlic.common.Inputs;
 import garlic.common.Rejection;
 import garlic.common.Replies;
@@ -15,6 +16,7 @@ import garlic.common.Secrets;
 import garlic.common.ToolNames;
 import garlic.item.repository.ItemRepository;
 import garlic.project.repository.ProjectRepository;
+import garlic.task.service.DoneOnMerge;
 import garlic.task.service.MyTasks;
 import garlic.worklog.dto.NewLogDto;
 import garlic.worklog.repository.WorkLogRepository;
@@ -54,6 +56,8 @@ public class LogWorkTool {
 
 	private final MyTasks myTasks;
 
+	private final DoneOnMerge doneOnMerge;
+
 	private final TransactionTemplate transaction;
 
 	private final Clock clock;
@@ -61,9 +65,10 @@ public class LogWorkTool {
 	private final DailyLimits limits;
 
 	public LogWorkTool(WorkLogRepository logs, ItemRepository items, ClaimRepository claims, ProjectRepository settings, MyTasks myTasks,
-			TransactionTemplate transaction, Clock clock, DailyLimits limits) {
+			DoneOnMerge doneOnMerge, TransactionTemplate transaction, Clock clock, DailyLimits limits) {
 		this.limits = limits;
 		this.myTasks = myTasks;
+		this.doneOnMerge = doneOnMerge;
 		this.logs = logs;
 		this.items = items;
 		this.claims = claims;
@@ -91,8 +96,8 @@ public class LogWorkTool {
 			@McpToolParam(description = "이 작업에서 사람이나 리뷰가 어겼다고 지적한 지켜야 할 것의 번호들", required = false) List<Long> slipped_ids) {
 		Caller caller = Caller.from(context.transportContext());
 		String tool = ToolNames.of(context.clientInfo());
-		return Replies.run(() -> log(caller, tool, Inputs.text(agent_role), Inputs.text(summary), Inputs.text(changed),
-				item_ids, Inputs.optional(next_role), Inputs.optional(handoff_note), Inputs.optional(branch),
+		return Replies.run(() -> log(caller, tool, Inputs.text(agent_role), HiddenLetters.text(summary), HiddenLetters.text(changed),
+				item_ids, Inputs.optional(next_role), HiddenLetters.optional(handoff_note), Inputs.optional(branch),
 				Inputs.optional(pr), Boolean.TRUE.equals(keep_claim), task_id, slipped_ids));
 	}
 
@@ -176,7 +181,9 @@ public class LogWorkTool {
 			if (pr == null) {
 				reply.append(" PR을 올렸으면 pr에 번호를 적어 다시 남긴다.");
 			}
-			reply.append(" 일이 끝나면 사람에게 화면에서 끝내기를 눌러 달라고 한다.");
+			// 사람이 먼저 머지했으면 머지 웹훅은 이 기록을 보지 못하고 지나갔다
+			reply.append((pr != null && this.doneOnMerge.finishIfMerged(project, taskId, pr))
+					? " 그 PR은 이미 머지돼서 할 일을 끝냈다." : " 일이 끝나면 사람에게 화면에서 끝내기를 눌러 달라고 한다.");
 		}
 		if (nextRole != null) {
 			reply.append(" 다음 역할: ").append(nextRole).append(".");

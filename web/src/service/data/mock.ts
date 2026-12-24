@@ -1378,8 +1378,7 @@ export function createServiceMock(options: {
       const chosen = tasks
         .filter((t) => t.project === key && wanted.includes(t.status))
         .filter((t) => anyone || (t.assignee === null ? Boolean(filter?.unassigned) : names.includes(t.assignee)))
-        .sort(byDue)
-        .slice(0, 100);
+        .sort(byDue);
       return {
         me: seat?.name ?? me().name,
         canManage: myRole(project) !== 'member',
@@ -1389,7 +1388,8 @@ export function createServiceMock(options: {
             ...tasks.filter((t) => t.project === key && t.status === 'taken' && t.assignee !== null).map((t) => t.assignee as string),
           ]),
         ],
-        tasks: chosen.map(taskView),
+        total: chosen.length,
+        tasks: chosen.slice(0, 100).map(taskView),
       };
     },
 

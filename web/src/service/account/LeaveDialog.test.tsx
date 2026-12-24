@@ -23,6 +23,8 @@ describe('탈퇴', () => {
 
     await user.click(within(dialog).getByRole('button', { name: '그만두기' }));
     expect(screen.queryByRole('dialog', { name: '탈퇴할까요?' })).not.toBeInTheDocument();
+    // 닫힌 메뉴 안의 탈퇴 단추가 아니라 메뉴를 여는 단추로 돌아온다.
+    expect(screen.getByText('내 계정: lee').closest('summary')).toHaveFocus();
   });
 
   test('주인인 프로젝트를 모두 닫았으면 탈퇴할 수 있고, 닫아 둔 프로젝트는 되살릴 수 없게 된다고 알린다', async () => {

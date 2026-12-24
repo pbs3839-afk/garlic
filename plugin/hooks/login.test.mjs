@@ -3,17 +3,21 @@
 // HOME은 임시 폴더로 바꾼다. 실제 ~/.garlic을 건드리지 않는다. 토큰은 한눈에 가짜인 값(test-access-…, test-refresh-…)이다.
 
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import v8 from 'node:v8';
+import vm from 'node:vm';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
 
 import { decide, SERVER_SAID } from './claim-check.mjs';
 import { credentialsDir, credentialsFile, readAll, REFRESH_MS, save, STALE_LOCK_MS, staleLock, withLock } from './credentials.mjs';
+import { outageFile } from './outage.mjs';
 import { login, serverArg, status } from './login.mjs';
+import { decide as news } from './news.mjs';
 import { decide as sessionStart } from './session-start.mjs';
 
 const POSIX = process.platform !== 'win32';
@@ -209,6 +213,12 @@ function browser() {
 
 function edit() {
   return { hook_event_name: 'PreToolUse', tool_name: 'Write', cwd: repo, tool_input: { file_path: path.join(repo, 'src', 'a.ts') } };
+}
+
+/** 서버가 답하지 않은 때를 ms 앞으로 옮긴다. */
+function ageOutage(ms) {
+  const at = new Date(Date.now() - ms);
+  fs.utimesSync(outageFile(credentialsDir(env), garlic.origin), at, at);
 }
 
 test('로그인하면 claims 토큰을 본인만 읽는 자격 파일에 두고, 출력에는 토큰이 없다', async () => {
@@ -579,6 +589,29 @@ test('잠금 파일은 내가 쓴 값일 때만 지우고, 오래된 잠금은 �
   assert.equal(fs.existsSync(lock), false);
 });
 
+test('읽을 수 없는 잠금이 남아 있으면 쉬면서 기다리다 실패한다', () => {
+  // 폴더는 누구도 글로 읽지 못한다. 권한으로 막으면 root로 도는 시험에서는 읽힌다.
+  fs.mkdirSync(path.join(credentialsDir(env), 'credentials.lock'), { recursive: true });
+  // 쉬지 않고 돌면 타이머도 돌지 못해 이 시험이 끝나지 않는다. 그래서 다른 프로세스에서 돌리고 밖에서 끊는다.
+  const script = `
+    import { withLock } from ${JSON.stringify(new URL('./credentials.mjs', import.meta.url).href)};
+    await withLock(process.env, Date.now() + 300, async () => {}).catch((error) => process.stdout.write(error.code));
+    process.stdout.write(' ' + (process.cpuUsage().user < 2_000_000));
+  `;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, HOME: home }, encoding: 'utf8', timeout: 10_000 });
+  assert.equal(result.stdout, 'ELOCKED true');
+});
+
+test('읽을 수 없는 잠금도 2분 넘게 손대지 않았으면 지우고 잡는다', { skip: !POSIX }, async () => {
+  const lock = path.join(credentialsDir(env), 'credentials.lock');
+  fs.mkdirSync(credentialsDir(env), { recursive: true });
+  fs.writeFileSync(lock, `${process.pid}:aaaa`, { mode: 0o000 });
+  const old = new Date(Date.now() - 121_000);
+  fs.utimesSync(lock, old, old);
+  await withLock(env, Date.now() + 100, async () => {});
+  assert.equal(fs.existsSync(lock), false);
+});
+
 test('오래된 잠금의 기준은 갱신 시간보다 넉넉히 길고, 멈춘 프로세스의 잠금은 끝내 정리한다', () => {
   assert.ok(STALE_LOCK_MS >= REFRESH_MS * 2);
   assert.equal(staleLock('999999999:aaaa', STALE_LOCK_MS - 1), false);
@@ -609,7 +642,7 @@ test('갱신은 경로 확인의 3초와 따로 기다린다', async () => {
   assert.equal(garlic.count('/p/game/claims/check'), 1);
 });
 
-test('응답을 못 받고 끊긴 갱신 뒤에는 항목을 지우지 않고 다음 호출에서 다시 갱신한다', async () => {
+test('응답을 못 받고 끊긴 갱신 뒤에는 항목을 지우지 않고 1분 뒤의 호출에서 다시 갱신한다', async () => {
   const seeded = { ...garlic.seed(), accessExpiresAt: 0 };
   save(env, garlic.resource, seeded);
   const cut = async (url, init) => {
@@ -620,12 +653,113 @@ test('응답을 못 받고 끊긴 갱신 뒤에는 항목을 지우지 않고 �
   };
 
   const output = await decide(edit(), env, cut);
-  assert.match(output.systemMessage, /갱신하지 못해 작업 중 표시를 확인하지 못했다\(10초 안에 답이 없다\)\. 자격은 그대로 두고 다음 수정 때 다시 갱신한다/);
+  assert.match(output.systemMessage, /갱신하지 못해 작업 중 표시를 확인하지 못했다\(10초 안에 답이 없다\)\. 자격은 그대로 두고 뒤의 수정에서 다시 갱신한다/);
   assert.doesNotMatch(output.systemMessage, /서버가 준 것이다/);
   assert.deepEqual(readAll(env)[garlic.resource], seeded);
 
+  ageOutage(60_000);
   assert.equal(await decide(edit(), env, fetch), null);
   assert.equal(readAll(env)[garlic.resource].refreshToken, 'test-refresh-2');
+});
+
+test('서버가 답하지 않은 뒤 1분은 묻지 않고 경고하며, 그 뒤에 답을 받으면 바로 평소대로 묻는다', async () => {
+  save(env, garlic.resource, garlic.seed());
+  const calls = [];
+  const hang = async (url) => {
+    calls.push(String(url));
+    throw Object.assign(new Error('끊겼다'), { name: 'TimeoutError' });
+  };
+
+  assert.match((await decide(edit(), env, hang)).systemMessage, /3초 안에 답이 없다/);
+  const skipped = await decide(edit(), env, hang);
+  assert.equal(calls.length, 1);
+  for (const text of [skipped.systemMessage, skipped.hookSpecificOutput.additionalContext]) {
+    assert.match(text, /묻지 않았고 작업 중 표시를 확인하지 못했다\. \d+초 뒤의 수정부터 다시 묻는다\. 수정은 막지 않았다/);
+  }
+  assert.equal(skipped.hookSpecificOutput.permissionDecision, undefined);
+
+  // 1분이 지나면 다시 묻는다. 서버가 돌아왔으면 막는 답도 다시 온다.
+  ageOutage(60_000);
+  garlic.config.check = { result: 'taken', message: '남의 표시다.' };
+  assert.equal((await decide(edit(), env, fetch)).hookSpecificOutput.permissionDecision, 'deny');
+  assert.equal((await decide(edit(), env, fetch)).hookSpecificOutput.permissionDecision, 'deny');
+});
+
+test('GARLIC_TOKEN으로 물을 때도 서버가 답하지 않은 뒤 1분은 묻지 않는다', async () => {
+  let calls = 0;
+  const hang = async () => {
+    calls += 1;
+    throw Object.assign(new Error('끊겼다'), { name: 'TimeoutError' });
+  };
+  const withToken = { ...env, GARLIC_TOKEN: 'test-token-kim' };
+  await decide(edit(), withToken, hang);
+  assert.match((await decide(edit(), withToken, hang)).systemMessage, /이번에는 묻지 않았고/);
+  assert.equal(calls, 1);
+});
+
+test('갱신의 답이 없으면 잠금을 기다리던 다른 훅과 메시지 훅도 다시 기다리지 않는다', async () => {
+  save(env, garlic.resource, { ...garlic.seed(), accessExpiresAt: 0 });
+  let calls = 0;
+  const hang = async () => {
+    calls += 1;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    throw Object.assign(new Error('끊겼다'), { name: 'TimeoutError' });
+  };
+
+  const outputs = await Promise.all([decide(edit(), env, hang), decide(edit(), env, hang), decide(edit(), env, hang)]);
+  assert.equal(calls, 1);
+  assert.ok(outputs.every((output) => /확인하지 못했다/.test(output.systemMessage)));
+
+  // 메시지 훅은 5분을 쉰다.
+  ageOutage(4 * 60_000);
+  assert.equal(await news({ cwd: repo }, env, hang), null);
+  assert.equal(calls, 1);
+  ageOutage(5 * 60_000);
+  await assert.doesNotReject(news({ cwd: repo }, env, hang));
+  assert.equal(calls, 2);
+});
+
+test('바로 끝나는 실패는 기억하지 않고 수정마다 다시 묻는다', async () => {
+  save(env, garlic.resource, garlic.seed());
+  let calls = 0;
+  const refused = async () => {
+    calls += 1;
+    throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
+  };
+  await decide(edit(), env, refused);
+  await decide(edit(), env, refused);
+  assert.equal(calls, 2);
+});
+
+test('본문이 조금씩 끝없이 와도 제한 시간에 끊는다', { timeout: 10_000 }, async () => {
+  // 가비지 수집이 돈 뒤에는 fetch에 준 제한이 본문에 듣지 않는다. 그 때를 일부러 만든다.
+  v8.setFlagsFromString('--expose-gc');
+  const gc = vm.runInNewContext('gc');
+  const timers = new Set();
+  const server = http.createServer((request, response) => {
+    response.writeHead(200, { 'Content-Type': 'application/json' });
+    const timer = setInterval(() => response.write(' '), 50);
+    timers.add(timer);
+    response.on('close', () => timers.delete(timer) && clearInterval(timer));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  writeMcp(origin);
+  save(env, `${origin}/p/game/mcp`, { ...garlic.seed(), origin });
+  const collecting = setInterval(gc, 100);
+  try {
+    const output = await decide(edit(), env, fetch);
+    assert.match(output.systemMessage, /작업 중 표시를 확인하지 못했다\(3초 안에 답이 없다\)/);
+    assert.match((await decide(edit(), env, fetch)).systemMessage, /이번에는 묻지 않았고/);
+    // 연결도 닫혀야 훅 프로세스가 끝난다.
+    while (timers.size > 0) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  } finally {
+    clearInterval(collecting);
+    server.closeAllConnections?.();
+    server.close();
+  }
 });
 
 test('로그인과 갱신 모두 받은 범위가 정확히 claims일 때만 저장한다', async () => {

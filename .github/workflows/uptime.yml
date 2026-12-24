@@ -1,6 +1,7 @@
 name: uptime
 
-# 5분마다 Garlic 서버의 /healthz 를 불러 보고, 멈췄거나 돌아왔을 때 디스코드에 알린다(deploy/uptime.mjs).
+# Garlic 서버의 /healthz 를 불러 보고, 멈췄거나 돌아왔을 때 디스코드에 알린다(deploy/uptime.mjs).
+# 예약은 5분마다지만 GitHub이 대부분 건너뛰어 실제로는 몇 시간에 한 번 돈다. 빨리 아는 것은 바깥 가동 확인 서비스가 맡는다(docs/deploy.md).
 # 서버가 답하지 않으면 이 실행이 실패로 끝나고, 다음 실행은 그 결과로 직전 상태를 안다.
 on:
   schedule:

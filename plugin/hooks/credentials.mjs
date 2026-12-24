@@ -9,8 +9,8 @@
 // 갱신 토큰은 쓸 때마다 새 값이 오고, 옛 값을 다시 쓰면 서버가 연결을 끊기 때문이다.
 // 받은 범위(scope)가 정확히 claims일 때만 파일에 둔다. 넓은 토큰은 파일에 남기지 않는다.
 //
-// 갱신은 경로 확인의 3초 제한과 따로 REFRESH_MS(10초)를 기다린다. 응답을 못 받고 끊기면 항목을 지우지 않고 다음 호출에서
-// 다시 갱신한다. 다만 서버가 그 요청을 이미 처리했으면 새 갱신 토큰은 잃은 것이다. 다음 갱신은 옛 값을 보내게 되어,
+// 갱신은 경로 확인의 3초 제한과 따로 REFRESH_MS(10초)를 기다린다. 응답을 못 받고 끊기면 항목을 지우지 않고 뒤의 호출에서
+// 다시 갱신한다(시간 제한이면 outage.mjs가 정한 동안 쉰 뒤). 다만 서버가 그 요청을 이미 처리했으면 새 갱신 토큰은 잃은 것이다. 다음 갱신은 옛 값을 보내게 되어,
 // 서버는 10초 안이면 거절만 하고(garlic.agent-login.rotation-grace) 그 뒤면 훔친 것으로 보고 연결을 끊는다. 둘 다 invalid_grant라
 // 훅이 항목을 지우고 다시 로그인하라고 알린다.
 // 훅 하나가 갱신까지 하면 잠금 대기(REFRESH_MS + 2초), 갱신(REFRESH_MS), 경로 확인(3초)이 이어지고, 401이면 한 번 더 한다.
@@ -22,6 +22,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+
+import { noteAnswer, noteFailure, sinceOutage } from './outage.mjs';
 
 export const LOOPBACK = ['localhost', '127.0.0.1', '[::1]'];
 
@@ -242,15 +244,10 @@ export async function withLock(env, deadline, fn) {
       if (error?.code !== 'EEXIST') {
         throw error;
       }
-      try {
-        const seen = fs.readFileSync(lock, 'utf8');
-        if (staleLock(seen, Date.now() - fs.statSync(lock).mtimeMs)) {
-          removeIf(lock, seen);
-          continue;
-        }
-      } catch {
-        continue; // 그 사이 풀렸다.
+      if (removeStale(lock)) {
+        continue;
       }
+      // 살아 있는 잠금, 그 사이 풀린 잠금, 읽거나 지우지 못한 잠금(다른 사용자가 남긴 것)은 모두 아래에서 쉬고 다시 본다.
       if (Date.now() >= deadline) {
         throw Object.assign(new Error('자격 파일이 다른 프로세스에 잠겨 있다'), { code: 'ELOCKED' });
       }
@@ -288,6 +285,35 @@ export function staleLock(content, ageMs) {
   return !(Number.isSafeInteger(pid) && pid > 0 && alive(pid));
 }
 
+/**
+ * 오래된 잠금이면 지운다. 지웠으면 true. 읽지 못하는 잠금(다른 사용자가 남긴 0600 파일)은 pid를 모르므로
+ * LOCK_GIVE_UP_MS가 지났을 때만 지운다. 폴더가 내 것이면 남의 파일도 지울 수 있다.
+ */
+function removeStale(lock) {
+  let seen = null;
+  let ageMs;
+  try {
+    ageMs = Date.now() - fs.statSync(lock).mtimeMs;
+    seen = fs.readFileSync(lock, 'utf8');
+  } catch {
+    if (ageMs === undefined) {
+      return false; // 그 사이 풀렸다.
+    }
+  }
+  if (seen !== null) {
+    return staleLock(seen, ageMs) && removeIf(lock, seen);
+  }
+  if (ageMs <= LOCK_GIVE_UP_MS) {
+    return false;
+  }
+  try {
+    fs.rmSync(lock);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function alive(pid) {
   try {
     process.kill(pid, 0);
@@ -297,15 +323,17 @@ function alive(pid) {
   }
 }
 
-/** 잠금 파일의 값이 expected일 때만 지운다. */
+/** 잠금 파일의 값이 expected일 때만 지운다. 지웠으면 true. */
 function removeIf(lock, expected) {
   try {
     if (fs.readFileSync(lock, 'utf8') === expected) {
       fs.rmSync(lock, { force: true });
+      return true;
     }
   } catch {
-    // 이미 없다.
+    // 이미 없거나 지울 수 없다.
   }
+  return false;
 }
 
 /**
@@ -328,8 +356,13 @@ export async function refresh(env, resource, used, { fetchFn = fetch } = {}) {
     if (current.refreshToken !== used.refreshToken && fresh(current)) {
       return { entry: current }; // 다른 프로세스가 먼저 갱신했다.
     }
+    const dir = credentialsDir(env);
+    if (sinceOutage(dir, current.origin) !== null) {
+      return { failed: '조금 전 서버가 답하지 않아 묻지 않았다', fromServer: false }; // 잠금을 기다리는 동안 다른 프로세스가 겪었다.
+    }
     let response;
     let body;
+    const signal = AbortSignal.timeout(REFRESH_MS);
     try {
       response = await fetchFn(`${current.origin}/oauth/token`, {
         method: 'POST',
@@ -341,16 +374,18 @@ export async function refresh(env, resource, used, { fetchFn = fetch } = {}) {
           resource,
         }).toString(),
         redirect: 'error',
-        signal: AbortSignal.timeout(REFRESH_MS),
+        signal,
       });
-      body = await response.json().catch(() => ({}));
+      body = await readJson(response, signal);
     } catch (error) {
-      // 응답을 받지 못했다. 서버가 처리했는지 모르니 항목은 지우지 않고 다음 호출에서 다시 갱신한다.
+      // 응답을 받지 못했다. 서버가 처리했는지 모르니 항목은 지우지 않고 뒤의 호출에서 다시 갱신한다.
+      noteFailure(dir, current.origin, error);
       const why = error?.name === 'TimeoutError' || error?.name === 'AbortError'
         ? `${REFRESH_MS / 1000}초 안에 답이 없다`
         : (error?.cause?.code ?? error?.code ?? error?.name ?? '알 수 없는 오류');
       return { failed: why, fromServer: false };
     }
+    noteAnswer(dir, current.origin);
     if (!response.ok) {
       const why = typeof body?.error === 'string' ? body.error : `HTTP ${response.status}`;
       if (body?.error === 'invalid_grant' || body?.error === 'invalid_client') {
@@ -373,6 +408,43 @@ export async function refresh(env, resource, used, { fetchFn = fetch } = {}) {
     save(env, resource, entry);
     return { entry };
   });
+}
+
+/**
+ * 답의 본문을 JSON으로 읽는다. JSON이 아니면 빈 객체다. signal의 제한 안에 다 오지 않으면 그 오류를 던진다.
+ * fetch에 준 signal만으로는 모자란다. 머리가 온 뒤 가비지 수집이 돌면 Node의 fetch(undici)가 제한을 놓쳐서,
+ * 본문을 조금씩 끝없이 보내는 서버에서 훅이 끝나지 않는다. 그래서 본문을 읽는 쪽에서도 제한을 본다.
+ */
+export async function readJson(response, signal) {
+  try {
+    const reader = response.body?.getReader();
+    return reader ? JSON.parse(await readText(reader, signal)) : await response.json();
+  } catch (error) {
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') {
+      throw error;
+    }
+    return {};
+  }
+}
+
+async function readText(reader, signal) {
+  const stop = () => reader.cancel().catch(() => {}); // 연결도 닫힌다. 열려 있으면 프로세스가 끝나지 않는다.
+  signal.addEventListener('abort', stop, { once: true });
+  const decoder = new TextDecoder();
+  let text = '';
+  try {
+    for (;;) {
+      signal.throwIfAborted();
+      const { done, value } = await reader.read();
+      if (done) {
+        signal.throwIfAborted(); // stop이 끊은 것이면 다 읽은 것이 아니다.
+        return text + decoder.decode();
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    signal.removeEventListener('abort', stop);
+  }
 }
 
 /** 토큰을 끊는다(RFC 7009). 실패해도 넘어간다. 주소는 origin에서 만든다. */

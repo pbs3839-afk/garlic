@@ -14,11 +14,11 @@ import {
 import { notifyProjectChanged } from '../data/changes';
 import { useService } from '../data/context';
 import { Kind } from '../parts/Chips';
-import { EmptyState, LoadError, Notice } from '../parts/Feedback';
+import { Callout, EmptyState, LoadError, Notice } from '../parts/Feedback';
 import { MiniStats } from '../parts/MiniStats';
 import { PageHead, PageTitle, useDocumentTitle } from '../parts/Page';
 import { Tabs } from '../parts/Tabs';
-import { projectPath } from '../app/router';
+import { projectPath, replaceSearchParam, useSearchParam } from '../app/router';
 import { replacedAlready, ReviewDetail, type Mode } from './ReviewDetail';
 
 type Filter = 'all' | 'conflict';
@@ -33,6 +33,10 @@ function startingUse(item: ReviewItem, choices: SettingChoices | null): SettingU
   return item.recommendation ? { mode: 'optional', groupId: null } : REQUIRED;
 }
 
+function show(id: number | null) {
+  replaceSearchParam('item', id === null ? null : String(id));
+}
+
 function typing(target: EventTarget | null) {
   return target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 }
@@ -42,9 +46,11 @@ export function Review({ project }: { project: ProjectDetail }) {
   const { api } = useService();
   const labels = labelsOf(project);
   const [data, setData] = useState<Reviews | null>(null);
+  // 고른 제안은 주소의 item이 정한다. 홈에서 누른 제안이 열리고, 새로고침과 뒤로 가기를 해도 그대로다. 없으면 맨 앞의 것이다.
+  const param = useSearchParam('item');
+  const asked = param !== null && /^\d+$/.test(param) ? Number(param) : null;
+  const selected = asked ?? data?.items[0]?.id ?? null;
   const [loadError, setLoadError] = useState('');
-  const [selected, setSelected] = useState<number | null>(null);
-  const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
   const [mode, setMode] = useState<Mode>('view');
   const [edit, setEdit] = useState({ title: '', summary: '' });
@@ -69,12 +75,8 @@ export function Review({ project }: { project: ProjectDetail }) {
         const value = await api.reviews(project.key);
         setData(value);
         setLoadError('');
-        setSelected((current) => {
-          if (value.items.length === 0) return null;
-          if (keepIndex !== undefined) return value.items[Math.min(keepIndex, value.items.length - 1)].id;
-          if (current !== null && value.items.some((x) => x.id === current)) return current;
-          return value.items[0].id;
-        });
+        // 처리한 제안의 번호를 주소에 남기지 않고 그 자리의 다음 제안으로 옮긴다.
+        if (keepIndex !== undefined) show(value.items[Math.min(keepIndex, value.items.length - 1)]?.id ?? null);
       } catch (problem) {
         setLoadError(messageOf(problem));
       }
@@ -95,6 +97,10 @@ export function Review({ project }: { project: ProjectDetail }) {
   const list = (data?.items ?? []).filter((x) => filter === 'all' || inConflict(x));
   const index = list.findIndex((x) => x.id === selected);
   const item = index >= 0 ? list[index] : null;
+  // 주소의 제안이 목록에 없으면 다른 제안을 대신 열지 않는다. 누른 것인 줄 알고 승인할 수 있다.
+  const gone = asked !== null && data !== null && !data.items.some((x) => x.id === asked);
+  // 좁은 화면에서 목록 대신 상세를 보일지.
+  const open = asked !== null && item !== null;
 
   const hasSetting = (data?.items ?? []).some((x) => x.setting);
   useEffect(() => {
@@ -154,8 +160,8 @@ export function Review({ project }: { project: ProjectDetail }) {
   const move = useCallback(
     (step: number) => {
       if (list.length === 0) return;
-      const next = list[Math.max(0, Math.min(list.length - 1, (index < 0 ? 0 : index) + step))];
-      setSelected(next.id);
+      const next = list[index < 0 ? 0 : Math.max(0, Math.min(list.length - 1, index + step))];
+      show(next.id);
     },
     [list, index],
   );
@@ -173,7 +179,7 @@ export function Review({ project }: { project: ProjectDetail }) {
       else await api.rejectItem(project.key, item.id, item.updatedAt);
       setDone((d) => ({ approved: d.approved + (kind === 'approve' ? 1 : 0), rejected: d.rejected + (kind === 'reject' ? 1 : 0) }));
       setNotice(`${kind === 'approve' ? '승인했어요' : '반려했어요'}: ${item.title}. 다음 제안을 열어요.`);
-      await load(at);
+      await load(asked === null ? undefined : at);
       notifyProjectChanged();
     } catch (problem) {
       if (problem instanceof ApiError && problem.status === 409) {
@@ -266,6 +272,12 @@ export function Review({ project }: { project: ProjectDetail }) {
         <LoadError message={`세팅의 쓰임(필수, 선택, 묶음)을 받지 못했어요. ${choicesError}`} onRetry={() => setChoicesRound((x) => x + 1)} />
       )}
 
+      {gone && data.items.length > 0 && (
+        <Callout tone="warn" role="status">
+          연 제안(#{asked})은 이미 처리됐거나 없어요. 목록에서 다른 제안을 골라 주세요.
+        </Callout>
+      )}
+
       {data.items.length === 0 ? (
         <EmptyState
           icon="check"
@@ -294,8 +306,7 @@ export function Review({ project }: { project: ProjectDetail }) {
                     className="queue-row"
                     aria-current={x.id === selected ? 'true' : undefined}
                     onClick={() => {
-                      setSelected(x.id);
-                      setOpen(true);
+                      show(x.id);
                       requestAnimationFrame(() => detailRef.current?.focus({ preventScroll: true }));
                     }}
                   >
@@ -338,7 +349,7 @@ export function Review({ project }: { project: ProjectDetail }) {
                   ? { groups: choices.groups, value: use, onChange: (next) => setChosenUse({ id: item.id, use: next }), onCreateGroup: createGroup }
                   : null
               }
-              onBack={() => setOpen(false)}
+              onBack={() => show(null)}
               onMode={setMode}
               onEdit={setEdit}
               onStartEdit={startEdit}
