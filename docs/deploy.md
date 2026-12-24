@@ -86,7 +86,7 @@ DuckDNS에 로그인하면 계정 토큰이 나온다. 이 토큰으로 이름�
 | 파일 | 하는 일 |
 | --- | --- |
 | `compose.yaml` | 컨테이너 셋을 정한다. 밖에서 닿는 포트는 Nginx의 80과 443뿐이다 |
-| `nginx/` | 앞단 설정. `nginx.conf`와 `templates/`(서버 블록, 화면·서버 경로 나누기, 보안 헤더). HTTPS를 받아 화면 주소는 `web/`의 파일로, 나머지는 서버로 넘긴다. 공식 이미지(`nginx:1.29`)에 든 ACME 모듈(`ngx_http_acme_module`)로 Let's Encrypt 인증서를 받고 갱신한다. 80으로 온 요청은 443으로 넘긴다 |
+| `nginx/` | 앞단 설정. `nginx.conf`와 `templates/`(서버 블록, 화면·서버 경로 나누기, 보안 헤더). HTTPS를 받아 화면 주소는 `web/`의 파일로, 나머지는 서버로 넘긴다. 공식 이미지(`nginx:1.30`)에 든 ACME 모듈(`ngx_http_acme_module`)로 Let's Encrypt 인증서를 받고 갱신한다. 80으로 온 요청은 443으로 넘긴다 |
 | `Dockerfile`, `garlic.jar` | 서버. 실행 파일은 개발 컴퓨터에서 만들어 넣는다. 화면은 들어 있지 않다 |
 | `web/` | 화면(`npm --prefix web run build`의 결과). Nginx가 내보낸다. 화면만 바뀐 판도 `deploy/ship.sh`로 올린다 |
 | `mysql-init.sh`, `db_accounts.sql` | MySQL이 처음 뜰 때 데이터베이스와 계정 둘을 만든다 |
@@ -496,6 +496,27 @@ deploy/ship.sh
 ```bash
 cd ~/garlic-deploy && env -i HOME="$HOME" PATH=/usr/bin:/bin ./status.sh
 ```
+
+## Nginx를 1.30으로 올린 뒤 처음 올릴 때
+
+2026-12-24에 앞단 이미지를 `nginx:1.29`에서 `nginx:1.30`으로 바꿨다. 1.29는 끝난 가지라 HTTP/2 메모리 오류(CVE-2026-123007, CVE-2026-123633)가 고쳐지지 않는다. 고친 판은 1.30.7부터다. `compose.yaml`이 바뀌어서 `deploy/ship.sh`가 서버에서 한 번 멈춘다. 처음 한 번은 이렇게 올린다.
+
+1. 개발 컴퓨터에서 `deploy/ship.sh`를 돌린다. 서버에서 "설정 파일이 바뀌었다"로 멈춘다. `compose.yaml` 말고 다른 파일도 적혀 있으면 그 파일의 순서가 이 문서에 있는지 먼저 본다.
+2. 서버에 접속해 새 `compose.yaml`을 놓고 Nginx만 새 이미지로 다시 띄운다. 그동안 몇 초 접속이 끊긴다.
+
+```bash
+cd ~/garlic-deploy
+cp compose.yaml compose.yaml.prev-nginx129
+cp ~/garlic-new/garlic-deploy/compose.yaml .
+docker compose pull nginx
+docker compose up -d --no-deps nginx
+docker compose exec nginx nginx -v
+```
+
+3. 마지막 줄이 `nginx/1.30.7`보다 낮지 않은지 보고, 밖에서 `https://서버주소/healthz`가 200인지 본다. 안 되면 `cp compose.yaml.prev-nginx129 compose.yaml`로 되돌리고 `docker compose up -d --no-deps nginx`를 돌린다. 인증서는 `nginx-cache` 볼륨에 있어 다시 받지 않는다.
+4. 개발 컴퓨터에서 `deploy/ship.sh`를 다시 돌려 나머지를 올린다.
+
+이 판을 바로 올리지 못하면 서버의 `nginx/templates/garlic.conf.template`에서 `http2 on;`을 `http2 off;`로 바꾸고 `docker compose up -d --force-recreate --no-deps nginx`를 돌린다. 두 오류는 HTTP/2를 끄면 닿지 않는다.
 
 ## 모니터링을 넣은 뒤 처음 올릴 때
 

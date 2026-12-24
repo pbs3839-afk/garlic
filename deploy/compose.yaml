@@ -82,7 +82,7 @@ services:
 
   # 앞단(결정 #26). HTTPS를 받고, 화면 주소는 web/의 파일로, 나머지는 서버로 넘긴다. 인증서는 ACME 모듈이 받고 갱신한다.
   nginx:
-    image: nginx:1.29
+    image: nginx:1.30
     restart: unless-stopped
     logging:
       driver: json-file
