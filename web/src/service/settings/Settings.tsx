@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { dateTime } from '../../common/format';
 import { Skeleton } from '../../common/labels';
 import { ApiError, messageOf, type KindDef, type ProjectDetail, type ProjectEdit, type RoleDef } from '../data/api';
@@ -13,8 +13,8 @@ import { Tabs } from '../parts/Tabs';
 import { Undecided } from '../parts/Undecided';
 import { closedProjectsPath, mcpAddress, navigate } from '../app/router';
 import { SettingsClose } from './SettingsClose';
-import { draftOf, pathsChanged, pathsOf, SettingsPaths, type PathsDraft } from './SettingsPaths';
-import { keysOf, SettingsTable } from './SettingsTable';
+import { draftOf, pathsChanged, pathsOf, rebasePaths, SettingsPaths, type PathsDraft } from './SettingsPaths';
+import { keysOf, rebaseRows, SettingsTable } from './SettingsTable';
 import { SettingsWebhook } from './SettingsWebhook';
 
 type Box = 'general' | 'roles' | 'kinds' | 'paths' | 'danger';
@@ -54,7 +54,23 @@ export function Settings({ project, onSaved }: { project: ProjectDetail; onSaved
   const [saves, setSaves] = useState(0);
   useDocumentTitle(`설정 · ${project.label}`);
 
-  useEffect(() => setSaved(project), [project]);
+  // 고치던 칸이 바탕으로 삼은 서버 값. 새로 받은 값과 견줘 무엇을 여기서 고쳤는지 안다.
+  const base = useRef(project);
+
+  /** 서버에서 새로 받은 값으로 바꾸고, 여기서 고치던 것만 그 위에 얹는다. */
+  function adopt(next: ProjectDetail) {
+    const before = base.current;
+    // 저장하기 전에 부른 답이 늦게 왔으면 버린다.
+    if (next.updatedAt < before.updatedAt) return;
+    base.current = next;
+    setSaved(next);
+    setLabel((mine) => (mine.trim() === before.label ? next.label : mine));
+    setRoles((mine) => rebaseRows(mine, before.roles, next.roles));
+    setKinds((mine) => rebaseRows(mine, before.kinds, next.kinds));
+    setPaths((mine) => rebasePaths(mine, before, next));
+  }
+
+  useEffect(() => adopt(project), [project]);
 
   const space = account?.spaces.find((s) => s.id === project.spaceId);
   const address = mcpAddress(project.key);
@@ -72,7 +88,7 @@ export function Settings({ project, onSaved }: { project: ProjectDetail; onSaved
     setDone(null);
     try {
       const next = await api.saveProject(project.key, edit);
-      setSaved(next);
+      adopt(next);
       if (which === 'paths') setPaths(draftOf(next));
       setSaves((n) => n + 1);
       setDone({ box: which, text: '저장했어요.' });
