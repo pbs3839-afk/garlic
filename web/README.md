@@ -40,7 +40,7 @@ npm run dev:mock
 
 ## 서버와의 약속
 
-화면은 `src/service/data/api.ts`의 `ServiceApi`만 본다. 진짜 구현은 `http.ts`, 가짜 구현은 `mock.ts`이고, 가짜 구현의 항목, 작업 중 표시, 작업 기록은 `mockAgentWork.ts`에 있다. 한쪽을 바꾸면 서버의 `/api` 컨트롤러와 가짜 구현을 같이 바꾼다.
+화면은 `src/service/data/api.ts`의 `ServiceApi`만 본다. 진짜 구현은 `http.ts`, 가짜 구현은 `mock.ts`이고, 가짜 구현의 항목, 작업 중 표시, 작업 기록은 `mockAgentWork.ts`에 있다. 한쪽을 바꾸면 서버의 `/api` 컨트롤러와 가짜 구현을 같이 바꾼다. 서버의 답과 `api.ts`의 필드 이름이 같은지는 `.claude/hooks/agent-rules.test.mjs`가 본다. `ServiceApi`에 일을 더하면 그 시험의 표에도 답하는 컨트롤러를 적는다.
 
 - 모든 요청은 서버가 준 HttpOnly 세션 쿠키로 간다(`credentials: 'same-origin'`). 스크립트는 쿠키를 읽지 않는다. `GET /api/me`의 답에 든 CSRF 값을 모듈 안 변수에만 두고, 바꾸는 요청마다 `X-Garlic-Csrf` 헤더로 보낸다. 401이 오면 로그인 화면으로 보내고 돌아올 주소를 붙인다.
 - 승인, 팀 지식, 작업 기록, 작업 중 표시는 `/api/projects/{키}` 아래의 `reviews`, `items`(`status`, `kind`, `role`, `q`, `offset`, `limit`로 거른다), `items/{id}`, `items/{id}/approve`, `items/{id}/reject`, `PATCH items/{id}`, `claims`, `claims/{id}/release`, `logs`다. 읽기는 그 프로젝트에 자리가 있는 사람 모두가 하고, 승인, 반려, 고치기, 강제 해제는 승인자와 주인만 한다. 팀원이 부르면 서버가 403(`approver_only`)으로 거절하고 화면은 그 문장을 그대로 보인다. 자리가 없는 프로젝트는 404다.
