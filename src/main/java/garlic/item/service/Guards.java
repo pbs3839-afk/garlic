@@ -2,6 +2,7 @@ package garlic.item.service;
 
 import java.util.List;
 
+import garlic.common.HiddenLetters;
 import garlic.common.Inputs;
 import garlic.common.Rejection;
 import garlic.common.Secrets;
@@ -32,7 +33,7 @@ public final class Guards {
 	/** 둘 다 비었으면 null(글 규칙). 하나만 적었거나 값이 틀리면 거절한다. */
 	public static GuardDto of(String kind, String check) {
 		String k = Inputs.text(kind);
-		String c = Inputs.text(check);
+		String c = HiddenLetters.text(check);
 		if (k.isEmpty() && c.isEmpty()) {
 			return null;
 		}

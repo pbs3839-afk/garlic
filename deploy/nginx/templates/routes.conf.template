@@ -86,7 +86,7 @@ location ~ "^/p/[a-z0-9][a-z0-9_-]{0,39}(/|/(tasks|connect|review|items|logs|ski
 }
 
 location / {
-	proxy_pass http://garlic:8080;
+	proxy_pass http://garlic;
 	proxy_http_version 1.1;
 	proxy_set_header Host $host;
 	proxy_set_header X-Forwarded-For $remote_addr;

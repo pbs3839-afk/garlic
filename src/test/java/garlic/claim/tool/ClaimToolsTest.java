@@ -79,6 +79,9 @@ class ClaimToolsTest {
 		assertThat(tools.get("claim_area").get("inputSchema").get("properties").propertyNames())
 			.containsExactlyInAnyOrder("agent_role", "branch", "areas", "summary", "hours", "task_id");
 		assertThat(tools.get("claim_area").get("inputSchema").get("required")).hasSize(4);
+		// 만료를 늘리는 것은 훅뿐이라, 훅 없는 에이전트가 저절로 늘어난다고 믿지 않게 적는다
+		assertThat(tools.get("claim_area").get("inputSchema").get("properties").get("hours").get("description").asString())
+			.contains("훅이 없으면 저절로 늘지 않으니");
 		assertThat(tools.get("release_area").get("inputSchema").get("properties").propertyNames())
 			.containsExactly("branch");
 	}

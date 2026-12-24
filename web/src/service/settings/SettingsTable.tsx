@@ -39,6 +39,23 @@ export function keysOf(rows: { key: string }[]) {
 }
 
 /**
+ * 서버에서 새로 받은 줄(next) 위에 여기서 고친 이름과 저장하지 않은 새 줄만 얹는다. before는 고치기 시작할 때의 서버 값이다.
+ * 켜고 끈 값은 서버 것을 쓴다. 그래야 다시 저장해도 그 사이 다른 사람이 바꾼 스위치를 되돌리지 않는다.
+ */
+export function rebaseRows<T extends EditRow>(draft: T[], before: T[], next: T[]): T[] {
+  const old = new Map(before.map((row) => [row.key, row.label]));
+  const mine = new Map(draft.map((row) => [row.key, row.label]));
+  const known = keysOf([...before, ...next]);
+  return [
+    ...next.map((row) => {
+      const label = mine.get(row.key);
+      return old.has(row.key) && label !== undefined && label !== old.get(row.key) ? { ...row, label } : row;
+    }),
+    ...draft.filter((row) => !known.has(row.key)),
+  ];
+}
+
+/**
  * 파트와 분류가 같이 쓰는 표. 이름은 고칠 수 있고 키는 읽기만 한다.
  * 켜고 끄는 칸은 스위치다. 저장한 줄의 스위치는 누르면 바로 저장되고(onFlag), 이름은 상자의 저장 단추로 저장한다.
  */

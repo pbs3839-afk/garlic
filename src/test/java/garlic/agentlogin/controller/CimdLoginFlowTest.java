@@ -184,6 +184,23 @@ class CimdLoginFlowTest {
 	}
 
 	@Test
+	void 서른_날_넘게_아무도_쓰지_않은_프로그램도_사람이_다시_붙이면_토큰을_받는다() throws Exception {
+		String url = "https://client.example/oauth/idle.json";
+		this.documents.bodies.put(url, document(url, "오래 쉰 프로그램", List.of(REDIRECT)));
+		Browser boss = steps().boss("cimd5");
+		steps().approve(boss, agent(url), "cimd5", "mcp");
+		this.jdbc.update("UPDATE agent_clients SET created_at = created_at - ?, last_used_at = last_used_at - ? WHERE client_id = ?",
+				OAuthRules.CLIENT_IDLE + 1, OAuthRules.CLIENT_IDLE + 1, CimdClients.internalId(url));
+
+		AgentSteps.Agent agent = agent(url);
+		String redirectTo = steps().approve(boss, agent, "cimd5", "mcp");
+		HttpResponse<String> got = token(Map.of("grant_type", "authorization_code", "code",
+				Browser.query(redirectTo).get("code"), "redirect_uri", REDIRECT, "client_id", url, "code_verifier",
+				agent.verifier(), "resource", steps().resource("cimd5")), CLAUDE);
+		assertThat(got.statusCode()).as(got.body()).isEqualTo(200);
+	}
+
+	@Test
 	void 문서가_틀리면_동의_화면으로_보내지_않고_이유를_보인다() throws Exception {
 		String url = "https://client.example/oauth/wrong.json";
 		this.documents.bodies.put(url, document("https://client.example/oauth/other.json", "틀린 문서", List.of(REDIRECT)));

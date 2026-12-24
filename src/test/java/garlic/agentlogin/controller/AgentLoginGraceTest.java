@@ -44,6 +44,15 @@ class AgentLoginGraceTest {
 				"client_id", agent.clientId(), "resource", steps.resource("grace1")));
 		assertThat(steps.error(second, 400)).isEqualTo("invalid_grant");
 		assertThat(steps.mcp("grace1", access2)).isEqualTo(200);
+
+		// 한 번 더 바꾸면 처음 토큰은 바로 전 것이 아니라서, 바꾼 지 얼마 안 됐어도 끊는다.
+		HttpResponse<String> third = steps.token(Map.of("grant_type", "refresh_token", "refresh_token",
+				steps.read(first).get("refresh_token").asString(), "client_id", agent.clientId(), "resource", steps.resource("grace1")));
+		String access3 = steps.read(third).get("access_token").asString();
+		assertThat(steps.mcp("grace1", access3)).isEqualTo(200);
+		assertThat(steps.error(steps.token(Map.of("grant_type", "refresh_token", "refresh_token", refresh, "client_id",
+				agent.clientId(), "resource", steps.resource("grace1"))), 400)).isEqualTo("invalid_grant");
+		assertThat(steps.mcp("grace1", access3)).isEqualTo(401);
 	}
 
 }
