@@ -17,6 +17,7 @@ import garlic.common.Rejection;
 import garlic.member.service.MemberRules;
 import garlic.project.repository.ProjectSql;
 
+/** 서버에서 돌리는 owner 명령. 프로젝트가 없으면 만들고, 주인 자리 초대 링크를 만든다. */
 public final class OwnerCommand {
 
 	public static final String NAME = "owner";
@@ -39,6 +40,11 @@ public final class OwnerCommand {
 	private OwnerCommand() {
 	}
 
+	/**
+	 * 환경 변수의 DB에 접속해 명령을 돌린다.
+	 *
+	 * @return 끝낸 코드. 0은 성공, 1은 DB 오류, 2는 입력이 틀렸거나 거절됨
+	 */
 	public static int run(String[] args, Map<String, String> env, PrintStream out, PrintStream err) {
 		String url = env.getOrDefault("GARLIC_DB_URL", "jdbc:mysql://localhost:3306/garlic");
 		String user = env.getOrDefault("GARLIC_DB_USER", "garlic");
@@ -52,6 +58,7 @@ public final class OwnerCommand {
 		}
 	}
 
+	/** 받은 접속으로 명령을 돌린다. 한 트랜잭션으로 하고, 거절되거나 실패하면 모두 되돌린다. 끝낸 코드는 위와 같다. */
 	public static int run(String[] args, Connection connection, Clock clock, PrintStream out, PrintStream err) {
 		Map<String, String> options;
 		try {

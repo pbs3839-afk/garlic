@@ -29,6 +29,7 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+/** 웹에서 새 프로젝트를 만든다. 파트와 분류는 기본 틀(_template)에서 복사하고, 만든 사람이 주인이 된다. */
 @Service
 public class NewProjectService {
 
@@ -66,11 +67,19 @@ public class NewProjectService {
 		this.clock = clock;
 	}
 
+	/** 고를 수 있는 기본 틀. 지금은 하나뿐이다. */
 	public List<TemplateResponse> templates(SignedIn me) {
 		return List.of(new TemplateResponse(TEMPLATE, "기본 틀", "역할 일곱(기획, 디자인, 프론트, 백엔드 등)과 종류 여섯(결정, 규칙, 약속 등)",
 				this.projects.roles(TEMPLATE), this.projects.kinds(TEMPLATE)));
 	}
 
+	/**
+	 * 적은 키를 쓸 수 있는지 미리 알려 준다. 거절을 던지지 않고 이유를 답에 담는다.
+	 *
+	 * @param me 로그인한 사람
+	 * @param key 확인할 프로젝트 키
+	 * @return 쓸 수 있는지와, 없으면 그 이유
+	 */
 	public KeyCheckResponse checkKey(SignedIn me, String key) {
 		try {
 			checkNewKey(key);
@@ -84,6 +93,14 @@ public class NewProjectService {
 		return new KeyCheckResponse(true, null);
 	}
 
+	/**
+	 * 프로젝트를 만든다.
+	 *
+	 * @param me 로그인한 사람
+	 * @param input 키, 이름, 기본 틀, 공간
+	 * @return 만든 프로젝트
+	 * @throws ApiError 입력이 틀렸거나, 이미 쓰는 키이거나, 내 공간이 아니거나, 주인인 프로젝트 수나 하루 한도에 닿았을 때
+	 */
 	public ProjectSummaryResponse create(SignedIn me, ProjectInputRequest input) {
 		String key = Inputs.text(input.key());
 		checkNewKey(key);
@@ -100,6 +117,7 @@ public class NewProjectService {
 		if (!TEMPLATE.equals(template)) {
 			throw ApiError.invalid("없는 기본 틀이에요. 지금은 기본 틀(_template) 하나뿐이에요.");
 		}
+		// 내 개인 공간에만 만든다
 		SpaceDto space = this.users.personalSpace(me.userId())
 			.orElseThrow(() -> new ApiError(ErrorCode.NO_SPACE, "개인 공간이 없어요. 로그아웃한 뒤 다시 로그인해 주세요."));
 		if (input.spaceId() != null && !input.spaceId().equals(Long.toString(space.id()))) {
@@ -108,6 +126,7 @@ public class NewProjectService {
 		try {
 			this.transaction.executeWithoutResult(tx -> {
 				long now = this.clock.millis();
+				// 계정 줄을 잠가, 동시에 만들어도 한도를 넘지 않게 한다
 				if (!this.users.lockLive(me.userId())) {
 					throw new ApiError(ErrorCode.LEFT_ALREADY, "이미 탈퇴한 계정이에요. 다시 로그인해 주세요.");
 				}
@@ -115,6 +134,7 @@ public class NewProjectService {
 					throw new ApiError(ErrorCode.TOO_MANY_PROJECTS, "주인인 프로젝트가 " + OWNED_MAX + "개예요. 더 만들 수 없어요.");
 				}
 				this.limits.forPerson(DailyLimits.Kind.PROJECTS, since -> this.people.ownedSince(me.userId(), since));
+				// 프로젝트를 만들고 만든 사람을 주인으로 앉힌다
 				String name = this.accounts.nameFor(key, me.email());
 				this.projects.create(key, label, name, now, TEMPLATE);
 				this.projects.setSpace(key, space.id());
@@ -128,6 +148,7 @@ public class NewProjectService {
 		return new ProjectSummaryResponse(key, label, Long.toString(space.id()), SeatRole.OWNER, false);
 	}
 
+	/** 키의 모양을 보고, 서버가 주소로 쓰는 말이면 거절한다. */
 	private static void checkNewKey(String key) {
 		try {
 			MemberRules.checkProjectKey(key, "key");
