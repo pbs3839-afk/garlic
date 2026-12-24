@@ -79,7 +79,7 @@ beforeEach(() => {
       '  if [[ "$*" == *--force-recreate* ]] || ! cmp -s garlic.jar "$FAKE_HOME/running.jar"; then rm -f "$FAKE_HOME/no-new-log"; else touch "$FAKE_HOME/no-new-log"; fi\n' +
       '  cp garlic.jar "$FAKE_HOME/running.jar"\nfi\n' +
       'if [ "$2" = logs ] && [ -f "$FAKE_HOME/no-new-log" ]; then exit 0; fi\n' +
-      'if [ "$2" = logs ]; then if $broken; then echo "APPLICATION FAILED TO START"; else echo "Started GarlicApplication in 9.1 seconds"; fi; fi\n' +
+      'if [ "$2" = logs ]; then if $broken; then cat "$FAKE_HOME/new-fails" 2>/dev/null; echo "APPLICATION FAILED TO START"; else echo "Started GarlicApplication in 9.1 seconds"; fi; fi\n' +
       'if [ "$2 $3" = "up -d" ] && $broken && [ -f "$FAKE_HOME/up-fails" ]; then exit 1; fi\n' +
       'if [ "$2" = run ] && [ -f "$FAKE_HOME/nginx-t" ]; then cat "$FAKE_HOME/nginx-t" >&2; exit 1; fi\n',
     0o755,
@@ -221,6 +221,20 @@ test('새 서버가 뜨지 않으면 직전 실행 파일로 되돌리고 화면
   assert.equal(read(path.join(live, 'garlic.jar')), 'jar old');
   assert.match(read(path.join(live, 'release.properties')), /commit=aaaaaaaaaaaaaaaa/);
   assert.equal(read(path.join(live, 'web/service.html')), 'web old');
+});
+
+test('DB 변경 파일이 실패해 되돌렸으면 DB가 반만 바뀌었을 수 있다고 알린다', () => {
+  for (const line of ['Caused by: x.FlywaySqlScriptException: Failed to execute script 0038_bad.sql', 'Detected failed migration to version 0038 (bad).']) {
+    bundle();
+    write(path.join(home, 'new-fails'), `${line}\n`);
+    const result = run('update');
+
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /직전 실행 파일로 되돌렸다.*DB가 반만 바뀌어 있을 수 있다\(.*0038.*\).*'DB 변경이 실패했을 때'/);
+  }
+  write(path.join(home, 'new-fails'), '');
+  bundle();
+  assert.doesNotMatch(run('update').stderr, /반만 바뀌어/);
 });
 
 test('되돌리기는 직전 판의 실행 파일과 화면을 다시 놓는다', () => {

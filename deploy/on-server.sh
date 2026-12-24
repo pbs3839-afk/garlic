@@ -83,6 +83,9 @@ started_since() {
 	return 1
 }
 
+# 서버가 DB 변경 파일 때문에 뜨지 못했으면 멈추는 문장 뒤에 붙일 말. 실행 파일을 되돌려도 DB는 돌아오지 않는다.
+db_failed=""
+
 restart_server() {
 	local since
 	since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
@@ -93,6 +96,13 @@ restart_server() {
 		return 0
 	fi
 	docker compose logs --no-color --since "$since" --tail 40 garlic >&2 || true
+	# 컨테이너를 새로 만들면 이 로그가 사라지니 지금 본다.
+	local failed
+	failed=$(grep -o -m 1 -E 'Failed to execute script [^ ]+|Detected failed migration to version .*' \
+		<<<"$(docker compose logs --no-color --no-log-prefix --since "$since" garlic 2>/dev/null)" || true)
+	if [ -n "$failed" ]; then
+		db_failed=" DB 변경 파일이 실패해 DB가 반만 바뀌어 있을 수 있다($failed). 고친 판을 올리기 전에 docs/deploy.md의 'DB 변경이 실패했을 때'를 먼저 한다."
+	fi
 	return 1
 }
 
@@ -173,10 +183,10 @@ update() {
 	cp "$new/garlic.jar" "$new/release.properties" .
 	if ! restart_server; then
 		cp "$previous/garlic.jar" "$previous/release.properties" .
-		restart_server || stop "새 서버가 뜨지 않았고 직전 실행 파일로도 뜨지 않았다. 서버가 내려가 있다. 위 로그를 보고 docs/deploy.md의 되살리기를 본다."
-		[ "$kept" = false ] || stop "새 서버가 ${start_wait}초 안에 뜨지 않아서 직전 실행 파일로 되돌렸다. 화면과 Nginx 설정은 직전 판과 다를 수 있다. deploy/ship.sh --rollback 으로 모두 되돌린다. 위 로그를 본다."
+		restart_server || stop "새 서버가 뜨지 않았고 직전 실행 파일로도 뜨지 않았다. 서버가 내려가 있다. 위 로그를 보고 docs/deploy.md의 되살리기를 본다.$db_failed"
+		[ "$kept" = false ] || stop "새 서버가 ${start_wait}초 안에 뜨지 않아서 직전 실행 파일로 되돌렸다. 화면과 Nginx 설정은 직전 판과 다를 수 있다. deploy/ship.sh --rollback 으로 모두 되돌린다. 위 로그를 본다.$db_failed"
 		rm -f "$unfinished"
-		stop "새 서버가 ${start_wait}초 안에 뜨지 않아서 직전 실행 파일로 되돌렸다. 화면과 Nginx 설정은 바꾸지 않았다. 위 로그를 본다."
+		stop "새 서버가 ${start_wait}초 안에 뜨지 않아서 직전 실행 파일로 되돌렸다. 화면과 Nginx 설정은 바꾸지 않았다. 위 로그를 본다.$db_failed"
 	fi
 	swap_folder "$new/web" web
 	if [ -f "$new/preview/index.html" ]; then
