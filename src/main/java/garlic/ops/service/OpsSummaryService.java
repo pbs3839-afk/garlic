@@ -33,10 +33,13 @@ import org.springframework.stereotype.Service;
 @Service
 public class OpsSummaryService {
 
+	// 한 구간의 길이
 	static final Duration DAY = Duration.ofHours(24);
 
+	// 바쁜 주소, 5xx, 느린 주소를 몇 개까지 보여 줄지
 	static final int TOP = 5;
 
+	// 로그 종류를 몇 개까지 보여 줄지
 	static final int TOP_LOGS = 20;
 
 	private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
@@ -65,12 +68,19 @@ public class OpsSummaryService {
 		this.releaseFile = releaseFile;
 	}
 
+	/**
+	 * GET /p/{project}/ops/summary가 돌려줄 운영 요약. 서버 상태, 지난 24시간, 그 전 24시간, 값이 모자란 까닭을 담는다.
+	 *
+	 * @return 운영 요약. 서버가 뜬 지 24시간이 안 됐으면 last_24h는 뜬 때부터이고 previous_24h는 null이다
+	 */
 	public OpsSummary summary() {
+		// 지금의 누적 값과 한 시간마다 남긴 값을 읽는다
 		OpsSnapshot now = this.snapshots.now();
 		List<OpsSnapshot> kept = this.snapshots.kept();
 		Map<OpsLogCounter.Kind, OpsLogCounter.Seen> seen = this.logs.snapshot();
 		List<String> notes = new ArrayList<>();
 
+		// 24시간 전의 값을 찾는다. 없으면 서버가 뜬 때의 값으로 대신하고 그렇다고 적는다
 		OpsSnapshot base = before(kept, now.at() - DAY.toMillis());
 		boolean full = base != null;
 		if (base == null) {
@@ -79,6 +89,8 @@ public class OpsSummaryService {
 					+ "다시 뜨기 전의 값은 서버 메모리에만 있어서 사라졌다.");
 		}
 		OpsSummary.Window last = window(base, now, seen);
+
+		// 24시간 전 값이 있을 때만 그 전 24시간을 만든다. 48시간 전 값도 있어야 한다
 		OpsSummary.Window previous = null;
 		if (full) {
 			OpsSnapshot older = before(kept, base.at() - DAY.toMillis());
@@ -103,12 +115,18 @@ public class OpsSummaryService {
 		return found;
 	}
 
+	/**
+	 * 두 시점의 누적 값을 빼서 그 사이의 요청 수, 4xx·5xx, 느린 요청, DB 연결 대기 실패, 로그 수를 만든다.
+	 *
+	 * @param seen 로그 종류마다 마지막으로 본 시각. 그 전 24시간에는 넘기지 않는다(null)
+	 */
 	static OpsSummary.Window window(OpsSnapshot from, OpsSnapshot to,
 			Map<OpsLogCounter.Kind, OpsLogCounter.Seen> seen) {
 		Map<OpsSnapshot.Request, Long> requests = minus(to.requests(), from.requests());
 		Map<OpsSnapshot.Request, Long> slow = minus(to.slow(), from.slow());
 		Map<OpsLogCounter.Kind, Long> logs = minus(to.logs(), from.logs());
 
+		// 요청을 모두 세고, 4xx와 5xx를 따로 센다. 5xx는 주소마다 남긴다
 		long total = 0;
 		long client = 0;
 		long server = 0;
@@ -127,12 +145,16 @@ public class OpsSummaryService {
 			}
 			byRoute.merge(route(key), count, Long::sum);
 		}
+
+		// 요청이 많은 주소부터 TOP개
 		List<OpsSummary.RouteCount> busiest = byRoute.entrySet()
 			.stream()
 			.map(e -> new OpsSummary.RouteCount(e.getKey(), null, e.getValue()))
 			.sorted(Comparator.comparingLong(OpsSummary.RouteCount::count).reversed().thenComparing(OpsSummary.RouteCount::route))
 			.limit(TOP)
 			.toList();
+
+		// 3초 넘게 걸린 요청을 주소마다 센다
 		List<OpsSummary.RouteCount> slowRoutes = new ArrayList<>();
 		long slowTotal = 0;
 		for (Map.Entry<OpsSnapshot.Request, Long> entry : slow.entrySet()) {
@@ -140,6 +162,7 @@ public class OpsSummaryService {
 			slowRoutes.add(new OpsSummary.RouteCount(route(entry.getKey()), entry.getKey().status(), entry.getValue()));
 		}
 
+		// 경고와 오류 로그를 수준마다 합치고, 종류마다 센다. 오류를 먼저, 많은 것부터 놓는다
 		Map<String, Long> logTotals = new TreeMap<>();
 		logTotals.put("ERROR", 0L);
 		logTotals.put("WARN", 0L);
@@ -160,6 +183,7 @@ public class OpsSummaryService {
 				top(slowRoutes, TOP), logTotals, logCounts.subList(0, Math.min(TOP_LOGS, logCounts.size())));
 	}
 
+	// 지금 서버 상태: 뜬 시각, 배포된 판, DB 연결, 메모리(MB), DB 연결 수, 남은 디스크
 	private OpsSummary.Server server(long now) {
 		Runtime runtime = Runtime.getRuntime();
 		long used = runtime.totalMemory() - runtime.freeMemory();
@@ -172,6 +196,7 @@ public class OpsSummaryService {
 				(totalDisk == 0) ? 0 : round(100.0 * (totalDisk - freeDisk) / totalDisk));
 	}
 
+	// 같은 이름의 지표를 모두 더한다. 값이 없으면(NaN) 뺀다
 	private long gauge(String name) {
 		double sum = 0;
 		for (Gauge gauge : this.registry.find(name).gauges()) {
@@ -203,6 +228,7 @@ public class OpsSummaryService {
 		return commit.isEmpty() ? null : commit.substring(0, Math.min(7, commit.length()));
 	}
 
+	// later에서 earlier를 뺀다. 늘어난 키만 남긴다
 	static <K> Map<K, Long> minus(Map<K, Long> later, Map<K, Long> earlier) {
 		Map<K, Long> result = new HashMap<>();
 		later.forEach((key, value) -> {
@@ -225,10 +251,12 @@ public class OpsSummaryService {
 		return key.method() + " " + key.uri();
 	}
 
+	// 서울 시각의 ISO 문자열
 	static String time(long millis) {
 		return TIME.format(Instant.ofEpochMilli(millis).atZone(SEOUL).withNano(0));
 	}
 
+	// 밀리초를 소수 한 자리의 시간으로
 	static double hours(long millis) {
 		return round(millis / 3_600_000.0);
 	}

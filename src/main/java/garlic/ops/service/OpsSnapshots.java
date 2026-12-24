@@ -49,10 +49,12 @@ public class OpsSnapshots {
 		keep(new OpsSnapshot(this.startedAt, Map.of(), Map.of(), Map.of(), 0));
 	}
 
+	/** 서버가 뜬 시각(밀리초). */
 	public long startedAt() {
 		return this.startedAt;
 	}
 
+	/** 서버가 뜬 뒤 한 시간마다 지금 값을 남긴다. */
 	@Scheduled(fixedDelayString = "PT1H", initialDelayString = "PT1H")
 	public void hourly() {
 		keep(now());
@@ -62,12 +64,14 @@ public class OpsSnapshots {
 	public OpsSnapshot now() {
 		Map<OpsSnapshot.Request, Long> requests = new HashMap<>();
 		Map<OpsSnapshot.Request, Long> slow = new HashMap<>();
+		// 요청 지표에서 (방법, 주소, 응답 코드)마다 요청 수를 센다
 		for (Timer timer : this.registry.find("http.server.requests").timers()) {
 			OpsSnapshot.Request key = new OpsSnapshot.Request(tag(timer, "method"), tag(timer, "uri"), tag(timer, "status"));
 			requests.merge(key, timer.count(), Long::sum);
 			if (streaming(key)) {
 				continue;
 			}
+			// 3초 버킷에 든 수가 3초 안에 끝난 요청이다. 나머지를 느린 요청으로 센다
 			long fast = -1;
 			for (CountAtBucket bucket : timer.takeSnapshot().histogramCounts()) {
 				if (bucket.bucket(TimeUnit.SECONDS) == SLOW_SECONDS) {
@@ -78,6 +82,7 @@ public class OpsSnapshots {
 				slow.merge(key, timer.count() - fast, Long::sum);
 			}
 		}
+		// 로그 경고·오류 수와 DB 연결 대기 실패 수를 더한다
 		Map<OpsLogCounter.Kind, Long> logCounts = new HashMap<>();
 		this.logs.snapshot().forEach((kind, seen) -> logCounts.put(kind, seen.count()));
 		long timeouts = 0;
@@ -92,6 +97,7 @@ public class OpsSnapshots {
 		return List.copyOf(this.kept);
 	}
 
+	// 새 값을 뒤에 붙이고 KEEP보다 오래된 것을 앞에서 버린다. 하나는 늘 남긴다
 	synchronized void keep(OpsSnapshot snapshot) {
 		this.kept.addLast(snapshot);
 		long oldest = snapshot.at() - KEEP.toMillis();
