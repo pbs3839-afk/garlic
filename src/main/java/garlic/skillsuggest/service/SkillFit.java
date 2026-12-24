@@ -38,14 +38,26 @@ public class SkillFit {
 		this.server = server;
 	}
 
+	/** 다시 놓은 후보. byFit이 false면 받은 순서 그대로다. */
 	public record Ordered(List<SkillCandidate> candidates, boolean byFit) {
 	}
 
+	/**
+	 * 후보를 이 프로젝트 글과 가까운 순서로 다시 놓는다.
+	 *
+	 * @param project 프로젝트 키
+	 * @param role 파트 키
+	 * @param terms 보낸 검색어
+	 * @param languages 설정 저장소의 언어
+	 * @param candidates 별 많은 순서로 받은 후보
+	 * @return 다시 놓은 후보. 검색 서버가 꺼졌거나 실패하면 받은 순서 그대로
+	 */
 	public Ordered order(String project, String role, List<String> terms, List<String> languages,
 			List<SkillCandidate> candidates) {
 		if (!this.server.enabled() || candidates.size() < 2) {
 			return new Ordered(candidates, false);
 		}
+		// 같은 출처는 하나로 합쳐 검색 서버에 보낼 글을 만든다
 		Map<String, SkillCandidate> byId = new LinkedHashMap<>();
 		List<SearchServer.Doc> docs = new ArrayList<>();
 		for (SkillCandidate candidate : candidates) {
@@ -60,6 +72,7 @@ public class SkillFit {
 		if (ranked.isEmpty() || ranked.get().isEmpty()) {
 			return new Ordered(candidates, false);
 		}
+		// 검색 서버가 준 순서대로 놓고, 순위에 없는 것은 뒤에 붙인다
 		List<SkillCandidate> ordered = new ArrayList<>();
 		for (String id : ranked.get()) {
 			SkillCandidate candidate = byId.remove(id);
@@ -71,6 +84,7 @@ public class SkillFit {
 		return new Ordered(List.copyOf(ordered), true);
 	}
 
+	/** 파트, 검색어, 언어, 승인된 세팅, 최근 유효 항목을 줄마다 모은 프로젝트 글. 팀 서버 밖으로 나가지 않는다. */
 	private String projectText(String project, String role, List<String> terms, List<String> languages) {
 		List<String> lines = new ArrayList<>();
 		lines.add(role);
