@@ -5,7 +5,7 @@ import java.time.format.DateTimeParseException;
 
 /**
  * 할 일의 기간(시작일~마감). 둘 다 비워도 되고 하나만 적어도 된다. 둘 다 적으면 시작일이 마감보다 늦지 않다.
- * 화면(TaskService)과 도구(CreateTaskTool)가 같이 쓴다. 거절 문장은 부른 쪽이 자기 말투로 쓴다.
+ * 화면(TaskService)과 할 일 만들기(CreateTaskService)가 같이 쓴다. 거절 문장은 부른 쪽이 자기 말투로 쓴다.
  */
 public record TaskDates(LocalDate startOn, LocalDate dueOn) {
 
