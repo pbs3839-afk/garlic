@@ -23,9 +23,9 @@ deploy/ship.sh
 3. 새로 들어가는 PR과 DB 변경 파일을 보여 준다. `y`를 눌러야 이어 간다.
 4. `origin/main`을 임시 폴더에 꺼내 화면과 서버를 빌드하고 묶는다. 내 작업 폴더와 브랜치는 건드리지 않는다. JDK 17 이상과 Node 22가 있어야 한다.
 5. 묶음을 서버로 보낸다.
-6. 서버에서 DB를 백업하고, 설정 파일(`compose.yaml`, `Dockerfile`, `.dockerignore`, `mysql-init.sh`, `db_accounts.sql`, `backup.sh`, `status.sh`, `restore.sh`, `env.example`)이 그대로인지 본다. 하나라도 바뀌었으면 아무것도 바꾸지 않고 멈춘다.
+6. 서버에서 DB를 백업하고, 설정 파일(`compose.yaml`, `Dockerfile`, `.dockerignore`, `mysql-init.sh`, `db_accounts.sql`, `backup.sh`, `status.sh`, `restore.sh`, `env.example`)이 그대로인지 본다. 하나라도 바뀌었으면 아무것도 바꾸지 않고 멈춘다. Nginx 설정이 바뀌었으면 임시 컨테이너에서 `nginx -t`로 확인하고, 통과하지 못하면 역시 멈춘다.
 7. 직전 판(실행 파일, `release.properties`, 화면, Nginx 설정)을 서버의 `~/garlic-prev`에 남기고 실행 파일을 바꿔 서버를 다시 띄운다. 3분 안에 `Started GarlicApplication`이 나오지 않으면 직전 실행 파일로 스스로 되돌리고 멈춘다.
-8. 화면(`web/`)을 맞추고, Nginx 설정이 바뀌었으면 맞춘 뒤 Nginx를 다시 띄운다.
+8. 화면(`web/`)을 맞추고, Nginx 설정이 바뀌었으면 맞춘 뒤 Nginx를 다시 띄운다. 끝으로 서버 안에서 Nginx를 거쳐 `/healthz`가 200인지 본다. 새 Nginx 설정으로 30초 안에 200이 나오지 않으면 Nginx 설정만 직전 것으로 되돌리고 실패로 끝난다.
 
 서버가 다시 뜨는 10~20초 동안 서버 주소는 502다. 화면만 바뀐 판도 같은 명령으로 올린다. 미리보기(`/preview/`)까지 바꾸려면 `deploy/ship.sh --preview`로 올린다.
 
