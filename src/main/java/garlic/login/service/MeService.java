@@ -12,6 +12,7 @@ import garlic.project.dto.ProjectSummaryResponse;
 
 import org.springframework.stereotype.Service;
 
+/** 로그인한 사람의 계정, 공간, 들어간 프로젝트를 읽는다. */
 @Service
 public class MeService {
 
@@ -24,6 +25,7 @@ public class MeService {
 		this.people = people;
 	}
 
+	/** 내 정보와 공간, 프로젝트, 화면이 바꾸는 요청에 실을 CSRF 값을 준다. */
 	public AccountResponse me(SignedIn me) {
 		List<SpaceResponse> spaces = this.users.spaces(me.userId())
 			.stream()
