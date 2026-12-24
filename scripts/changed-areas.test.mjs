@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -25,6 +27,45 @@ test('검색 서버만 바꾸면 search만 돈다', () => {
 
 test('플러그인과 훅만 바꾸면 hooks만 돈다', () => {
   assert.deepEqual(on(decide(['plugin/hooks/news.mjs', 'AGENTS.md', 'docs/prompts/agent.md'])), ['hooks']);
+});
+
+test('다른 잡의 시험이 읽는 파일을 바꾸면 그 잡도 돈다', () => {
+  for (const file of ['deploy/compose.yaml', 'deploy/env.example', 'deploy/nginx/templates/routes.conf.template']) {
+    assert.deepEqual(on(decide([file])), ['server', 'web', 'hooks'], file);
+  }
+  assert.deepEqual(on(decide(['scripts/new_project.sql'])), ['server', 'hooks']);
+  assert.deepEqual(on(decide(['scripts/pr-size.mjs'])), ['hooks']);
+  assert.deepEqual(on(decide(['LICENSE'])), ['hooks']);
+});
+
+// 임시 저장소에 커밋 하나를 두고, change가 바꾼 것을 다음 커밋으로 만들어 스크립트가 고른 잡을 돌려준다.
+function runOn(files, change) {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'garlic-areas-'));
+  const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.test', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' });
+  const write = (file) => {
+    fs.mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+    fs.writeFileSync(path.join(repo, file), `${file}\n`.repeat(20));
+  };
+  git('init', '-q', '-b', 'main');
+  files.forEach(write);
+  git('add', '-A');
+  git('commit', '-q', '-m', 'a');
+  git('switch', '-q', '-c', 'pr');
+  change({ git, write });
+  git('add', '-A');
+  git('commit', '-q', '-m', 'b');
+  const { GITHUB_OUTPUT, ...env } = process.env;
+  const out = execFileSync(process.execPath, [path.join(REPO, 'scripts/changed-areas.mjs'), 'main'], { cwd: repo, encoding: 'utf8', env });
+  return AREAS.filter((area) => out.includes(`${area}=true`));
+}
+
+test('파일을 옮기면 옛 자리의 시험도 돌리고, 문서를 지우면 hooks를 돌린다', () => {
+  const move = (from, to) => ({ git }) => {
+    git('mv', from, to);
+  };
+  assert.deepEqual(runOn(['src/A.java', 'docs/x.md'], move('src/A.java', 'docs/A.java')), ['server', 'hooks']);
+  assert.deepEqual(runOn(['docs/agent-tools.md', 'docs/x.md'], ({ git }) => git('rm', '-q', 'docs/agent-tools.md')), ['hooks']);
+  assert.deepEqual(runOn(['docs/x.md'], ({ write }) => write('docs/한글 문서.md')), []);
 });
 
 test('설계 문서만 바꾸면 아무 잡도 돌지 않는다', () => {
