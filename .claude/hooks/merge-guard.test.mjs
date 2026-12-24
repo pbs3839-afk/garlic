@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -44,6 +44,34 @@ test('gh pr merge와 main으로 넣는 명령만 잡는다', () => {
   assert.equal(mergeCommand(bash('git push -u origin cursor/lean-agent-instructions-0f7f'), onFeature), null);
   assert.equal(mergeCommand(bash('git commit -m "main 푸시" && git push -u origin cursor/foo'), onFeature), null);
   assert.equal(mergeCommand('{깨진'), null);
+});
+
+test('셸 명령을 돌리는 도구마다 이 훅을 건다', () => {
+  const settings = JSON.parse(readFileSync(new URL('../settings.json', import.meta.url), 'utf8'));
+  const group = settings.hooks.PreToolUse.find(({ hooks }) => hooks.some(({ command }) => command.includes('merge-guard.mjs')));
+  for (const tool of ['Bash', 'PowerShell', 'Monitor']) assert.match(tool, new RegExp(`^(?:${group.matcher})$`));
+});
+
+test('윈도우의 .exe와 PowerShell 꼴로 머지와 main 푸시를 숨기지 못한다', () => {
+  const powershell = (command) => JSON.stringify({ tool_name: 'PowerShell', tool_input: { command } });
+  for (const input of [bash, powershell]) {
+    assert.deepEqual(mergeCommand(input('gh.exe pr merge 5'), onFeature), { target: '5' });
+    assert.deepEqual(mergeCommand(input('GIT.EXE push origin main'), onFeature), BLOCK);
+    assert.deepEqual(mergeCommand(input('& "C:\\Program Files\\Git\\cmd\\git.exe" push origin main'), onFeature), BLOCK);
+    assert.deepEqual(mergeCommand(input('bash.exe -c "git push origin main"'), onFeature), BLOCK);
+    assert.deepEqual(mergeCommand(input('pwsh -NoProfile -Command "git push origin main"'), onFeature), BLOCK);
+    assert.deepEqual(mergeCommand(input('cmd.exe /c gh pr merge 5'), onFeature), { target: '5' });
+    assert.deepEqual(mergeCommand(input('curl.exe -X PUT https://api.github.com/repos/o/r/pulls/9/merge'), onFeature), BLOCK);
+    assert.equal(mergeCommand(input('git.exe push -u origin claude/x'), onFeature), null);
+    assert.equal(mergeCommand(input('digit.exe push origin main'), onFeature), null);
+    assert.equal(mergeCommand(input('pwsh -Command "git push origin claude/x"'), onFeature), null);
+  }
+  assert.deepEqual(mergeCommand(powershell('C:\\Git\\cmd\\git.exe push origin main'), onFeature), BLOCK);
+  assert.deepEqual(mergeCommand(powershell('git push `\r\n  origin main'), onFeature), BLOCK);
+  assert.deepEqual(mergeCommand(powershell('git add .; if ($?) { git push origin main }'), onFeature), BLOCK);
+  assert.deepEqual(mergeCommand(powershell('try { gh pr merge 5 } catch { }'), onFeature), { target: '5' });
+  assert.equal(mergeCommand(powershell('git push -u origin `\n  claude/x'), onFeature), null);
+  assert.equal(mergeCommand(powershell('Get-ChildItem C:\\src; git commit -m "gh pr merge를 막는다"'), onFeature), null);
 });
 
 test('gh의 전역 선택지와 선택지 순서로 머지를 숨기지 못한다', () => {
