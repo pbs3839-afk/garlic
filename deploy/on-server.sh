@@ -84,7 +84,8 @@ started_since() {
 restart_server() {
 	local since
 	since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-	docker compose up -d --build garlic || return 1
+	# 실행 파일이 직전과 같아도 새로 띄운다. 그대로 두면 새 시작 로그가 없어 뜨지 않은 것으로 잘못 본다.
+	docker compose up -d --build --force-recreate garlic || return 1
 	if started_since "$since"; then
 		docker compose logs --no-color --since "$since" garlic 2>/dev/null | grep -E '할 일 [0-9]+건을 끝냈다|할 일을 자동으로 끝내지|Started GarlicApplication' || true
 		return 0
