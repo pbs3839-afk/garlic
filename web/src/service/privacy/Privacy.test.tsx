@@ -13,7 +13,8 @@ describe('개인정보처리방침', () => {
     }
     expect(screen.getByText(/^거절한 요청은 보낸 곳의 주소\(IP\)와 같이 남겨요\./)).toBeInTheDocument();
     expect(screen.getByText(/^서버 로그는 서버, DB, 앞단\(Nginx\)마다 20MB짜리 파일 5개까지/)).toBeInTheDocument();
-    expect(screen.getByText(/^탈퇴: 내 계정 메뉴에서 탈퇴하면/)).toBeInTheDocument();
+    expect(screen.getByText(/^탈퇴: 내 계정 메뉴에서 탈퇴하면 메일 주소\(초대 기록에 남은 것 포함\)/)).toBeInTheDocument();
+    expect(screen.getByText(/^초대: 초대받은 사람이 가입하지 않으면/)).toBeInTheDocument();
     expect(screen.getByText(/^프로젝트 닫기: 주인이 프로젝트 설정에서 닫으면/)).toBeInTheDocument();
     expect(screen.getByText('지운 뒤에도 매일 만드는 백업 파일에 최대 14일 남았다가 지워져요.')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: PRIVACY_CONTACT ?? '' })).toHaveAttribute('href', `mailto:${PRIVACY_CONTACT}`);

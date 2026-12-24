@@ -77,7 +77,8 @@ class ServerDatabaseTest {
 					"0029 0029_setting_watches.sql", "0030 0030_task_start_on.sql", "0031 0031_project_paths.sql",
 					"0032 0032_setting_choices.sql", "0033 0033_skill_suggest.sql", "0034 0034_item_guards.sql",
 					"0035 0035_rule_slips.sql", "0036 0036_github_webhook.sql",
-					"0037 0037_daily_limit_indexes.sql", "R R_app_grants.sql");
+					"0037 0037_daily_limit_indexes.sql", "0038 0038_history_changed_at.sql",
+					"0039 0039_invite_email_erase.sql", "R R_app_grants.sql");
 		assertThat(this.jdbc.queryForObject("SELECT count(*) FROM information_schema.tables "
 				+ "WHERE table_schema = database() AND table_name <> 'flyway_schema_history'", Long.class))
 			.isEqualTo(28);
@@ -208,6 +209,21 @@ class ServerDatabaseTest {
 				String.valueOf(this.jdbc.queryForMap("EXPLAIN " + sql).get("possible_keys")))
 			.as(sql)
 			.contains(index));
+	}
+
+	@Test
+	void 소식을_찾는_쿼리는_바뀐_때_인덱스를_쓸_수_있다() {
+		Map<String, String> queries = Map.of(
+				"SELECT h.id FROM item_history h JOIN items i ON i.id = h.item_id WHERE i.project = 'game' "
+						+ "AND h.changed_at > 1 AND h.changed_at <= 2",
+				"idx_item_history_changed",
+				"SELECT h.id FROM task_history h JOIN tasks t ON t.id = h.task_id WHERE t.project = 'game' "
+						+ "AND h.changed_at > 1 AND h.changed_at <= 2",
+				"idx_task_history_changed");
+		queries.forEach((sql, index) -> assertThat(this.jdbc.queryForList("EXPLAIN " + sql)
+			.stream()
+			.filter(row -> "h".equals(row.get("table")))
+			.map(row -> String.valueOf(row.get("possible_keys")))).as(sql).singleElement().asString().contains(index));
 	}
 
 	@Test

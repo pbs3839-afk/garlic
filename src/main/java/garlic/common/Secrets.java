@@ -89,8 +89,13 @@ public final class Secrets {
 	/** 비밀 값처럼 보이는 것이 있으면 거절한다. 에이전트가 넣는 글과 사람이 화면에서 넣는 글 모두에 쓴다. */
 	public static void checkNoSecrets(String... texts) {
 		if (looksLikeSecret(texts)) {
-			throw new Rejection("비밀 값처럼 보이는 내용이 들어 있어요.", "토큰이나 비밀번호를 빼고 환경 변수 이름만 적어 다시 불러 주세요.");
+			throw rejection();
 		}
+	}
+
+	/** 비밀 값이 있을 때 도구가 쓰는 거절. */
+	public static Rejection rejection() {
+		return new Rejection("비밀 값처럼 보이는 내용이 들어 있어요.", "토큰이나 비밀번호를 빼고 환경 변수 이름만 적어 다시 불러 주세요.");
 	}
 
 }

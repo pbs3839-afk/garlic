@@ -1,7 +1,7 @@
 #!/bin/bash
 # 서버 상태를 하루 한 번 디스코드에 보낸다. 서버의 배포 폴더에서 돈다. cron이 백업 다음에 돌린다.
 #   ./status.sh
-# 디스크, 남은 메모리, 컨테이너 셋의 상태와 다시 뜬 횟수, 지난 24시간의 서버 오류(ERROR)와 경고(WARN) 수를 보낸다.
+# 디스크, 남은 메모리, 마지막 백업, 컨테이너 셋의 상태와 다시 뜬 횟수, 지난 24시간의 서버 오류(ERROR)와 경고(WARN) 수를 보낸다.
 # 오류 내용은 보내지 않고 수만 보낸다. 오류에는 사용자가 보낸 값이 섞일 수 있다(개인정보처리방침의 "서버 로그").
 # 글은 백업 실패 알림과 같은 채널(.env 의 GARLIC_BACKUP_DISCORD_WEBHOOK)로 간다. 없으면 화면에만 찍는다.
 set -euo pipefail
@@ -42,6 +42,17 @@ lines+=("디스크: ${disk}% 썼어요")
 memory=$(awk '/^MemAvailable:/ { print int($2 / 1024) }' "$meminfo")
 lines+=("남은 메모리: ${memory}MB")
 [ "$memory" -ge 150 ] || worry=true
+
+# backup.sh가 끝까지 간 때(초). 백업은 하루 한 번이라 26시간이 넘으면 하루를 걸렀다.
+backup=$(cat backups/last-success 2> /dev/null || true)
+if [[ "$backup" =~ ^[0-9]+$ ]]; then
+	hours=$((($(date +%s) - backup) / 3600))
+	lines+=("마지막 백업: ${hours}시간 전")
+	[ "$hours" -lt 26 ] || worry=true
+else
+	lines+=("마지막 백업: 성공한 기록이 없어요")
+	worry=true
+fi
 
 if ! command -v docker > /dev/null; then
 	lines+=("컨테이너: docker 명령을 찾지 못했어요")

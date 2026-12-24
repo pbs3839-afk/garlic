@@ -1,0 +1,52 @@
+# 알림 규칙(monitoring/rules.yml)의 시험. CI의 hooks 잡이 promtool로 돌린다. 묶음에는 들어가지 않는다.
+# 로컬에서: docker run --rm --entrypoint promtool -v "$PWD/deploy:/deploy:ro" prom/prometheus:v3.16.0 test rules /deploy/rules.test.yml
+# 5xx 지표는 첫 오류가 난 뒤에야 생긴다. "_"는 아직 없는 때다.
+rule_files:
+  - monitoring/rules.yml
+evaluation_interval: 30s
+tests:
+  - name: 새로 생긴 5xx 지표의 첫 값도 센다
+    interval: 30s
+    input_series:
+      - series: 'up{job="garlic",instance="garlic:8081"}'
+        values: '1x80'
+      - series: 'http_server_requests_seconds_count{job="garlic",instance="garlic:8081",status="500",uri="/api/me"}'
+        values: '_x40 50x40'
+    alert_rule_test:
+      - eval_time: 21m
+        alertname: GarlicServerErrors
+        exp_alerts:
+          - exp_annotations:
+              title: '서버 오류(5xx)가 늘었어요'
+              summary: '지난 10분 동안 5xx 응답이 50번 나왔어요. Grafana의 ''Garlic 서버'' 대시보드에서 어느 주소인지 보고 서버 로그를 확인해 주세요.'
+      # 10분이 지나도록 더 늘지 않으면 풀린다.
+      - eval_time: 32m
+        alertname: GarlicServerErrors
+        exp_alerts: []
+
+  - name: 첫 값 뒤에 늘어난 것을 두 번 세지 않는다
+    interval: 30s
+    input_series:
+      - series: 'up{job="garlic",instance="garlic:8081"}'
+        values: '1x80'
+      - series: 'http_server_requests_seconds_count{job="garlic",instance="garlic:8081",status="500",uri="/api/me"}'
+        values: '_x40 1 2 3 4x40'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: GarlicServerErrors
+        exp_alerts: []
+
+  - name: Prometheus가 쉬었다 돌아와도 전에 쌓인 오류를 새것으로 보지 않는다
+    interval: 30s
+    input_series:
+      - series: 'up{job="garlic",instance="garlic:8081"}'
+        values: '1x20 _x40 1x40'
+      - series: 'http_server_requests_seconds_count{job="garlic",instance="garlic:8081",status="500",uri="/api/me"}'
+        values: '200x20 _x40 200x40'
+    alert_rule_test:
+      - eval_time: 32m
+        alertname: GarlicServerErrors
+        exp_alerts: []
+      - eval_time: 45m
+        alertname: GarlicServerErrors
+        exp_alerts: []

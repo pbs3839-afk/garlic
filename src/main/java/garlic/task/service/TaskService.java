@@ -9,15 +9,13 @@ import java.util.Map;
 
 import garlic.common.ApiError;
 import garlic.common.ErrorCode;
-import garlic.common.DailyLimits;
+import garlic.common.HiddenLetters;
 import garlic.common.Inputs;
-import garlic.common.Secrets;
 import garlic.item.service.ItemRules;
 import garlic.login.dto.SignedIn;
 import garlic.member.dto.PersonDto;
 import garlic.member.dto.SeatDto;
 import garlic.member.repository.SeatRepository;
-import garlic.project.repository.ProjectRepository;
 import garlic.task.dto.TaskChangeRequest;
 import garlic.task.dto.TaskClaimDto;
 import garlic.task.dto.TaskClaimResponse;
@@ -48,8 +46,6 @@ public class TaskService {
 
 	private static final Logger log = LoggerFactory.getLogger(TaskService.class);
 
-	static final int BODY_MAX = 4000;
-
 	static final int LIST_MAX = 100;
 
 	static final int LOGS_PER_TASK = 3;
@@ -62,19 +58,16 @@ public class TaskService {
 
 	private final TaskRepository tasks;
 
-	private final ProjectRepository settings;
+	private final CreateTaskService creating;
 
 	private final TransactionTemplate transaction;
 
 	private final Clock clock;
 
-	private final DailyLimits limits;
-
-	public TaskService(SeatRepository people, TaskRepository tasks, ProjectRepository settings, TransactionTemplate transaction, Clock clock, DailyLimits limits) {
-		this.limits = limits;
+	public TaskService(SeatRepository people, TaskRepository tasks, CreateTaskService creating, TransactionTemplate transaction, Clock clock) {
 		this.people = people;
 		this.tasks = tasks;
-		this.settings = settings;
+		this.creating = creating;
 		this.transaction = transaction;
 		this.clock = clock;
 	}
@@ -87,7 +80,7 @@ public class TaskService {
 	 * @param status 쉼표로 여럿 적은 상태. 비우면 열린 일과 맡은 일만 준다
 	 * @param assignees 담당자 이름들. 비우면 담당자로 거르지 않는다
 	 * @param unassigned 담당자 없는 일도 고를지
-	 * @return 할 일(100개까지)과 고를 수 있는 담당자 이름
+	 * @return 할 일(100개까지)과 전체 수, 고를 수 있는 담당자 이름
 	 * @throws ApiError 없는 상태를 적었거나, 담당자가 50명을 넘거나, 이 프로젝트에 자리가 없을 때
 	 */
 	public TaskListResponse list(SignedIn me, String key, String status, List<String> assignees, boolean unassigned) {
@@ -119,8 +112,11 @@ public class TaskService {
 		// 고를 수 있는 담당자: 지금 팀원과, 나갔지만 아직 맡은 일이 있는 사람
 		List<String> people = new ArrayList<>(this.people.active(key).stream().map(PersonDto::name).toList());
 		this.tasks.takenAssignees(key).stream().filter(name -> !people.contains(name)).forEach(people::add);
-		List<TaskDto> found = this.tasks.list(key, statuses, new TaskPeople(names, unassigned), LIST_MAX);
-		return new TaskListResponse(seat.name(), seat.approves(), people, views(key, found));
+		TaskPeople chosen = new TaskPeople(names, unassigned);
+		List<TaskDto> found = this.tasks.list(key, statuses, chosen, LIST_MAX);
+		// 한도에 닿은 때만 전체 수를 센다
+		int total = found.size() < LIST_MAX ? found.size() : this.tasks.countList(key, statuses, chosen);
+		return new TaskListResponse(seat.name(), seat.approves(), people, total, views(key, found));
 	}
 
 	/**
@@ -134,26 +130,17 @@ public class TaskService {
 	 */
 	public TaskResponse create(SignedIn me, String key, TaskCreateRequest request) {
 		SeatDto seat = seat(key, me);
-		String title = Inputs.text(request.title());
-		String body = Inputs.text(request.body());
-		String role = Inputs.optional(request.role());
-		TaskDates dates = dates(request.startOn(), request.dueOn());
-		// 길이, 파트, 비밀 값을 확인한다
-		if (title.isEmpty() || Inputs.length(title) > ItemRules.TITLE_MAX) {
-			throw ApiError.invalid("제목은 1~" + ItemRules.TITLE_MAX + "자예요. 무엇을 할지 한 줄로 적어 주세요.");
+		long id;
+		try {
+			id = this.creating.byPerson(key, seat.name(), new CreateTaskService.Request(HiddenLetters.text(request.title()),
+					HiddenLetters.text(request.body()), Inputs.optional(request.role()), request.startOn(), request.dueOn())).id();
 		}
-		if (Inputs.length(body) > BODY_MAX) {
-			throw ApiError.invalid("설명은 " + BODY_MAX + "자까지예요. 길면 문서에 적고 위치만 남겨 주세요.");
+		catch (CreateTaskService.Refused refused) {
+			throw refusal(refused.problem(), request);
 		}
-		if (role != null && !this.settings.roleKeys(key).contains(role)) {
-			throw ApiError.invalid("이 프로젝트에 없거나 꺼 둔 파트예요(" + role + "). 파트를 다시 골라 주세요.");
+		catch (TaskDates.Invalid e) {
+			throw refusal(e.problem());
 		}
-		if (Secrets.looksLikeSecret(title, body)) {
-			throw new ApiError(ErrorCode.SECRET, "비밀 값처럼 보이는 것이 있어요. 토큰과 비밀번호는 적지 말고 지운 뒤 다시 해 주세요.");
-		}
-		// 하루 한도를 보고 저장한다
-		this.limits.forPerson(DailyLimits.Kind.TASKS, since -> this.tasks.countCreatedSince(key, since));
-		long id = this.tasks.insert(key, title, body, role, dates.startOn(), dates.dueOn(), seat.name(), "human", null, this.clock.millis());
 		log.info("할 일 만듦: 프로젝트={} 할 일={} 사람={}", key, id, me.userId());
 		return view(key, id);
 	}
@@ -354,12 +341,29 @@ public class TaskService {
 			return TaskDates.parse(startText, dueText);
 		}
 		catch (TaskDates.Invalid e) {
-			throw ApiError.invalid(switch (e.problem()) {
-				case START_FORMAT -> "시작일은 2026-12-01 같은 날짜로 적어 주세요.";
-				case DUE_FORMAT -> "마감은 2026-12-01 같은 날짜로 적어 주세요.";
-				case ORDER -> "시작일이 마감보다 늦어요. 두 날짜를 다시 골라 주세요.";
-			});
+			throw refusal(e.problem());
 		}
+	}
+
+	private static ApiError refusal(TaskDates.Problem problem) {
+		return ApiError.invalid(switch (problem) {
+			case START_FORMAT -> "시작일은 2026-12-01 같은 날짜로 적어 주세요.";
+			case DUE_FORMAT -> "마감은 2026-12-01 같은 날짜로 적어 주세요.";
+			case ORDER -> "시작일이 마감보다 늦어요. 두 날짜를 다시 골라 주세요.";
+		});
+	}
+
+	/** 까닭마다 사람이 화면에서 읽을 문장. */
+	private static ApiError refusal(CreateTaskService.Problem problem, TaskCreateRequest request) {
+		return switch (problem) {
+			case TITLE -> ApiError.invalid("제목은 1~" + ItemRules.TITLE_MAX + "자예요. 무엇을 할지 한 줄로 적어 주세요.");
+			case BODY -> ApiError.invalid("설명은 " + CreateTaskService.BODY_MAX + "자까지예요. 길면 문서에 적고 위치만 남겨 주세요.");
+			case UNKNOWN_ROLE ->
+				ApiError.invalid("이 프로젝트에 없거나 꺼 둔 파트예요(" + Inputs.text(request.role()) + "). 파트를 다시 골라 주세요.");
+			case SECRET -> new ApiError(ErrorCode.SECRET, "비밀 값처럼 보이는 것이 있어요. 토큰과 비밀번호는 적지 말고 지운 뒤 다시 해 주세요.");
+			// 에이전트가 만들 때만 보는 것이다
+			case UNKNOWN_AGENT_ROLE, NOT_APPROVER -> throw new IllegalStateException("화면에서 나올 수 없는 거절: " + problem);
+		};
 	}
 
 	private static void requireSame(TaskDto task, long readAt) {

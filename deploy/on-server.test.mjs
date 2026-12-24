@@ -50,6 +50,7 @@ function run(command, { args = [] } = {}) {
       PATH: `${bin}:${process.env.PATH}`,
       HOME: home,
       GARLIC_START_WAIT: '6',
+      GARLIC_NGINX_WAIT: '0',
       FAKE_HOME: home,
     },
   });
@@ -67,13 +68,28 @@ beforeEach(() => {
   release(live, 'aaaaaaaaaaaaaaaa', 'old');
   write(path.join(live, '.env'), 'GARLIC_DOMAIN=garlic.test\n');
   write(path.join(live, 'web/old-only.js'), 'old');
+  write(path.join(home, 'running.jar'), 'jar old');
   write(
     path.join(bin, 'docker'),
     '#!/bin/bash\necho "$*" >> "$FAKE_HOME/docker.log"\n' +
       'broken=false\n' +
       'if [ -f "$FAKE_HOME/all-fail" ] || { [ -f "$FAKE_HOME/new-fails" ] && grep -q "jar new" garlic.jar; }; then broken=true; fi\n' +
+      // Compose처럼 실행 파일이 그대로이고 --force-recreate 도 없으면 컨테이너를 새로 만들지 않아 새 시작 로그가 없다.
+      'if [ "$2 $3 $4" = "up -d --build" ]; then\n' +
+      '  if [[ "$*" == *--force-recreate* ]] || ! cmp -s garlic.jar "$FAKE_HOME/running.jar"; then rm -f "$FAKE_HOME/no-new-log"; else touch "$FAKE_HOME/no-new-log"; fi\n' +
+      '  cp garlic.jar "$FAKE_HOME/running.jar"\nfi\n' +
+      'if [ "$2" = logs ] && [ -f "$FAKE_HOME/no-new-log" ]; then exit 0; fi\n' +
       'if [ "$2" = logs ]; then if $broken; then echo "APPLICATION FAILED TO START"; else echo "Started GarlicApplication in 9.1 seconds"; fi; fi\n' +
-      'if [ "$2 $3" = "up -d" ] && $broken && [ -f "$FAKE_HOME/up-fails" ]; then exit 1; fi\n',
+      'if [ "$2 $3" = "up -d" ] && $broken && [ -f "$FAKE_HOME/up-fails" ]; then exit 1; fi\n' +
+      'if [ "$2" = run ] && [ -f "$FAKE_HOME/nginx-t" ]; then cat "$FAKE_HOME/nginx-t" >&2; exit 1; fi\n',
+    0o755,
+  );
+  // Nginx를 거친 /healthz. site-down 이 있으면 늘, nginx-breaks 가 있으면 새 Nginx 설정일 때만 닿지 않는다.
+  write(
+    path.join(bin, 'curl'),
+    '#!/bin/bash\necho "$*" >> "$FAKE_HOME/curl.log"\n' +
+      'if [ -f "$FAKE_HOME/site-down" ] || { [ -f "$FAKE_HOME/nginx-breaks" ] && grep -q /new nginx/templates/routes.conf.template; }; then printf 000; exit 7; fi\n' +
+      'printf 200\n',
     0o755,
   );
 });
@@ -91,7 +107,7 @@ test('바뀐 설정이 없으면 백업하고 실행 파일과 화면을 바꾸�
   assert.equal(fs.existsSync(path.join(live, 'web/old-only.js')), false);
   assert.equal(read(path.join(home, 'garlic-prev/garlic.jar')), 'jar old');
   assert.equal(read(path.join(home, 'garlic-prev/web/service.html')), 'web old');
-  assert.deepEqual(dockerCalls().filter((call) => !call.startsWith('compose logs')), ['compose up -d --build garlic']);
+  assert.deepEqual(dockerCalls().filter((call) => !call.startsWith('compose logs')), ['compose up -d --build --force-recreate garlic']);
   assert.equal(fs.existsSync(path.join(home, 'garlic-deploy-new.tgz')), false);
   assert.match(result.stdout, /화면: https:\/\/garlic\.test/);
 });
@@ -103,6 +119,54 @@ test('Nginx 설정이 바뀌었으면 맞추고 Nginx를 다시 띄운다', () =
   assert.equal(result.status, 0, result.stderr);
   assert.equal(read(path.join(live, 'nginx/templates/routes.conf.template')), 'location /new {}\n');
   assert.ok(dockerCalls().includes('compose up -d --force-recreate nginx'));
+});
+
+test('새 Nginx 설정이 nginx -t 를 통과하지 못하면 아무것도 바꾸지 않고 멈춘다', () => {
+  bundle((dir) => write(path.join(dir, 'nginx/templates/routes.conf.template'), 'location /new {}\n'));
+  write(path.join(home, 'nginx-t'), 'nginx: [emerg] unknown directive "x"\n');
+  const result = run('update');
+
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /unknown directive/);
+  assert.match(result.stderr, /nginx -t 를 통과하지 못했다\. 아무것도 바꾸지 않았다/);
+  assert.equal(read(path.join(live, 'garlic.jar')), 'jar old');
+  assert.equal(read(path.join(live, 'nginx/templates/routes.conf.template')), 'location / {}\n');
+  assert.equal(dockerCalls().some((call) => call.startsWith('compose up')), false);
+});
+
+test('서버 컨테이너가 내려가 있어 nginx -t 를 못 하면 막지 않고 올린 뒤에 확인한다', () => {
+  bundle((dir) => write(path.join(dir, 'nginx/templates/routes.conf.template'), 'location /new {}\n'));
+  write(path.join(home, 'nginx-t'), 'nginx: [emerg] host not found in upstream "garlic"\n');
+  const result = run('update');
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /미리 확인하지 못했다/);
+  assert.match(read(path.join(home, 'curl.log')), /--resolve garlic\.test:443:127\.0\.0\.1 https:\/\/garlic\.test\/healthz/);
+});
+
+test('새 Nginx 설정으로 사이트가 답하지 않으면 직전 Nginx 설정으로 되돌리고 실패로 끝난다', () => {
+  bundle((dir) => write(path.join(dir, 'nginx/templates/routes.conf.template'), 'location /new {}\n'));
+  write(path.join(home, 'nginx-breaks'), '');
+  const result = run('update');
+
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /직전 Nginx 설정으로 되돌렸다/);
+  assert.doesNotMatch(result.stdout, /5\/5 끝/);
+  assert.equal(read(path.join(live, 'nginx/templates/routes.conf.template')), 'location / {}\n');
+  assert.equal(dockerCalls().filter((call) => call === 'compose up -d --force-recreate nginx').length, 2);
+});
+
+test('Nginx를 거쳐 답하지 않으면 올리기도 되돌리기도 성공으로 끝내지 않는다', () => {
+  bundle();
+  write(path.join(home, 'site-down'), '');
+  const update = run('update');
+  assert.equal(update.status, 1);
+  assert.match(update.stderr, /Nginx를 거치면 답하지 않는다/);
+  assert.doesNotMatch(update.stdout, /5\/5 끝/);
+
+  const rollback = run('rollback');
+  assert.equal(rollback.status, 1);
+  assert.match(rollback.stderr, /되돌렸지만 Nginx를 거치면 답하지 않는다/);
 });
 
 test('설정 파일이 바뀐 판은 아무것도 바꾸지 않고 멈춘다', () => {
@@ -169,6 +233,28 @@ test('되돌리기는 직전 판의 실행 파일과 화면을 다시 놓는다'
   assert.equal(read(path.join(live, 'garlic.jar')), 'jar old');
   assert.equal(read(path.join(live, 'web/service.html')), 'web old');
   assert.match(result.stdout, /되돌렸다: 판 aaaaaaa/);
+});
+
+test('실행 파일이 이미 직전 판이어도 되돌리기는 화면까지 되돌린다', () => {
+  bundle();
+  assert.equal(run('update').status, 0);
+  assert.equal(run('rollback').status, 0);
+  write(path.join(live, 'web/service.html'), 'web new');
+
+  const result = run('rollback');
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(read(path.join(live, 'web/service.html')), 'web old');
+});
+
+test('실행 파일이 같은 판을 다시 올려도 서버가 내려갔다고 하지 않는다', () => {
+  bundle();
+  assert.equal(run('update').status, 0);
+  bundle();
+  const result = run('update');
+
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /5\/5 끝/);
 });
 
 test('올린 적이 없으면 되돌리기는 이유를 알리고 멈춘다', () => {

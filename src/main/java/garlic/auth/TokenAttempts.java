@@ -5,6 +5,8 @@ import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 
+import jakarta.servlet.http.HttpServletRequest;
+
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -27,6 +29,9 @@ import org.springframework.stereotype.Component;
  * <li>모르는 세션 값, 실패한 구글 로그인, 모르는 초대 링크.</li>
  * <li>에이전트 로그인의 토큰 주소에서 모르는 프로그램과 받지 못한 코드나 갱신 토큰(invalid_grant).</li>
  * </ul>
+ *
+ * <p>다른 웹사이트가 방문자의 브라우저로 보내게 한 요청은 세지 않는다({@link #failed(HttpServletRequest)}). 세면 아무 웹사이트나
+ * 방문자의 주소를 막을 수 있다.
  *
  * <p>토큰이 없는 요청과 다른 프로젝트의 토큰은 세지 않는다. 맞는 토큰이 와도 횟수를 지우지 않는다. 지우면 토큰 하나를
  * 가진 사람이 사이사이에 맞는 요청을 끼워 넣어 계속 틀릴 수 있다.
@@ -118,6 +123,18 @@ public class TokenAttempts {
 		count.windowStart = count.blockedUntil;
 		count.failures = 0;
 		return true;
+	}
+
+	/**
+	 * 브라우저가 보낼 수 있는 요청의 틀린 값을 센다. 다른 웹사이트가 보내게 한 것이면 세지 않는다. 이 헤더는 브라우저가 붙이고
+	 * 웹사이트가 바꾸지 못한다. 브라우저가 아닌 쪽은 지어낼 수 있지만, 여기로 오는 값은 모두 맞혀 볼 수 없는 무작위 값이다.
+	 */
+	public boolean failed(HttpServletRequest request) {
+		String site = request.getHeader("Sec-Fetch-Site");
+		if ("cross-site".equals(site) || "same-site".equals(site)) {
+			return false;
+		}
+		return failed(request.getRemoteAddr());
 	}
 
 	/** 막힌 시간도 세는 시간도 지나서 더 기억할 것이 없는지 본다. */

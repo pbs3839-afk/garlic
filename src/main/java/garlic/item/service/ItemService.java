@@ -6,7 +6,7 @@ import java.util.Map;
 
 import garlic.common.ApiError;
 import garlic.common.ErrorCode;
-import garlic.common.DailyLimits;
+import garlic.common.HiddenLetters;
 import garlic.common.Inputs;
 import garlic.common.Pages;
 import garlic.common.Secrets;
@@ -20,14 +20,12 @@ import garlic.item.dto.ItemListResponse;
 import garlic.item.dto.ItemPageDto;
 import garlic.item.dto.ItemRefResponse;
 import garlic.item.dto.ItemRetireRequest;
-import garlic.item.dto.NewItemDto;
 import garlic.item.dto.UnusedRuleDto;
 import garlic.item.entity.ItemStatus;
 import garlic.item.repository.ItemRepository;
 import garlic.login.dto.SignedIn;
 import garlic.member.dto.SeatDto;
 import garlic.member.repository.SeatRepository;
-import garlic.project.dto.KindRuleDto;
 import garlic.project.repository.ProjectRepository;
 import garlic.worklog.dto.SlippedRuleDto;
 import garlic.worklog.repository.WorkLogRepository;
@@ -35,7 +33,6 @@ import garlic.worklog.tool.LogWorkTool;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.dao.DuplicateKeyException;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -60,13 +57,13 @@ public class ItemService {
 
 	private final Clock clock;
 
-	private final DailyLimits limits;
+	private final AddItemService adding;
 
 	private final WorkLogRepository logs;
 
 	public ItemService(SeatRepository people, ItemRepository items, ProjectRepository settings, TransactionTemplate transaction,
-			Clock clock, DailyLimits limits, WorkLogRepository logs) {
-		this.limits = limits;
+			Clock clock, AddItemService adding, WorkLogRepository logs) {
+		this.adding = adding;
 		this.logs = logs;
 		this.people = people;
 		this.items = items;
@@ -139,44 +136,17 @@ public class ItemService {
 	 */
 	public ItemCreateResponse add(SignedIn me, String key, ItemCreateRequest request) {
 		SeatDto seat = this.people.requireSeat(key, me);
-		String kindKey = Inputs.text(request.kind());
-		String title = Inputs.text(request.title());
-		String summary = Inputs.text(request.summary());
-		String body = Inputs.text(request.body());
-		String reason = Inputs.optional(request.reason());
-		// 분류, 파트, 길이, 이유, 비밀 값을 확인한다
-		KindRuleDto kind = this.settings.kind(key, kindKey)
-			.orElseThrow(() -> ApiError.invalid("이 프로젝트에 없거나 꺼 둔 분류예요(" + kindKey + "). 분류를 다시 골라 주세요."));
-		List<String> roles = roles(key, request.roles());
-		checkLengths(title, summary, body, reason);
-		if (kind.needsReason() && reason == null) {
-			throw ApiError.invalid(kind.label() + "에는 이유가 필요해요. 왜 이렇게 정했는지와 버린 대안을 이유 칸에 적어 주세요.");
-		}
-		if (Secrets.looksLikeSecret(title, summary, body, reason)) {
-			throw new ApiError(ErrorCode.SECRET, "비밀 값처럼 보이는 것이 있어요. 토큰과 비밀번호는 적지 말고 지운 뒤 다시 해 주세요.");
-		}
-
-		// 분류의 규칙이 처음 상태를 정한다
-		String status = kind.needsApproval() ? ItemStatus.REVIEW : ItemStatus.VALID;
-		long id;
+		AddItemService.Added added;
 		try {
-			id = this.transaction.execute(tx -> {
-				this.limits.forPerson(DailyLimits.Kind.ITEMS, since -> this.items.countCreatedSince(key, since));
-				if (ItemStatus.VALID.equals(status)) {
-					this.items.validWithTitle(key, title).ifPresent(existing -> {
-						throw titleTaken(existing);
-					});
-				}
-				return this.items.insert(new NewItemDto(key, title, kindKey, status, summary, body, reason,
-						seat.name(), null, roles, this.clock.millis()), ItemRepository.HUMAN);
-			});
+			added = this.adding.add(key, seat.name(), AddItemService.VIA_HUMAN,
+					new AddItemService.Request(HiddenLetters.text(request.title()), Inputs.text(request.kind()), request.roles(),
+							HiddenLetters.text(request.summary()), HiddenLetters.text(request.body()), HiddenLetters.optional(request.reason()), null, null));
 		}
-		catch (DuplicateKeyException e) {
-			// 확인과 저장 사이에 같은 제목이 들어온 경우다
-			throw titleTaken(null);
+		catch (AddItemService.Refused refused) {
+			throw refusal(refused.problem(), refused.detail());
 		}
-		log.info("항목 적음: 프로젝트={} 항목={} 상태={} 사람={}", key, id, status, me.userId());
-		return new ItemCreateResponse(id, status);
+		log.info("항목 적음: 프로젝트={} 항목={} 상태={} 사람={}", key, added.id(), added.status(), me.userId());
+		return new ItemCreateResponse(added.id(), added.status());
 	}
 
 	/**
@@ -264,7 +234,7 @@ public class ItemService {
 
 	private static GuardDto webGuard(String kind, String check) {
 		String k = Inputs.text(kind);
-		String c = Inputs.text(check);
+		String c = HiddenLetters.text(check);
 		if (k.isEmpty() && c.isEmpty()) {
 			return null;
 		}
@@ -281,39 +251,32 @@ public class ItemService {
 		return new GuardDto(k, c);
 	}
 
-	private List<String> roles(String key, List<String> given) {
-		List<String> known = this.settings.roleKeys(key);
-		List<String> roles = given == null ? List.of()
-				: given.stream().filter(r -> r != null && !r.isBlank()).map(String::trim).distinct().toList();
-		if (roles.isEmpty()) {
-			throw ApiError.invalid("받는 파트를 하나 이상 골라 주세요.");
-		}
-		for (String role : roles) {
-			if (!known.contains(role)) {
-				throw ApiError.invalid("이 프로젝트에 없거나 꺼 둔 파트예요(" + role + "). 파트를 다시 골라 주세요.");
-			}
-		}
-		return roles;
+	/** 까닭마다 사람이 화면의 칸 이름으로 읽을 문장. */
+	private static ApiError refusal(AddItemService.Problem problem, AddItemService.Detail detail) {
+		return switch (problem) {
+			case UNKNOWN_KIND -> ApiError.invalid("이 프로젝트에 없거나 꺼 둔 분류예요(" + detail.name() + "). 분류를 다시 골라 주세요.");
+			case NO_ROLE -> ApiError.invalid("받는 파트를 하나 이상 골라 주세요.");
+			case UNKNOWN_ROLE -> ApiError.invalid("이 프로젝트에 없거나 꺼 둔 파트예요(" + detail.name() + "). 파트를 다시 골라 주세요.");
+			case LENGTH -> ApiError.invalid(length(detail.length()));
+			case NO_REASON -> ApiError.invalid(detail.name() + "에는 이유가 필요해요. 왜 이렇게 정했는지와 버린 대안을 이유 칸에 적어 주세요.");
+			case SECRET -> new ApiError(ErrorCode.SECRET, "비밀 값처럼 보이는 것이 있어요. 토큰과 비밀번호는 적지 말고 지운 뒤 다시 해 주세요.");
+			case TITLE_TAKEN -> titleTaken(detail.existing());
+			// 화면은 대신할 항목과 지키는 검사를 보내지 않는다
+			case GUARD_NOT_ALLOWED, REPLACES_MISSING, REPLACES_NOT_VALID, REPLACES_NEEDS_APPROVAL, ALREADY_REPLACED ->
+				throw new IllegalStateException("화면에서 나올 수 없는 거절: " + problem);
+		};
 	}
 
-	/** 길이 한도는 도구와 같다(ItemRules). 웹에는 칸 이름으로 고칠 방법을 알린다. */
-	private static void checkLengths(String title, String summary, String body, String reason) {
-		int titleLength = Inputs.length(title);
-		if (titleLength < 1 || titleLength > ItemRules.TITLE_MAX) {
-			throw ApiError.invalid("제목은 1~" + ItemRules.TITLE_MAX + "자예요(지금 " + titleLength + "자). 한 문장으로 된 사실로 줄여 주세요.");
-		}
-		int summaryLength = Inputs.length(summary);
-		if (summaryLength < 1 || summaryLength > ItemRules.SUMMARY_MAX) {
-			throw ApiError.invalid("요약은 1~" + ItemRules.SUMMARY_MAX + "자예요(지금 " + summaryLength + "자). 두 문장 이내로 줄이고 나머지는 본문에 적어 주세요.");
-		}
-		int bodyLength = (body == null) ? 0 : Inputs.length(body);
-		if (bodyLength > ItemRules.BODY_MAX) {
-			throw ApiError.invalid("본문은 " + ItemRules.BODY_MAX + "자까지예요(지금 " + bodyLength + "자). 긴 내용은 저장소 문서에 두고 본문에는 그 경로를 적어 주세요.");
-		}
-		int reasonLength = (reason == null) ? 0 : Inputs.length(reason);
-		if (reasonLength > ItemRules.REASON_MAX) {
-			throw ApiError.invalid("이유는 " + ItemRules.REASON_MAX + "자까지예요(지금 " + reasonLength + "자). 왜 이렇게 정했는지와 버린 대안만 줄여 적어 주세요.");
-		}
+	private static String length(ItemRules.BadLength bad) {
+		return switch (bad.field()) {
+			case TITLE -> "제목은 1~" + ItemRules.TITLE_MAX + "자예요(지금 " + bad.length() + "자). 한 문장으로 된 사실로 줄여 주세요.";
+			case SUMMARY -> "요약은 1~" + ItemRules.SUMMARY_MAX + "자예요(지금 " + bad.length()
+					+ "자). 두 문장 이내로 줄이고 나머지는 본문에 적어 주세요.";
+			case BODY -> "본문은 " + ItemRules.BODY_MAX + "자까지예요(지금 " + bad.length()
+					+ "자). 긴 내용은 저장소 문서에 두고 본문에는 그 경로를 적어 주세요.";
+			case REASON -> "이유는 " + ItemRules.REASON_MAX + "자까지예요(지금 " + bad.length()
+					+ "자). 왜 이렇게 정했는지와 버린 대안만 줄여 적어 주세요.";
+		};
 	}
 
 	private ItemRefResponse ref(String project, Long id) {

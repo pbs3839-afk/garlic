@@ -27,6 +27,25 @@ export function pathsChanged(draft: PathsDraft, saved: Pick<ProjectDetail, 'repo
   return JSON.stringify(now.repos) !== JSON.stringify(saved.repos) || JSON.stringify(now.partPaths) !== JSON.stringify(saved.partPaths);
 }
 
+/** next에서 여기서 뺀 줄을 빼고 여기서 더한 줄을 뒤에 붙인다. */
+function mergeRows<T>(mine: T[], before: T[], next: T[]): T[] {
+  const has = (rows: T[], row: T) => rows.some((x) => JSON.stringify(x) === JSON.stringify(row));
+  return [
+    ...next.filter((row) => !has(before, row) || has(mine, row)),
+    ...mine.filter((row) => !has(before, row) && !has(next, row)),
+  ];
+}
+
+/** 서버에서 새로 받은 저장소와 경로(next) 위에 여기서 더하고 뺀 줄을 얹는다. 서버 값이 그대로면 적던 글을 건드리지 않는다. */
+export function rebasePaths(draft: PathsDraft, before: ProjectDetail, next: ProjectDetail): PathsDraft {
+  if (!pathsChanged(draftOf(before), next)) return draft;
+  const mine = pathsOf(draft);
+  return draftOf({
+    repos: mergeRows(mine.repos, before.repos, next.repos),
+    partPaths: mergeRows(mine.partPaths, before.partPaths, next.partPaths),
+  });
+}
+
 export function SettingsPaths({
   project,
   draft,

@@ -55,6 +55,14 @@ public class InviteRepository {
 		return this.invites.cancel(project, id, userId, now);
 	}
 
+	/** 탈퇴하는 사람의 메일을 모든 초대에서 비운다. 그 메일로 온 열린 초대는 취소한다. 메일이 바뀌기 전에 수락한 초대도 비운다. */
+	@Transactional
+	public void eraseEmail(String email, long userId, long now) {
+		this.invites.cancelSentTo(email, userId, now);
+		this.invites.eraseEmail(email);
+		this.invites.eraseAcceptedEmail(userId);
+	}
+
 	private static InviteDto invite(Object[] r) {
 		Long byUser = (r[7] == null) ? null : ((Number) r[7]).longValue();
 		return new InviteDto(((Number) r[0]).longValue(), (String) r[1], (String) r[2], (String) r[3], (String) r[4],
