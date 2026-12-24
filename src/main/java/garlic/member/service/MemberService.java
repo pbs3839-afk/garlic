@@ -40,6 +40,11 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+/**
+ * 팀원 화면: 목록, 초대, 초대 취소, 자리 바꾸기, 내보내기, 주인 넘기기.
+ *
+ * <p>바꾸는 일은 모두 주인만 하고, 프로젝트 줄을 잠근 뒤 주인인지 다시 본다.
+ */
 @Service
 public class MemberService {
 
@@ -80,6 +85,14 @@ public class MemberService {
 		this.inviteLife = inviteLife;
 	}
 
+	/**
+	 * 팀원과 열려 있는 초대를 한 목록으로 준다. 팀원에는 살아 있는 에이전트용 토큰을 붙인다.
+	 *
+	 * @param me 로그인한 사람
+	 * @param key 프로젝트 키
+	 * @return 팀원 다음에 초대
+	 * @throws ApiError 이 프로젝트에 자리가 없을 때
+	 */
 	public List<PersonResponse> people(SignedIn me, String key) {
 		this.people.requireSeat(key, me);
 		long now = this.clock.millis();
@@ -99,6 +112,16 @@ public class MemberService {
 		return list;
 	}
 
+	/**
+	 * 메일 하나를 승인자나 팀원으로 초대한다. 메일은 보내지 않고 링크를 돌려준다.
+	 *
+	 * @param me 로그인한 사람. 주인이어야 한다
+	 * @param key 프로젝트 키
+	 * @param request 초대할 메일과 자리
+	 * @param linkBase 초대 링크의 앞부분. 뒤에 초대 값을 붙인다
+	 * @return 초대와 링크, 기한
+	 * @throws ApiError 주인이 아니거나, 메일이나 자리가 틀렸거나, 이미 들어와 있거나 초대했거나, 열린 초대가 50개일 때
+	 */
 	public InvitedResponse invite(SignedIn me, String key, NewInviteRequest request, String linkBase) {
 		this.people.requireSeat(key, me).requireOwner();
 		String email = Inputs.text(request.email()).toLowerCase(Locale.ROOT);
@@ -109,6 +132,7 @@ public class MemberService {
 		if (!SeatRole.APPROVER.equals(role) && !SeatRole.MEMBER.equals(role)) {
 			throw ApiError.invalid("자리는 approver(승인자)나 member(팀원)예요. 주인은 팀원 화면의 주인 넘기기로 바꿔 주세요.");
 		}
+		// 링크에 넣을 값을 만든다. DB에는 해시만 둔다
 		String token = Tokens.random();
 		long now = this.clock.millis();
 		long expiresAt = now + this.inviteLife.toMillis();
@@ -117,6 +141,7 @@ public class MemberService {
 			id = this.transaction.execute(tx -> {
 				this.people.lockProject(key);
 				this.people.requireSeat(key, me).requireOwner();
+				// 기한이 지난 초대를 닫아야 같은 메일을 다시 초대할 수 있다
 				this.invites.expireOld(key, now);
 				boolean inside = this.people.active(key).stream().anyMatch(p -> p.email().equals(email));
 				if (inside) {
@@ -136,6 +161,15 @@ public class MemberService {
 		return new InvitedResponse(invited(invite), linkBase + token, expiresAt);
 	}
 
+	/**
+	 * 열려 있는 초대를 취소한다.
+	 *
+	 * @param me 로그인한 사람. 주인이어야 한다
+	 * @param key 프로젝트 키
+	 * @param id 초대 번호
+	 * @return 취소한 초대 번호와 상태
+	 * @throws ApiError 주인이 아니거나, 없는 초대이거나, 이미 끝난 초대일 때
+	 */
 	public Map<String, Object> cancel(SignedIn me, String key, long id) {
 		this.transaction.executeWithoutResult(tx -> {
 			this.people.lockProject(key);
@@ -150,6 +184,16 @@ public class MemberService {
 		return Map.of("id", id, "status", "canceled");
 	}
 
+	/**
+	 * 팀원의 자리를 승인자나 팀원으로 바꾼다. 주인 자리는 {@link #transfer}로만 바꾼다.
+	 *
+	 * @param me 로그인한 사람. 주인이어야 한다
+	 * @param key 프로젝트 키
+	 * @param id 자리 번호
+	 * @param request 새 자리
+	 * @return 바꾼 뒤의 팀원
+	 * @throws ApiError 주인이 아니거나, 없는 사람이거나, 주인의 자리를 바꾸려 할 때
+	 */
 	public PersonResponse changeRole(SignedIn me, String key, long id, RoleChangeRequest request) {
 		String role = Inputs.text(request.role());
 		if (!SeatRole.APPROVER.equals(role) && !SeatRole.MEMBER.equals(role)) {
@@ -174,6 +218,14 @@ public class MemberService {
 			.orElseThrow();
 	}
 
+	/**
+	 * 팀원을 프로젝트에서 내보낸다.
+	 *
+	 * @param me 로그인한 사람. 주인이어야 한다
+	 * @param key 프로젝트 키
+	 * @param id 자리 번호
+	 * @throws ApiError 주인이 아니거나, 없는 사람이거나, 주인을 내보내려 할 때
+	 */
 	public void remove(SignedIn me, String key, long id) {
 		this.transaction.executeWithoutResult(tx -> {
 			this.people.lockProject(key);
@@ -188,6 +240,15 @@ public class MemberService {
 		log.info("내보냄: 프로젝트={} 대상={} 내보낸 사람={}", key, id, me.userId());
 	}
 
+	/**
+	 * 다른 팀원에게 주인을 넘기고 나는 승인자가 된다.
+	 *
+	 * @param me 로그인한 사람. 주인이어야 한다
+	 * @param key 프로젝트 키
+	 * @param request 받을 사람의 자리 번호와 확인용으로 적은 프로젝트 키
+	 * @return 넘긴 뒤 내가 보는 프로젝트
+	 * @throws ApiError 주인이 아니거나, 키를 다르게 적었거나, 없는 사람이거나, 받을 사람의 프로젝트 수가 한도에 닿았을 때
+	 */
 	public ProjectSummaryResponse transfer(SignedIn me, String key, OwnerChangeRequest request) {
 		if (request.personId() == null) {
 			throw ApiError.invalid("personId가 없어요. 주인을 받을 사람을 골라 주세요.");

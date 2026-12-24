@@ -22,6 +22,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+/** 에이전트가 서버에 붙을 때 쓰는 토큰을 발급하고, 연결됐는지 보고, 폐기한다. DB에는 토큰의 해시만 둔다. */
 @Service
 public class AgentTokenService {
 
@@ -44,6 +45,15 @@ public class AgentTokenService {
 		this.clock = clock;
 	}
 
+	/**
+	 * 토큰을 발급한다. 토큰 값은 이 답에서만 볼 수 있다.
+	 *
+	 * @param me 로그인한 사람
+	 * @param key 프로젝트 키
+	 * @param request 어느 컴퓨터의 토큰인지 적은 이름표
+	 * @return 토큰 번호, 이름표, 토큰 값
+	 * @throws ApiError 이름표가 틀렸거나, 자리가 없거나, 살아 있는 토큰이 이미 5개일 때
+	 */
 	public IssuedAgentTokenResponse issue(SignedIn me, String key, NewTokenRequest request) {
 		this.people.requireSeat(key, me);
 		String label = Inputs.text(request.label());
@@ -55,6 +65,7 @@ public class AgentTokenService {
 		}
 		String token = Tokens.issueAgent();
 		long id = this.transaction.execute(tx -> {
+			// 잠근 뒤에 수를 세어, 동시에 발급해도 한도를 넘지 않게 한다
 			this.people.lockProject(key);
 			SeatDto now = this.people.requireSeat(key, me);
 			if (this.members.liveAgentCount(key, me.userId()) >= AGENT_TOKENS_MAX) {
@@ -67,6 +78,15 @@ public class AgentTokenService {
 		return new IssuedAgentTokenResponse(id, label, token);
 	}
 
+	/**
+	 * 이 토큰으로 에이전트가 붙은 적이 있는지 알려 준다.
+	 *
+	 * @param me 로그인한 사람
+	 * @param key 프로젝트 키
+	 * @param id 토큰 번호
+	 * @return 쓰인 적이 없으면 waiting, 있으면 connected
+	 * @throws ApiError 내 토큰도 주인도 아니거나, 폐기한 토큰일 때
+	 */
 	public ConnectionResponse connection(SignedIn me, String key, long id) {
 		SeatDto seat = this.people.requireSeat(key, me);
 		AgentTokenDto token = mineOrOwner(key, id, seat);
@@ -77,6 +97,15 @@ public class AgentTokenService {
 		return new ConnectionResponse(token.lastUsedAt() == null ? "waiting" : "connected", token.lastUsedAt(), null);
 	}
 
+	/**
+	 * 토큰을 폐기한다.
+	 *
+	 * @param me 로그인한 사람
+	 * @param key 프로젝트 키
+	 * @param id 토큰 번호
+	 * @return 폐기한 토큰 번호와 상태
+	 * @throws ApiError 내 토큰도 주인도 아니거나, 이미 폐기했을 때
+	 */
 	public Map<String, Object> revoke(SignedIn me, String key, long id) {
 		this.transaction.executeWithoutResult(tx -> {
 			this.people.lockProject(key);
@@ -90,6 +119,7 @@ public class AgentTokenService {
 		return Map.of("id", id, "status", "revoked");
 	}
 
+	/** 내가 만든 토큰이거나 내가 주인일 때만 토큰을 준다. */
 	private AgentTokenDto mineOrOwner(String key, long id, SeatDto seat) {
 		AgentTokenDto token = this.members.agentToken(key, id)
 			.orElseThrow(() -> ApiError.notFound("이 프로젝트에 없는 토큰이에요."));
