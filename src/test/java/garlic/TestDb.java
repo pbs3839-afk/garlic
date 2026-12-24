@@ -77,7 +77,7 @@ public final class TestDb {
 
 	/** 계정을 나눈 데이터베이스에서 시험이 쓰는 것. 관리자 계정으로 무엇이 만들어졌는지 볼 때 쓴다. */
 	public record Split(String database, String adminUrl, String adminUser, String adminPassword, String appUser,
-			String appPassword, String migrateUser) {
+			String appPassword, String migrateUser, String migratePassword) {
 
 		public Connection admin() throws SQLException {
 			return DriverManager.getConnection(this.adminUrl, this.adminUser, this.adminPassword);
@@ -136,7 +136,7 @@ public final class TestDb {
 		registry.add("spring.flyway.password", () -> passwords.get(migrateUser));
 		smallPool(registry);
 		return new Split(database, mysql.url(database), mysql.user(), mysql.password(), appUser,
-				passwords.get(appUser), migrateUser);
+				passwords.get(appUser), migrateUser, passwords.get(migrateUser));
 	}
 
 	/** scripts/new_project.sql 을 그대로 읽어 프로젝트를 만든다. 역할과 종류는 기본 틀에서 복사한다. 시험용 토큰도 같이 넣는다. */

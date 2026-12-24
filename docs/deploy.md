@@ -722,6 +722,22 @@ curl -sS -H "Authorization: Bearer $GARLIC_TOKEN" https://garlics.duckdns.org/p/
 - 다른 서버: 빈 볼륨으로 다른 비밀번호를 넣고 띄운 뒤 같은 파일을 되살렸다. 데이터가 같았고 서버가 떴다. 서버 계정(`garlic_app`)은 표를 읽고, DELETE는 여전히 거절됐다.
 - 해 보지 않은 것: 진짜 EC2 서버, S3에서 내려받은 파일, 화면으로 로그인해 보는 것.
 
+## 닫은 프로젝트 지우기
+
+닫은 지 30일이 지난 프로젝트는 서버를 맡은 사람이 지운다(결정 #35, `docs/leaving.md`). 저절로 지워지지 않고 알림도 없으니 한 달에 한 번 백업을 내려받을 때 같이 본다. 서버 배포 폴더에서 돌린다. 아래는 지울 수 있는 프로젝트와 표마다의 줄 수를 보여 주기만 한다.
+
+```bash
+docker compose run --rm garlic owner --purge-closed
+```
+
+지울 때는 키를 두 번 적는다. 한 번에 하나만 지운다. 되돌릴 수 없으니 먼저 `./backup.sh`를 돌린다.
+
+```bash
+docker compose run --rm garlic owner --purge-closed --project game --confirm game
+```
+
+열려 있는 프로젝트와 30일이 지나지 않은 프로젝트는 거절한다. 중간에 실패하면 아무것도 지우지 않는다. 서버 계정(`garlic_app`)에는 DELETE가 없어서, 이 명령만 `compose.yaml`이 넘기는 `garlic_migrate`로 붙는다. 권한을 더 줄 것은 없다. 서버를 멈추지 않아도 된다. 지운 내용은 백업 파일에 14일까지 남는다.
+
 ## 자체 도메인으로 옮기기 (할 일 #52)
 
 DuckDNS는 가동 시간을 약속하지 않고, 구글 로그인 앱을 공개로 바꾸고 브랜드 확인을 받으려면 내가 가진 도메인이 낫다. 도메인은 사람이 산다. 아래는 2026-11-26에 에이전트가 저장소에서 주소가 쓰이는 곳을 찾아 적은 순서다. 아직 해 보지 않았다.
