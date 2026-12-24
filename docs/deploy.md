@@ -686,6 +686,8 @@ curl -sS -H "Authorization: Bearer $GARLIC_TOKEN" https://garlics.duckdns.org/p/
 
 서버의 `web/` 폴더 자체는 지우거나 바꿔치기하지 않는다. Nginx 컨테이너는 뜰 때 붙인 폴더를 계속 붙잡고 있어서, 폴더를 바꾸면 옛 화면을 그대로 내보낸다. 2026-11-23 배포에서 그랬고 `docker compose restart nginx`로 새 폴더를 붙인 뒤에야 새 화면이 나왔다. `on-server.sh`는 폴더 안쪽만 `rsync`로 맞춘다. 2026-11-24 배포에서 이 방법으로 Nginx를 다시 띄우지 않고 새 화면이 나왔다.
 
+JS, CSS, SVG는 `/admin-app/assets/`와 `/preview/assets/`에서만 gzip으로 압축해 보내고 1년 동안 들고 있게 한다. 서버로 넘기는 답은 비밀 값이 들어 있을 수 있어 압축하지 않는다.
+
 화면과 서버의 약속(`web/src/service/data/api.ts`와 서버 컨트롤러)이 바뀐 판은 서버를 먼저 띄우고 화면을 맞춘다. `on-server.sh`가 이 순서로 한다.
 
 로컬에서 서버만 띄우면(`./mvnw spring-boot:run`) 화면은 나오지 않는다. 화면은 `web/`에서 `npm run dev`로 띄운다. 개발 서버가 서버 주소를 8080으로 넘긴다(`web/vite.config.ts`의 `proxy`).
@@ -698,7 +700,7 @@ curl -sS -H "Authorization: Bearer $GARLIC_TOKEN" https://garlics.duckdns.org/p/
 
 2026-11-18에 로컬에서 `GARLIC_DOMAIN=localhost`로 묶음을 띄워 확인했다. `https://localhost/preview/`가 열리고, `/preview`는 `/preview/`로 넘어가고, `/preview/p/game/review`처럼 화면 안의 주소를 직접 열어도 화면이 나온다. 응답에 CSP와 `X-Robots-Tag: noindex, nofollow`가 붙는다. `/p/game/admin`과 MCP 주소(토큰 없이 401)는 전과 같다. 이 컴퓨터의 브라우저가 Caddy의 자체 인증서를 믿지 않아서, 화면을 눌러 보는 것은 같은 CSP를 붙이는 로컬 정적 서버로 했다(첫 화면부터 새 프로젝트, 메인, 승인까지, 넓은 화면과 360px). 콘솔에 CSP 오류가 없었다.
 
-화면 파일(`index.html`)에는 `Cache-Control: no-cache`가 붙는다. 붙이지 않았을 때 브라우저가 옛 화면을 들고 있어서 새로 올린 화면이 보이지 않은 적이 있다. `assets/` 아래 파일은 이름에 내용의 표식이 들어 있어서 붙이지 않는다.
+화면 파일(`index.html`)에는 `Cache-Control: no-cache`가 붙는다. 붙이지 않았을 때 브라우저가 옛 화면을 들고 있어서 새로 올린 화면이 보이지 않은 적이 있다. `assets/` 아래 파일은 이름에 내용의 표식이 들어 있어서 1년 동안 들고 있게 한다(`public, max-age=31536000, immutable`).
 
 내리기. 서버의 `preview/` 폴더를 비운다. 폴더 자체는 지우지 않는다. Nginx가 이 폴더를 물고 있어서, 없으면 Docker가 root 소유의 빈 폴더를 새로 만든다. 비우면 `/preview/`는 404다.
 
