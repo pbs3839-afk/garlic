@@ -9,6 +9,7 @@ import java.util.Set;
 import java.util.function.Supplier;
 
 import garlic.common.ApiError;
+import garlic.common.ErrorCode;
 import garlic.common.Inputs;
 import garlic.common.Secrets;
 import garlic.item.dto.ItemDto;
@@ -108,11 +109,11 @@ public class ApprovalService {
 				long now = this.clock.millis();
 				if (item.replaces() != null
 						&& this.items.retireForReplacement(project, item.replaces(), id, by, now) == 0) {
-					throw ApiError.conflict("replaced_already",
+					throw new ApiError(ErrorCode.REPLACED_ALREADY,
 							"바꾸려던 항목(#" + item.replaces() + ")이 이미 다른 제안으로 바뀌었어요. 반려하고, 지금 유효한 항목을 기준으로 다시 제안받아 주세요.");
 				}
 				if (this.items.approve(project, id, readAt, by, now) == 0) {
-					throw ApiError.conflict("changed", CHANGED);
+					throw new ApiError(ErrorCode.CHANGED, CHANGED);
 				}
 				if (setting) {
 					this.choices.onApprove(project, id, item.replaces(), startingUse(project, item, use), by, now);
@@ -126,11 +127,11 @@ public class ApprovalService {
 			Long replaces = this.items.find(project, id).map(ItemDto::replaces).orElse(null);
 			if (replaces != null) {
 				this.items.validReplacing(project, replaces).ifPresent(existing -> {
-					throw ApiError.conflict("replaced_already", "바꾸려던 항목(#" + replaces + ")을 이미 대신하는 유효 항목(#"
+					throw new ApiError(ErrorCode.REPLACED_ALREADY, "바꾸려던 항목(#" + replaces + ")을 이미 대신하는 유효 항목(#"
 							+ existing + ")이 있어요. 반려하고, 그 항목을 기준으로 다시 제안받아 주세요.");
 				});
 			}
-			throw ApiError.conflict("title_taken", "제목이 같은 유효 항목이 이미 있어요. 제목을 고치거나 반려해 주세요.");
+			throw new ApiError(ErrorCode.TITLE_TAKEN, "제목이 같은 유효 항목이 이미 있어요. 제목을 고치거나 반려해 주세요.");
 		}
 		return new ReviewApproveResponse(id, ItemStatus.VALID, retired);
 	}
@@ -151,7 +152,7 @@ public class ApprovalService {
 			String by = approver.get();
 			reviewItem(project, id, readAt);
 			if (this.items.reject(project, id, readAt, by, this.clock.millis()) == 0) {
-				throw ApiError.conflict("changed", CHANGED);
+				throw new ApiError(ErrorCode.CHANGED, CHANGED);
 			}
 		});
 		return new ReviewRejectResponse(id, ItemStatus.RETIRED);
@@ -179,13 +180,13 @@ public class ApprovalService {
 				String by = approver.get();
 				reviewItem(project, id, readAt);
 				if (this.items.edit(project, id, readAt, title, summary, by, this.clock.millis()) == 0) {
-					throw ApiError.conflict("changed", CHANGED);
+					throw new ApiError(ErrorCode.CHANGED, CHANGED);
 				}
 				this.items.replaceRoles(project, id, roles);
 			});
 		}
 		catch (DuplicateKeyException e) {
-			throw ApiError.conflict("title_taken", "제목이 같은 유효 항목이 이미 있어요. 제목을 다르게 적어 주세요.");
+			throw new ApiError(ErrorCode.TITLE_TAKEN, "제목이 같은 유효 항목이 이미 있어요. 제목을 다르게 적어 주세요.");
 		}
 		return view(project, this.items.find(project, id).orElseThrow());
 	}
@@ -202,7 +203,7 @@ public class ApprovalService {
 		ItemDto item = this.items.find(project, id)
 			.orElseThrow(() -> ApiError.notFound("이 프로젝트에 없는 항목 번호예요(#" + id + ")."));
 		if (!ItemStatus.REVIEW.equals(item.status()) || item.updatedAt() != readAt) {
-			throw ApiError.conflict("changed", CHANGED);
+			throw new ApiError(ErrorCode.CHANGED, CHANGED);
 		}
 		return item;
 	}

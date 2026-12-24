@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 
 import garlic.common.ApiError;
+import garlic.common.ErrorCode;
 import garlic.common.DailyLimits;
 import garlic.common.Inputs;
 import garlic.common.Secrets;
@@ -33,7 +34,7 @@ import garlic.task.repository.TaskRepository;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.http.HttpStatus;
+
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -119,7 +120,7 @@ public class TaskService {
 			throw ApiError.invalid("이 프로젝트에 없거나 꺼 둔 파트예요(" + role + "). 파트를 다시 골라 주세요.");
 		}
 		if (Secrets.looksLikeSecret(title, body)) {
-			throw new ApiError(HttpStatus.BAD_REQUEST, "secret", "비밀 값처럼 보이는 것이 있어요. 토큰과 비밀번호는 적지 말고 지운 뒤 다시 해 주세요.");
+			throw new ApiError(ErrorCode.SECRET, "비밀 값처럼 보이는 것이 있어요. 토큰과 비밀번호는 적지 말고 지운 뒤 다시 해 주세요.");
 		}
 		this.limits.forPerson(DailyLimits.Kind.TASKS, since -> this.tasks.countCreatedSince(key, since));
 		long id = this.tasks.insert(key, title, body, role, dates.startOn(), dates.dueOn(), seat.name(), "human", null, this.clock.millis());
@@ -134,7 +135,7 @@ public class TaskService {
 			TaskDto task = task(key, id);
 			if (TaskStatus.TAKEN.equals(task.status())) {
 				String who = task.assignee().equals(seat.name()) ? "이미 내가 맡은 일이에요." : "이미 다른 사람이 맡은 일이에요(담당 " + task.assignee() + ").";
-				throw ApiError.conflict("taken", who + " 넘겨받으려면 담당자에게 내려놓아 달라고 하거나 주인, 승인자에게 담당을 풀어 달라고 말해 주세요.");
+				throw new ApiError(ErrorCode.TAKEN, who + " 넘겨받으려면 담당자에게 내려놓아 달라고 하거나 주인, 승인자에게 담당을 풀어 달라고 말해 주세요.");
 			}
 			requireOpen(task);
 			requireSame(task, readAt);
@@ -152,10 +153,10 @@ public class TaskService {
 			TaskDto task = task(key, id);
 			requireOpen(task);
 			if (!TaskStatus.TAKEN.equals(task.status())) {
-				throw ApiError.conflict("not_taken", "아무도 맡지 않은 일이에요. 목록을 다시 불러 주세요.");
+				throw new ApiError(ErrorCode.NOT_TAKEN, "아무도 맡지 않은 일이에요. 목록을 다시 불러 주세요.");
 			}
 			if (!task.assignee().equals(seat.name()) && !seat.approves()) {
-				throw ApiError.forbidden("not_yours", "남이 맡은 일은 담당자나 주인, 승인자만 내려놓을 수 있어요. 담당자(" + task.assignee() + ")에게 말해 주세요.");
+				throw new ApiError(ErrorCode.NOT_YOURS, "남이 맡은 일은 담당자나 주인, 승인자만 내려놓을 수 있어요. 담당자(" + task.assignee() + ")에게 말해 주세요.");
 			}
 			requireSame(task, readAt);
 			if (this.tasks.release(key, id, seat.name(), readAt, this.clock.millis()) == 0) {
@@ -256,14 +257,14 @@ public class TaskService {
 	private static void requireOpen(TaskDto task) {
 		if (task.closed()) {
 			String what = TaskStatus.DONE.equals(task.status()) ? "끝낸" : "취소한";
-			throw ApiError.conflict("closed", "이미 " + what + " 일이에요(" + task.closedBy() + "). 다시 할 일이면 새로 만들어 주세요.");
+			throw new ApiError(ErrorCode.CLOSED, "이미 " + what + " 일이에요(" + task.closedBy() + "). 다시 할 일이면 새로 만들어 주세요.");
 		}
 	}
 
 	private static void requireMineOrManager(SeatDto seat, TaskDto task, String what) {
 		boolean mine = seat.name().equals(task.assignee()) || seat.name().equals(task.createdBy());
 		if (!mine && !seat.approves()) {
-			throw ApiError.forbidden("not_yours", what + "는 담당자, 만든 사람, 주인과 승인자만 할 수 있어요. 담당자나 만든 사람에게 말해 주세요.");
+			throw new ApiError(ErrorCode.NOT_YOURS, what + "는 담당자, 만든 사람, 주인과 승인자만 할 수 있어요. 담당자나 만든 사람에게 말해 주세요.");
 		}
 	}
 
@@ -287,7 +288,7 @@ public class TaskService {
 	}
 
 	private static ApiError changed() {
-		return ApiError.conflict("changed", "그 사이 다른 사람이 이 할 일을 바꿨어요. 목록을 다시 불러온 뒤에 해 주세요.");
+		return new ApiError(ErrorCode.CHANGED, "그 사이 다른 사람이 이 할 일을 바꿨어요. 목록을 다시 불러온 뒤에 해 주세요.");
 	}
 
 }

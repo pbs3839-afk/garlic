@@ -10,6 +10,7 @@ import java.util.Map;
 
 import garlic.auth.Tokens;
 import garlic.common.ApiError;
+import garlic.common.ErrorCode;
 import garlic.common.Inputs;
 import garlic.login.dto.SignedIn;
 import garlic.login.repository.UserRepository;
@@ -119,16 +120,16 @@ public class MemberService {
 				this.invites.expireOld(key, now);
 				boolean inside = this.people.active(key).stream().anyMatch(p -> p.email().equals(email));
 				if (inside) {
-					throw ApiError.conflict("already_in", "이미 이 프로젝트에 들어와 있는 메일이에요. 자리를 바꾸려면 팀원 목록에서 바꿔 주세요.");
+					throw new ApiError(ErrorCode.ALREADY_IN, "이미 이 프로젝트에 들어와 있는 메일이에요. 자리를 바꾸려면 팀원 목록에서 바꿔 주세요.");
 				}
 				if (this.invites.open(key, now).size() >= OPEN_INVITES_MAX) {
-					throw ApiError.conflict("too_many_invites", "열려 있는 초대가 " + OPEN_INVITES_MAX + "개예요. 안 쓰는 초대를 취소한 뒤 다시 해 주세요.");
+					throw new ApiError(ErrorCode.TOO_MANY_INVITES, "열려 있는 초대가 " + OPEN_INVITES_MAX + "개예요. 안 쓰는 초대를 취소한 뒤 다시 해 주세요.");
 				}
 				return this.invites.insert(key, email, role, null, Tokens.hash(token), me.userId(), now, expiresAt);
 			});
 		}
 		catch (DuplicateKeyException e) {
-			throw ApiError.conflict("invited_already", "이 메일에는 이미 열려 있는 초대가 있어요. 다시 보내려면 그 초대를 취소한 뒤 초대해 주세요.");
+			throw new ApiError(ErrorCode.INVITED_ALREADY, "이 메일에는 이미 열려 있는 초대가 있어요. 다시 보내려면 그 초대를 취소한 뒤 초대해 주세요.");
 		}
 		log.info("초대: 프로젝트={} 자리={} 초대한 사람={} 초대={}", key, role, me.userId(), id);
 		InviteDto invite = this.invites.byId(key, id).orElseThrow();
@@ -143,7 +144,7 @@ public class MemberService {
 				throw ApiError.notFound("이 프로젝트에 없는 초대예요.");
 			}
 			if (this.invites.cancel(key, id, me.userId(), this.clock.millis()) == 0) {
-				throw ApiError.conflict("invite_closed", "이미 끝난 초대예요. 목록을 다시 불러 주세요.");
+				throw new ApiError(ErrorCode.INVITE_CLOSED, "이미 끝난 초대예요. 목록을 다시 불러 주세요.");
 			}
 		});
 		return Map.of("id", id, "status", "canceled");
@@ -160,7 +161,7 @@ public class MemberService {
 			SeatDto target = this.people.seatById(key, id).filter(SeatDto::active)
 				.orElseThrow(() -> ApiError.notFound("이 프로젝트에 없는 사람이에요."));
 			if (SeatRole.OWNER.equals(target.role())) {
-				throw ApiError.conflict("owner_fixed", "주인의 자리는 여기서 바꿀 수 없어요. 다른 사람에게 주인을 넘기면 승인자가 돼요.");
+				throw new ApiError(ErrorCode.OWNER_FIXED, "주인의 자리는 여기서 바꿀 수 없어요. 다른 사람에게 주인을 넘기면 승인자가 돼요.");
 			}
 			this.people.setRole(key, id, role, owner.name(), this.clock.millis());
 			return this.people.seatById(key, id).orElseThrow();
@@ -180,7 +181,7 @@ public class MemberService {
 			SeatDto target = this.people.seatById(key, id).filter(SeatDto::active)
 				.orElseThrow(() -> ApiError.notFound("이 프로젝트에 없는 사람이에요. 목록을 다시 불러 주세요."));
 			if (SeatRole.OWNER.equals(target.role())) {
-				throw ApiError.conflict("owner_fixed", "주인은 내보낼 수 없어요. 먼저 다른 사람에게 주인을 넘겨 주세요.");
+				throw new ApiError(ErrorCode.OWNER_FIXED, "주인은 내보낼 수 없어요. 먼저 다른 사람에게 주인을 넘겨 주세요.");
 			}
 			this.people.leave(key, id, owner.name(), this.clock.millis());
 		});
@@ -206,7 +207,7 @@ public class MemberService {
 				throw ApiError.invalid("이미 주인이에요. 다른 사람을 골라 주세요.");
 			}
 			if (this.people.ownedCount(target.userId()) >= NewProjectService.OWNED_MAX) {
-				throw ApiError.conflict("too_many_projects", "받을 사람이 이미 주인인 프로젝트가 " + NewProjectService.OWNED_MAX
+				throw new ApiError(ErrorCode.TOO_MANY_PROJECTS, "받을 사람이 이미 주인인 프로젝트가 " + NewProjectService.OWNED_MAX
 						+ "개라서 넘길 수 없어요. 그 사람이 다른 프로젝트를 닫거나 넘긴 뒤 다시 해 주세요.");
 			}
 			long now = this.clock.millis();
