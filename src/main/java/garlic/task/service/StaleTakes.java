@@ -39,6 +39,7 @@ public class StaleTakes {
 		this.clock = clock;
 	}
 
+	/** 15분마다(기본값) 돈다. 실패하면 로그만 남기고 다음 차례에 다시 한다. */
 	@Scheduled(fixedDelayString = "${garlic.stale-takes.delay:PT15M}",
 			initialDelayString = "${garlic.stale-takes.initial-delay:PT10M}")
 	public void tick() {
