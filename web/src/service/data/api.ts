@@ -252,6 +252,8 @@ export interface TaskList {
   canManage: boolean;
   /** 이 프로젝트에 들어와 있는 사람과, 나간 뒤에도 맡은 일이 남은 사람의 이름. 담당자 필터의 칩이 된다. */
   people: string[];
+  /** 조건에 맞는 할 일의 전체 수. 서버가 100건까지만 주니 tasks보다 많을 수 있다. */
+  total: number;
   tasks: Task[];
 }
 

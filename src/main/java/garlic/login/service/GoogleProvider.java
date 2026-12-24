@@ -16,6 +16,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+import garlic.common.HttpCalls;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -89,13 +90,12 @@ public final class GoogleProvider implements LoginProvider {
 		body.put("redirect_uri", redirectUri);
 		body.put("code_verifier", codeVerifier);
 		HttpRequest request = HttpRequest.newBuilder(URI.create(TOKEN))
-			.timeout(TIMEOUT)
 			.header("Content-Type", "application/x-www-form-urlencoded")
 			.header("Accept", "application/json")
 			.POST(HttpRequest.BodyPublishers.ofString(form(body)))
 			.build();
 		try {
-			HttpResponse<String> response = this.http.send(request, HttpResponse.BodyHandlers.ofString());
+			HttpResponse<String> response = HttpCalls.send(this.http, request, TIMEOUT);
 			if (response.statusCode() != 200) {
 				throw new IdTokens.Refused("구글이 코드를 거절했다(" + response.statusCode() + " " + errorCode(response.body()) + ")");
 			}
@@ -136,9 +136,8 @@ public final class GoogleProvider implements LoginProvider {
 		}
 		this.fetchedAt = this.clock.millis();
 		try {
-			HttpResponse<String> response = this.http.send(
-					HttpRequest.newBuilder(URI.create(JWKS)).timeout(TIMEOUT).GET().build(),
-					HttpResponse.BodyHandlers.ofString());
+			HttpResponse<String> response = HttpCalls.send(this.http,
+					HttpRequest.newBuilder(URI.create(JWKS)).GET().build(), TIMEOUT);
 			if (response.statusCode() == 200) {
 				this.keys = Map.copyOf(Jwks.parse(response.body()));
 			}

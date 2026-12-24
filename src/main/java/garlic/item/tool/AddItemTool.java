@@ -3,6 +3,7 @@ package garlic.item.tool;
 import java.util.List;
 
 import garlic.auth.Caller;
+import garlic.common.HiddenLetters;
 import garlic.common.Inputs;
 import garlic.common.Rejection;
 import garlic.common.Replies;
@@ -55,8 +56,8 @@ public class AddItemTool {
 			@McpToolParam(description = "규칙을 기계가 지키면 lint, test(둘 다 CI에서 돈다), hook. 없으면 비운다", required = false) String guard,
 			@McpToolParam(description = "그 검사가 있는 파일 경로나 CI 잡 이름. guard와 같이 적는다", required = false) String check) {
 		Caller caller = Caller.from(context.transportContext());
-		return Replies.run(() -> add(caller, new Request(Inputs.text(title), Inputs.text(kind), roles, Inputs.text(summary),
-				Inputs.text(body), Inputs.optional(reason), replaces, Guards.of(guard, check))));
+		return Replies.run(() -> add(caller, new Request(HiddenLetters.text(title), Inputs.text(kind), roles, HiddenLetters.text(summary),
+				HiddenLetters.text(body), HiddenLetters.optional(reason), replaces, Guards.of(guard, check))));
 	}
 
 	private String add(Caller caller, Request request) {

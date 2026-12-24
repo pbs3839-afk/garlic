@@ -6,6 +6,7 @@ import java.util.Map;
 
 import garlic.common.ApiError;
 import garlic.common.ErrorCode;
+import garlic.common.HiddenLetters;
 import garlic.common.Inputs;
 import garlic.common.Pages;
 import garlic.common.Secrets;
@@ -138,8 +139,8 @@ public class ItemService {
 		AddItemService.Added added;
 		try {
 			added = this.adding.add(key, seat.name(), AddItemService.VIA_HUMAN,
-					new AddItemService.Request(Inputs.text(request.title()), Inputs.text(request.kind()), request.roles(),
-							Inputs.text(request.summary()), Inputs.text(request.body()), Inputs.optional(request.reason()), null, null));
+					new AddItemService.Request(HiddenLetters.text(request.title()), Inputs.text(request.kind()), request.roles(),
+							HiddenLetters.text(request.summary()), HiddenLetters.text(request.body()), HiddenLetters.optional(request.reason()), null, null));
 		}
 		catch (AddItemService.Refused refused) {
 			throw refusal(refused.problem(), refused.detail());
@@ -233,7 +234,7 @@ public class ItemService {
 
 	private static GuardDto webGuard(String kind, String check) {
 		String k = Inputs.text(kind);
-		String c = Inputs.text(check);
+		String c = HiddenLetters.text(check);
 		if (k.isEmpty() && c.isEmpty()) {
 			return null;
 		}

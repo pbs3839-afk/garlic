@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
 import { openAt, sideMenuLink } from '../app/testing';
 
@@ -30,6 +30,46 @@ describe('승인', () => {
     await screen.findByRole('heading', { level: 2, name: '주문 목록 API는 한 번에 50건씩 준다' });
     expect(screen.getByText('팀원 자리는 읽기만 해요. 승인과 반려는 승인자와 주인이 해요.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /승인 A/ })).not.toBeInTheDocument();
+  });
+
+  test('홈에서 누른 제안이 열리고, 옮겨 가면 주소도 따라간다', async () => {
+    const { user } = openAt('/p/game');
+    const waiting = await screen.findByRole('region', { name: /^검토를 기다리는 제안/ });
+    await user.click(await within(waiting).findByRole('link', { name: /커밋 메시지 첫 줄은 한국어로 쓴다/ }));
+    await screen.findByRole('heading', { level: 2, name: '커밋 메시지 첫 줄은 한국어로 쓴다' });
+    const opened = window.location.search;
+    expect(opened).toMatch(/^\?item=\d+$/);
+
+    await user.keyboard('k');
+    await waitFor(() => expect(screen.queryByRole('heading', { level: 2, name: '커밋 메시지 첫 줄은 한국어로 쓴다' })).not.toBeInTheDocument());
+    expect(window.location.search).toMatch(/^\?item=\d+$/);
+    expect(window.location.search).not.toBe(opened);
+
+    act(() => window.history.back());
+    expect(await screen.findByRole('link', { name: /^검토 시작/ })).toBeInTheDocument();
+  });
+
+  test('주소의 번호로 들어와 승인하면 다음 제안이 열리고 주소도 그 번호로 바뀐다', async () => {
+    const { user, api } = openAt('/p/game');
+    const items = (await api.reviews('game')).items;
+    await user.click(await screen.findByRole('link', { name: new RegExp(items[1].title) }));
+    await screen.findByRole('heading', { level: 2, name: items[1].title });
+    await user.keyboard('a');
+    await screen.findByRole('heading', { level: 2, name: items[2].title });
+    expect(window.location.search).toBe(`?item=${items[2].id}`);
+  });
+
+  test('이미 처리된 번호로 들어오면 다른 제안을 대신 열지 않고 알린다', async () => {
+    const { user, api } = openAt('/p/game/review?item=999999');
+    expect(await screen.findByText(/^연 제안\(#999999\)은 이미 처리됐거나 없어요/)).toHaveAttribute('role', 'status');
+    expect(screen.queryByRole('region', { name: '고른 제안' })).not.toBeInTheDocument();
+    const before = (await api.reviews('game')).items;
+    await user.keyboard('a');
+    expect((await api.reviews('game')).items).toHaveLength(before.length);
+
+    await user.keyboard('j');
+    expect(await screen.findByRole('heading', { level: 2, name: before[0].title })).toBeInTheDocument();
+    expect(screen.queryByText(/^연 제안/)).not.toBeInTheDocument();
   });
 
   test('거르기 탭은 화살표 키로 옮기며 고른다', async () => {

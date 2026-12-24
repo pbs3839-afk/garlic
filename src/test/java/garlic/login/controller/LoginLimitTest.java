@@ -2,6 +2,9 @@ package garlic.login.controller;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 
 import garlic.TestDb;
@@ -15,7 +18,8 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT,
-		properties = { "garlic.login.fake=true", "garlic.auth.limit.max-failures=3" })
+		properties = { "garlic.login.fake=true", "garlic.auth.limit.max-failures=3",
+				"server.tomcat.remoteip.remote-ip-header=X-Forwarded-For" })
 class LoginLimitTest {
 
 	@DynamicPropertySource
@@ -25,6 +29,36 @@ class LoginLimitTest {
 
 	@Value("${local.server.port}")
 	private int port;
+
+	private int from(String site, HttpRequest.Builder request) throws Exception {
+		return HttpClient.newHttpClient()
+			.send(request.header("Sec-Fetch-Site", site).header("X-Forwarded-For", "198.51.100.7").build(),
+					HttpResponse.BodyHandlers.ofString())
+			.statusCode();
+	}
+
+	private HttpRequest.Builder to(String path) {
+		return HttpRequest.newBuilder(URI.create("http://localhost:" + this.port + path));
+	}
+
+	private HttpRequest.Builder wrongToken() {
+		return to("/oauth/token").header("Content-Type", "application/x-www-form-urlencoded")
+			.POST(HttpRequest.BodyPublishers.ofString("grant_type=refresh_token&client_id=made-up"));
+	}
+
+	@Test
+	void 다른_웹사이트가_보내게_한_틀린_요청은_방문자의_주소를_막지_않는다() throws Exception {
+		for (int i = 0; i < 4; i++) {
+			assertThat(from("cross-site", to("/auth/google/callback?state=" + i))).isEqualTo(400);
+			assertThat(from("cross-site", to("/invite/made-up-" + i))).isEqualTo(404);
+			assertThat(from("cross-site", wrongToken())).isEqualTo(401);
+		}
+		// 같은 요청도 이 서버의 화면이나 주소창에서 보낸 것은 센다.
+		assertThat(from("none", to("/auth/google/callback?state=x"))).isEqualTo(400);
+		assertThat(from("none", to("/invite/made-up"))).isEqualTo(404);
+		assertThat(from("same-origin", wrongToken())).isEqualTo(401);
+		assertThat(from("none", to("/auth/google"))).isEqualTo(429);
+	}
 
 	@Test
 	void 틀린_로그인과_세션과_초대_링크를_합쳐_세고_넘으면_429다() throws Exception {

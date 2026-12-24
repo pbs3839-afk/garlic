@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 명령 실행 전 훅(PreToolUse, Bash). 에이전트가 PR을 머지하거나 main에 넣는 명령을 막는다. 머지는 사람만 한다.
+// 명령 실행 전 훅(PreToolUse). 셸 명령을 돌리는 도구 Bash, PowerShell, Monitor에 건다(.claude/settings.json). 에이전트가 PR을 머지하거나 main에 넣는 명령을 막는다. 머지는 사람만 한다.
 // 셸 명령을 따옴표와 &&, ;, | 따위로 나눠 낱말로 읽는다. 정규식 한 줄로 보면 `gh -R o/r pr merge`, `git -C . push origin main`,
 // `git push origin +main`, `git push origin 'main'` 같은 꼴을 놓쳐서다. 이 훅은 실수를 막는 울타리이지 보안 경계가 아니다.
 // 훅이 일하다 예외로 죽으면(종료 코드 1) Claude Code는 명령을 그대로 돌린다. 그래서 분석 중 예외는 거친 검사(roughCheck)로
@@ -9,6 +9,8 @@
 // - git 별칭. `git -c alias.p=push p origin main`이나 설정 파일의 alias, `gh alias set`으로 만든 별칭은 풀지 않는다.
 // - 다른 언어 속 명령. `node -e "execSync('git push origin main')"`, `python -c ...`, perl, ruby 따위는 읽지 않는다.
 // - 스크립트 파일 속 명령(`bash deploy.sh`, `source x.sh`), ssh로 다른 컴퓨터에서 돌리는 명령, 변수에 든 git 하위 명령(`git $CMD origin main`).
+// - PowerShell만의 문법. 셸 문법으로 읽고 줄 잇기(`)와 경로의 역슬래시만 맞춘다. Start-Process, Invoke-Expression, -EncodedCommand,
+//   Set-Location으로 옮긴 폴더는 읽지 않는다. `if ($?) { git push origin feature }`처럼 읽지 못한 꼴은 막기도 한다.
 // - 셸 함수나 alias로 이름을 바꾼 git, gh. 다만 이름이 $나 `로 펼쳐지는 명령은 거친 검사로 본다.
 // - hub, GNU parallel, make 같은 다른 실행기, `git rebase -i`의 할 일 목록 속 exec, git 훅 파일.
 // - 저장소 설정 파일에 이미 들어 있는 remote.*.push나 push.default. 대상을 생략한 push는 @{push}로 읽지만
@@ -32,7 +34,7 @@ export const MAX_GIT_READS = 32;
 const PASSED = new Set(['SUCCESS', 'SKIPPED', 'NEUTRAL']);
 
 // 명령 앞에 붙어도 뒤 명령을 그대로 돌리는 낱말. 이것들을 걷어 내고 본다.
-const PREFIX = new Set(['{', '}', '!', 'if', 'then', 'else', 'elif', 'do', 'while', 'until']);
+const PREFIX = new Set(['{', '}', '!', 'if', 'then', 'else', 'elif', 'do', 'while', 'until', 'try', 'catch', 'finally']);
 // 뒤 명령을 돌리는 감싸개. valued는 값을 다음 낱말로 받는 선택지, script는 값이 셸 명령인 선택지,
 // chdir은 뒤 명령이 돌 폴더를 받는 선택지, positional은 명령 앞에 오는 자리 인자 수(timeout의 시간, flock의 잠금 파일)다. joined는 남은 낱말을 이어 셸 명령으로 돌리는 감싸개(watch)다.
 const WRAPPERS = {
@@ -491,7 +493,13 @@ function bare(word) {
   return word.slice(start, end);
 }
 
-const isName = (word, name) => word === name || word.endsWith(`/${name}`);
+/** 경로와 윈도우의 .exe를 떼어 낸 명령 이름. `C:\Git\cmd\GIT.EXE`도 git이다. */
+function commandName(word) {
+  const base = path.basename(word.replaceAll('\\', '/'));
+  return /\.exe$/i.test(base) ? base.slice(0, -4).toLowerCase() : base;
+}
+
+const isName = (word, name) => commandName(word) === name;
 const ROUGH_MAIN = /^\+?(?:[\w.+@-]*:)?(?:refs\/heads\/)?main$/;
 
 /**
@@ -979,6 +987,7 @@ function ghMerge(args, env, vars) {
   return null;
 }
 
+const WINDOWS_SHELLS = new Set(['pwsh', 'powershell', 'cmd']);
 const DECLARE = new Set(['export', 'declare', 'typeset', 'local', 'readonly']);
 const DYNAMIC = /[$`]/;
 
@@ -1030,12 +1039,12 @@ export function analyze(command, { cwd = process.cwd(), readGit = readRef, depth
       Object.assign(state.vars, env);
       continue;
     }
-    const name = path.basename(words[0]);
+    const name = commandName(words[0]);
     const args = words.slice(1);
     // `tee >(bash)`처럼 출력을 셸로 보내는 프로세스 치환은 셸로 가는 파이프처럼 본다.
     for (const word of args) {
       const inner = substitution(word, '>');
-      if (inner !== null && SHELLS.has(path.basename(inner.trim().split(/\s+/)[0] ?? ''))) {
+      if (inner !== null && SHELLS.has(commandName(inner.trim().split(/\s+/)[0] ?? ''))) {
         const found = roughPipeline(index);
         if (found) return found;
       }
@@ -1043,6 +1052,12 @@ export function analyze(command, { cwd = process.cwd(), readGit = readRef, depth
     // 이름이 펼쳐져야 아는 명령($(echo git), "$GIT")은 git이나 gh일 수 있으니 거친 검사로 본다.
     if (DYNAMIC.test(words[0])) {
       const found = roughCheck(['git', ...args].join(' ')) ?? roughCheck(['gh', ...args].join(' ')) ?? roughCheck(raw.join(' '));
+      if (found) return found;
+      continue;
+    }
+    // 윈도우의 셸은 문법이 달라 뒤의 글을 거친 검사로 본다(`pwsh -Command "git push origin main"`, `cmd /c gh pr merge 5`).
+    if (WINDOWS_SHELLS.has(name)) {
+      const found = roughCheck(args.join(' '));
       if (found) return found;
       continue;
     }
@@ -1182,8 +1197,10 @@ export function mergeCommand(raw, options = {}) {
   } catch {
     return null;
   }
-  const command = input?.tool_input?.command;
+  let command = input?.tool_input?.command;
   if (typeof command !== 'string') return null;
+  // PowerShell은 줄 끝의 `로 다음 줄을 잇고 역슬래시를 글자 그대로 읽는다. 셸 문법으로 읽어도 뜻이 같게 바꾼다.
+  if (input.tool_name === 'PowerShell') command = command.replace(/`\r?\n/g, ' ').replaceAll('\\', '/');
   const cwd = typeof input.cwd === 'string' && input.cwd ? input.cwd : process.cwd();
   // 같은 질문은 한 번만 묻고, 묻는 수에 한도를 둔다. `git push;`를 수천 번 이은 명령도 git을 수천 번 띄우지 않는다.
   const readGit = options.readGit ?? readRef;

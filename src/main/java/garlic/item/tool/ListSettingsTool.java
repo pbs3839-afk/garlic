@@ -103,7 +103,8 @@ public class ListSettingsTool {
 		if (!waiting.isEmpty()) {
 			text.append("\n승인 전 ").append(waiting.size()).append("건. 아직 쓰지 않는다. 사람이 승인하면 위 목록에 나온다.\n");
 			text.append(waiting.stream()
-				.map(line -> "#" + line.id() + " | " + line.kind() + " | " + line.title() + " | " + line.summary())
+				.map(line -> "#" + line.id() + " | " + line.kind() + " | " + Inputs.oneLine(line.title()) + " | "
+						+ Inputs.oneLine(line.summary()))
 				.collect(Collectors.joining("\n")));
 			text.append("\n");
 		}
@@ -157,13 +158,13 @@ public class ListSettingsTool {
 	}
 
 	private static String line(SettingItemDto item) {
-		return "  #" + item.id() + " | " + item.title() + " | 역할: " + String.join(", ", item.roles()) + " | " + item.summary()
-				+ "\n";
+		return "  #" + item.id() + " | " + Inputs.oneLine(item.title()) + " | 역할: " + String.join(", ", item.roles())
+				+ " | " + Inputs.oneLine(item.summary()) + "\n";
 	}
 
 	private static String setting(SettingItemDto setting, SettingGroupDto group, VersionNotice notice) {
-		StringBuilder text = new StringBuilder("세팅(#" + setting.id() + ") | " + setting.title() + " | 역할: "
-				+ String.join(", ", setting.roles()) + "\n  요약: " + setting.summary());
+		StringBuilder text = new StringBuilder("세팅(#" + setting.id() + ") | " + Inputs.oneLine(setting.title()) + " | 역할: "
+				+ String.join(", ", setting.roles()) + "\n  요약: " + Inputs.oneLine(setting.summary()));
 		if (group != null) {
 			text.append("\n  묶음: ").append(group.label()).append(group.one() ? " (하나만 고른다)" : " (여러 개 고를 수 있다)");
 		}

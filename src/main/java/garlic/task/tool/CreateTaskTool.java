@@ -5,6 +5,7 @@ import java.util.List;
 
 import garlic.auth.Caller;
 import garlic.common.DailyLimits;
+import garlic.common.HiddenLetters;
 import garlic.common.Inputs;
 import garlic.common.Rejection;
 import garlic.common.Replies;
@@ -59,8 +60,8 @@ public class CreateTaskTool {
 			@McpToolParam(description = "마감 날짜. 2026-12-01 모양. 비워도 된다. 시작일보다 앞이면 거절된다", required = false) String due_on) {
 		Caller caller = Caller.from(context.transportContext());
 		String tool = ToolNames.of(context.clientInfo());
-		return Replies.run(() -> create(caller, tool, Inputs.text(agent_role), Inputs.text(title), Inputs.text(role),
-				Inputs.text(body), Inputs.optional(start_on), Inputs.optional(due_on)));
+		return Replies.run(() -> create(caller, tool, Inputs.text(agent_role), HiddenLetters.text(title), Inputs.text(role),
+				HiddenLetters.text(body), Inputs.optional(start_on), Inputs.optional(due_on)));
 	}
 
 	private String create(Caller caller, String tool, String agentRole, String title, String role, String body, String startText,

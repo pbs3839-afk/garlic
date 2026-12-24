@@ -29,7 +29,7 @@ npm run dev:mock
 | 명령 | 하는 일 |
 | --- | --- |
 | `npm run dev:mock` | 가짜 구현으로 띄운다(`vite --mode mock`, `VITE_API=mock`). 서버가 없어도 된다 |
-| `npm run dev` | 진짜 구현으로 띄운다. 서버 주소(`/api/`, `/auth/`, `/oauth/`, `/.well-known/`, `/invite/{값}`, `/p/{프로젝트 키}/mcp`)를 `http://localhost:8080`으로 넘긴다(`vite.config.ts`의 `proxy`). 서버를 다른 포트로 띄웠으면 `GARLIC_SERVER=http://localhost:18080 npm run dev`처럼 넣는다 |
+| `npm run dev` | 진짜 구현으로 띄운다. 서버 주소(`/api/`, `/auth/`, `/oauth/`, `/.well-known/`, `/invite/{값}`, `/p/{프로젝트 키}/mcp`)를 `http://localhost:8080`으로 넘긴다(`vite.config.ts`의 `proxy`). 서버를 다른 포트로 띄웠으면 `GARLIC_DEV_SERVER=http://localhost:18080 npm run dev`처럼 넣는다. 훅이 쓰는 `GARLIC_SERVER`는 보지 않는다 |
 | `npm test` | 시험을 돌린다. 2026-11-25에 20개 파일, 170건이다 |
 | `npm run build` | 타입을 검사하고 `dist/`에 빌드한다. 첫 화면과 개인정보처리방침은 같은 React 부품으로 HTML을 미리 그려 `dist/landing.html`, `dist/privacy.html`에 넣는다(`src/service/app/prerender.tsx`) |
 | `npm run build:preview` | 가짜 구현으로 도는 미리보기를 `dist-preview/`에 만든다. `/preview/` 아래에서 돌고 검색에 걸리지 않게 `noindex`를 넣는다 |
@@ -40,7 +40,7 @@ npm run dev:mock
 
 ## 서버와의 약속
 
-화면은 `src/service/data/api.ts`의 `ServiceApi`만 본다. 진짜 구현은 `http.ts`, 가짜 구현은 `mock.ts`이고, 가짜 구현의 항목, 작업 중 표시, 작업 기록은 `mockAgentWork.ts`에 있다. 한쪽을 바꾸면 서버의 `/api` 컨트롤러와 가짜 구현을 같이 바꾼다.
+화면은 `src/service/data/api.ts`의 `ServiceApi`만 본다. 진짜 구현은 `http.ts`, 가짜 구현은 `mock.ts`이고, 가짜 구현의 항목, 작업 중 표시, 작업 기록은 `mockAgentWork.ts`에 있다. 한쪽을 바꾸면 서버의 `/api` 컨트롤러와 가짜 구현을 같이 바꾼다. 서버의 답과 `api.ts`의 필드 이름이 같은지는 `.claude/hooks/agent-rules.test.mjs`가 본다. `ServiceApi`에 일을 더하면 그 시험의 표에도 답하는 컨트롤러를 적는다.
 
 - 모든 요청은 서버가 준 HttpOnly 세션 쿠키로 간다(`credentials: 'same-origin'`). 스크립트는 쿠키를 읽지 않는다. `GET /api/me`의 답에 든 CSRF 값을 모듈 안 변수에만 두고, 바꾸는 요청마다 `X-Garlic-Csrf` 헤더로 보낸다. 401이 오면 로그인 화면으로 보내고 돌아올 주소를 붙인다.
 - 승인, 팀 지식, 작업 기록, 작업 중 표시는 `/api/projects/{키}` 아래의 `reviews`, `items`(`status`, `kind`, `role`, `q`, `offset`, `limit`로 거른다), `items/{id}`, `items/{id}/approve`, `items/{id}/reject`, `PATCH items/{id}`, `claims`, `claims/{id}/release`, `logs`다. 읽기는 그 프로젝트에 자리가 있는 사람 모두가 하고, 승인, 반려, 고치기, 강제 해제는 승인자와 주인만 한다. 팀원이 부르면 서버가 403(`approver_only`)으로 거절하고 화면은 그 문장을 그대로 보인다. 자리가 없는 프로젝트는 404다.
@@ -77,7 +77,7 @@ npm run dev:mock
 ## 알려진 문제
 
 - 화면 읽기 프로그램으로는 확인하지 못했다.
-- 시험은 jsdom에서 돈다. jsdom에 `dialog`의 `showModal`이 없어서 `src/test/setup.ts`가 채운다. 포커스를 창 안에 가두는 것은 시험하지 않는다.
+- 시험은 jsdom에서 돈다. jsdom에 `dialog`의 `showModal`이 없어서 `src/test/setup.ts`가 채운다. 포커스를 창 안에 가두는 것과 Esc로 닫는 것은 브라우저가 하는 일이라 시험하지 않는다. 닫은 뒤 포커스를 돌려주는 것은 `src/common/Modal.test.tsx`가 본다.
 - 기다린 시간이 1시간이 안 되면 "0시간"으로 나온다.
 - 날짜와 시각은 보는 사람 컴퓨터의 시간대로 적는다.
 - 에이전트가 아직 아무것도 올리지 않은 프로젝트의 승인 화면도 "기다리는 제안을 다 처리했어요"로 나온다. 처음인지 다 처리했는지 가르지 않는다.

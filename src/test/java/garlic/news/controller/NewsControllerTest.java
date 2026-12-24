@@ -26,7 +26,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT,
-		properties = "garlic.tokens=kim:test-token-kim:news|news2|news3,lee:test-token-lee:news2")
+		properties = "garlic.tokens=kim:test-token-kim:news|news2|news3|news4,lee:test-token-lee:news2")
 class NewsControllerTest {
 
 	private static final String KIM = "test-token-kim";
@@ -59,7 +59,7 @@ class NewsControllerTest {
 
 	@BeforeEach
 	void 프로젝트를_만든다() {
-		for (String key : List.of("news", "news2", "news3")) {
+		for (String key : List.of("news", "news2", "news3", "news4")) {
 			if (this.jdbc.queryForObject("SELECT count(*) FROM projects WHERE `key` = ?", Long.class, key) == 0) {
 				TestDb.newProject(this.dataSource, key, key + " 프로젝트");
 			}
@@ -144,6 +144,35 @@ class NewsControllerTest {
 
 		assertThat(lines(news("news", KIM, since))).containsExactly("항목(#" + withdrawn + ") 거둠(kim): 거둘 제안",
 				"항목(#" + rejected + ") 반려됨(boss): 반려될 제안");
+	}
+
+	/** 바뀐 시각은 잠금을 기다리기 전에 잰다. 그 사이에 물은 훅은 그 소식을 다음에 받아야 하고, 한 번만 받아야 한다. */
+	@Test
+	void 지난번_시각보다_이른_시각으로_늦게_커밋된_소식을_한_번만_준다() throws Exception {
+		long now = System.currentTimeMillis();
+		this.tasks.insert("news4", "이미 있던 할 일", "", null, null, null, "kim", "human", null, now - 1_000);
+		JsonNode first = news("news4", KIM, null);
+
+		// 늦게 들어온 것이 없으면 앞의 것을 다시 알리지 않는다
+		JsonNode second = again("news4", first);
+		assertThat(lines(second)).isEmpty();
+
+		this.tasks.insert("news4", "늦게 커밋된 할 일", "", null, null, null, "kim", "human", null, now - 500);
+		JsonNode third = again("news4", second);
+		assertThat(lines(third)).singleElement().asString().endsWith("늦게 커밋된 할 일");
+		assertThat(third.get("more").asInt()).isZero();
+		assertThat(lines(again("news4", third))).isEmpty();
+		// seen을 보내지 않는 옛 훅에는 되풀이해 알리지 않는다
+		assertThat(lines(news("news4", KIM, second.get("now").asLong()))).isEmpty();
+	}
+
+	/** 훅처럼 앞 답의 now와 seen을 그대로 돌려보낸다. */
+	private JsonNode again(String project, JsonNode last) throws Exception {
+		Thread.sleep(5);
+		var response = this.client.postTo("/p/" + project + "/claims/news", KIM,
+				"{\"since\":" + last.get("now") + ",\"seen\":" + last.get("seen") + "}");
+		assertThat(response.statusCode()).as(response.body()).isEqualTo(200);
+		return this.json.readTree(response.body());
 	}
 
 	@Test

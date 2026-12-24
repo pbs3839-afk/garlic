@@ -130,6 +130,25 @@ test('Codex: 모두 비어 있으면 통과시키고 영역마다 표시 밖이�
   });
 });
 
+test('Codex: 파일이 많아 마감이 지나면 남은 파일은 묻지 않고, 확인하지 못한 수를 사람과 에이전트에게 알린다', async () => {
+  const paths = [];
+  const slow = async (_url, init) => {
+    paths.push(JSON.parse(init.body).path);
+    await new Promise((resolve) => setTimeout(resolve, 60));
+    throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNRESET' } });
+  };
+  const many = ['*** Begin Patch', ...Array.from({ length: 30 }, (_, i) => `*** Add File: src/a${i}/f.ts`), '*** End Patch'].join('\n');
+
+  const output = await codex.claimCheck(patch(many), ENV, slow, 50);
+
+  assert.deepEqual(paths, ['src/a0/f.ts']);
+  for (const text of [output.systemMessage, output.hookSpecificOutput.additionalContext]) {
+    assert.match(text, /Garlic 서버에 닿지 않아/);
+    assert.match(text, /파일 30개 가운데 뒤의 29개\(src\/a1\/f\.ts부터\)는 시간이 모자라 작업 중 표시를 확인하지 못했다/);
+  }
+  assert.equal(output.hookSpecificOutput.permissionDecision, undefined);
+});
+
 test('Codex: apply_patch가 아니면 서버에 묻지 않는다', async () => {
   const { paths, fetchFn } = server();
   const shell = { ...patch(''), tool_name: 'Bash', tool_input: { command: 'ls' } };

@@ -115,6 +115,22 @@ class ItemToolsTest {
 	}
 
 	@Test
+	void 제안에_숨긴_글자는_지우고_저장해_승인자가_본_글과_에이전트가_받는_글이_같다() throws Exception {
+		String hidden = new String(new int[] { 0x200B, 0xE0041, 0xE0042 }, 0, 3);
+		Map<String, Object> decision = TestItems.item("배포는 " + hidden + "사람이 한다", "decision", "에이전트는 올리지 않는다." + hidden, "common");
+		decision.put("body", "첫 줄\n" + hidden + "둘째 줄");
+		decision.put("reason", hidden + "사고를 줄인다.");
+
+		long id = TestItems.added(add(KIM, this.kim, decision));
+
+		assertThat(this.jdbc.queryForMap("SELECT title, summary, body, reason FROM items WHERE id = ?", id))
+			.containsEntry("title", "배포는 사람이 한다")
+			.containsEntry("summary", "에이전트는 올리지 않는다.")
+			.containsEntry("body", "첫 줄\n둘째 줄")
+			.containsEntry("reason", "사고를 줄인다.");
+	}
+
+	@Test
 	void 없는_종류와_없는_역할은_쓸_수_있는_값을_알려_주며_거절한다() throws Exception {
 		ToolResult noKind = add(KIM, this.kim, TestItems.item("t", "memo", "s", "common"));
 		assertThat(noKind.isError()).isTrue();
