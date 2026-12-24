@@ -5,6 +5,7 @@ final class Masks {
 	private Masks() {
 	}
 
+	/** 메일의 @ 앞을 첫 글자만 남기고 가린다. */
 	static String email(String email) {
 		int at = email.indexOf('@');
 		if (at <= 0) {
