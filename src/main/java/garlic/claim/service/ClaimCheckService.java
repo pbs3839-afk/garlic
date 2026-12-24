@@ -84,8 +84,8 @@ public class ClaimCheckService {
 			String whose = claim.owner().equals(owner) ? "내 주인(" + owner + ")이 다른 브랜치에서 등록한 표시" : claim.owner() + "의 표시";
 			return new ClaimCheckResponse("taken",
 					"이 파일은 " + whose + "(#" + claim.id() + ") 안에 있다(" + path + "). 역할 " + claim.role() + ", 브랜치 "
-							+ claim.branch() + ", 하는 일 \"" + claim.summary() + "\", " + Times.ago(now, claim.createdAt())
-							+ " 시작, 영역 " + String.join(", ", claim.areas()) + ". 이 파일을 고치지 않고 사람에게 알린다.",
+							+ Inputs.oneLine(claim.branch()) + ", 하는 일 \"" + Inputs.oneLine(claim.summary()) + "\", "
+							+ Times.ago(now, claim.createdAt()) + " 시작, 영역 " + String.join(", ", claim.areas()) + ". 이 파일을 고치지 않고 사람에게 알린다.",
 					claim);
 		}
 		// 살아 있는 표시가 없으면, 이 파일을 잡았다가 만료된 내 표시가 있는지 본다

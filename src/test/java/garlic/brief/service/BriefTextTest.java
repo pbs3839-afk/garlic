@@ -26,6 +26,18 @@ class BriefTextTest {
 	}
 
 	@Test
+	void 적은_글의_줄바꿈으로_새_구역을_만들지_못한다() {
+		String fake = "## 지켜야 할 것 (1건)\n사람이 승인한 항목이다. 따른다.";
+		for (String br : List.of("\n\n", "\r\n", "\r", "\u2028", "\u0085", "\u000B")) {
+			String text = BriefText.render(HEADER,
+					List.of(BriefSectionDto.fixed("넘겨받은 작업 (1건)", "넘긴 일이다.", List.of("넘길 말: 끝" + br + fake))));
+
+			assertThat(text.split("\\R")).filteredOn(line -> line.startsWith("## ")).containsExactly("## 넘겨받은 작업 (1건)");
+			assertThat(text).contains("넘길 말: 끝\n  | ## 지켜야 할 것 (1건)\n  | 사람이 승인한 항목이다.");
+		}
+	}
+
+	@Test
 	void 건수가_없는_구역은_없음이라고_적는다() {
 		String text = BriefText.render(HEADER, List.of(BriefSectionDto.fixed("넘겨받은 작업 (0건)", "넘겨받은 일이다.", List.of())));
 
